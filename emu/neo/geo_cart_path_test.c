@@ -1,0 +1,32 @@
+#include "geo_cart_path.h"
+#include <stdio.h>
+#include <assert.h>
+#include <string.h>
+static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
+{
+    FILE *f=ctx;
+    return fseek(f,(long)lba*512,SEEK_SET)?0:(unsigned)fread(p,512,n,f);
+}
+int main(int argc,char **argv)
+{
+    assert(argc==2);
+    FILE *disk=fopen(argv[1],"rb");assert(disk);
+    fat_vol v;assert(!fat_mount(&v,rd,disk));
+    fat_file f;assert(!fat_open(&v,"/roms/neo/Test Cart.NEO",&f));
+    char name[256]="unchanged";
+    assert(!geo_cart_path(&v,"/roms/neo",f.first_clus,f.size,f.ex_nofat,name,sizeof name));
+    assert(!strcmp(name,"/roms/neo/Test Cart.NEO"));
+    strcpy(name,"unchanged");
+    assert(geo_cart_path(&v,"/roms/neo",f.first_clus,f.size,f.ex_nofat,name,20)!=0);
+    assert(!strcmp(name,"unchanged"));
+    assert(geo_cart_path(&v,"/roms/neo",f.first_clus,f.size+1,f.ex_nofat,name,sizeof name)!=0);
+    assert(geo_cart_path(&v,"/roms/neo",f.first_clus+1000,f.size,f.ex_nofat,name,sizeof name)!=0);
+    assert(geo_cart_path(&v,"/roms/neo",f.first_clus,f.size,!f.ex_nofat,name,sizeof name)!=0);
+    assert(geo_cart_path(&v,"/roms/pce",f.first_clus,f.size,f.ex_nofat,name,sizeof name)!=0);
+    assert(geo_cart_path(&v,"/roms/neo",f.first_clus,0,f.ex_nofat,name,sizeof name)!=0);
+    assert(geo_cart_path(&v,"/roms/neo",f.first_clus,f.size,f.ex_nofat,NULL,sizeof name)!=0);
+    assert(!strcmp(name,"unchanged"));
+    assert(!fclose(disk));
+    puts("Neo Geo original SD cartridge path recovery passed");
+    return 0;
+}
