@@ -351,6 +351,9 @@ int fat_readdir(fat_dir *d, fat_dirent *e)
 		}
 		e->is_dir = (attr & 0x10) ? 1 : 0;
 		e->size = rd32(rec + 28);
+		/* FAT16/32 entries never use exFAT allocation metadata. */
+		e->ex_nofat = 0;
+		e->ex_dir_len = 0;
 		e->first_clus = ((uint32_t)rd16(rec + 20) << 16) | rd16(rec + 26);
 		/* skip "." and ".." */
 		if (e->name[0] == '.' && (e->name[1] == 0 || (e->name[1] == '.' && e->name[2] == 0))) {

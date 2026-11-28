@@ -33,6 +33,7 @@ for bits in 16 32; do
     if [[ "${GEO_TEST_ARM:-0}" == 1 ]]; then
         timeout 120s qemu-arm -L /usr/arm-linux-gnueabi "$W/test" "$img"
         timeout 120s qemu-arm -L /usr/arm-linux-gnueabi "$W/dir-test" "$img"
+        timeout 120s qemu-arm -L /usr/arm-linux-gnueabi "$W/path-test" "$img"
         timeout 120s qemu-arm -L /usr/arm-linux-gnueabi "$W/file-test" "$img"
     else
         "$W/test" "$img"

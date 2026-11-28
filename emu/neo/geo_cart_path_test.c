@@ -13,6 +13,19 @@ int main(int argc,char **argv)
     FILE *disk=fopen(argv[1],"rb");assert(disk);
     fat_vol v;assert(!fat_mount(&v,rd,disk));
     fat_file f;assert(!fat_open(&v,"/roms/neo/Test Cart.NEO",&f));
+    fat_dir d; fat_dirent e;
+    assert(!fat_opendir(&v,"/roms/neo",&d));
+    unsigned seen=0;
+    for (;;) {
+        memset(&e,0xa5,sizeof e);
+        if (!fat_readdir(&d,&e)) break;
+        assert(e.ex_nofat==0 && e.ex_dir_len==0);
+        if (fat_name_eq(e.name,"Test Cart.NEO")) {
+            assert(e.first_clus==f.first_clus && e.size==f.size);
+            ++seen;
+        }
+    }
+    assert(seen==1);
     char name[256]="unchanged";
     assert(!geo_cart_path(&v,"/roms/neo",f.first_clus,f.size,f.ex_nofat,name,sizeof name));
     assert(!strcmp(name,"/roms/neo/Test Cart.NEO"));
