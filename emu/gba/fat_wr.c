@@ -311,7 +311,16 @@ static int fat_wr_put_i(fat_vol *v, const char *dirpath, const char *name,
  * fully persisted before returning (the caller may power off right after). */
 static int fat_wr_put_locked(fat_vol *v, const char *dirpath, const char *name,
 			     const void *data, uint32_t len);
-#ifdef __arm__
+/* The ARM Linux QEMU harness uses a real pthread mutex.
+ * Production firmware retains its LK kernel synchronization. */
+#if defined(FAT_WR_LINUX_TEST)
+#ifndef __linux__
+#error FAT_WR_LINUX_TEST is restricted to Linux tests
+#endif
+#include <pthread.h>
+#include <stdlib.h>
+static pthread_mutex_t s_fat_wr_mtx = PTHREAD_MUTEX_INITIALIZER;
+#elif defined(__arm__)
 #include <kernel/mutex.h>
 #include <kernel/thread.h>
 static mutex_t s_fat_wr_mtx; static volatile int s_fat_wr_mtx_init;
@@ -323,7 +332,9 @@ static mutex_t s_fat_wr_mtx; static volatile int s_fat_wr_mtx_init;
  * was found made that way). */
 static void wr_lock(void)
 {
-#ifdef __arm__
+#if defined(FAT_WR_LINUX_TEST)
+	if (pthread_mutex_lock(&s_fat_wr_mtx)) abort();
+#elif defined(__arm__)
 	enter_critical_section();
 	if (!s_fat_wr_mtx_init) { mutex_init(&s_fat_wr_mtx); s_fat_wr_mtx_init = 1; }
 	exit_critical_section();
@@ -332,7 +343,9 @@ static void wr_lock(void)
 }
 static void wr_unlock(void)
 {
-#ifdef __arm__
+#if defined(FAT_WR_LINUX_TEST)
+	if (pthread_mutex_unlock(&s_fat_wr_mtx)) abort();
+#elif defined(__arm__)
 	mutex_release(&s_fat_wr_mtx);
 #endif
 }

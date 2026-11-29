@@ -1,10 +1,11 @@
 /* ARM Linux runner ONLY. Execute the exact freestanding overlay with its own
- * newlib, using a real read-only FAT image. No Linux code enters the blob. */
+ * newlib, using a real FAT image (initially mounted read-only). No Linux code enters the blob. */
 #define _GNU_SOURCE
 #include "../../emu/neo/geo_core_loader.h"
 #include "../../emu/neo/geo_video.h"
 #include "../../emu/neo/geo_session.h"
 #include "../../emu/gba/core_file.h"
+#include "../../emu/gba/fat_wr.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +13,7 @@
 #include <sys/mman.h>
 #include <stdint.h>
 #include <time.h>
-static unsigned videos,audio_frames,reads,write_requests;
+static unsigned videos,audio_frames,reads,write_requests,sector_writes;
 static uint16_t display[GEO_VIDEO_MAX_W*GEO_VIDEO_MAX_H];
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
 {
@@ -20,6 +21,14 @@ static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
     ++reads;
     if(fseek(disk,(long)lba*512,SEEK_SET))return 0;
     return (unsigned)fread(p,512,n,disk);
+}
+static unsigned wr(void *ctx,uint32_t lba,uint32_t n,const void *p)
+{
+    FILE *disk=ctx;
+    if(fseek(disk,(long)lba*512,SEEK_SET))return 0;
+    unsigned done=(unsigned)fwrite(p,512,n,disk);
+    sector_writes+=done;
+    return done;
 }
 static int32_t log_out(void *ctx,int32_t fd,const void *p,uint32_t n)
 {
@@ -35,10 +44,10 @@ static int32_t clock_out(void *ctx,int64_t *sec,int32_t *us)
 }
 static void fatal(void *ctx,int32_t status)
 {(void)ctx;fprintf(stderr,"Unexpected overlay fatal status %d\n",(int)status);exit(99);}
-static int32_t reject_put(void *v,const char *d,const char *n,const void *p,uint32_t len)
-{(void)v;(void)d;(void)n;(void)p;(void)len;++write_requests;return -1;}
-static int32_t reject_mkpath(void *v,const char *p)
-{(void)v;(void)p;++write_requests;return -1;}
+static int32_t put(void *v,const char *d,const char *n,const void *p,uint32_t len)
+{++write_requests;return fat_wr_put(v,d,n,p,len);}
+static int32_t mkpath(void *v,const char *p)
+{++write_requests;return fat_wr_mkpath(v,p);}
 static void video(const void *p,uint32_t w,uint32_t h,uint32_t pitch)
 {assert(geo_video_rgb565(display,sizeof display/sizeof display[0],p,w,h,pitch)==(p?0:1));++videos;}
 static uint32_t audio(const int16_t *p,uint32_t n)
@@ -61,7 +70,7 @@ int main(int argc,char **argv)
     assert(geo_video_rgb565(pixels,3,colors,2,2,12)==-1);
     assert(geo_video_rgb565(pixels,4,colors,2,2,7)==-1);
     assert(geo_video_rgb565(pixels,4,colors,321,1,1284)==-1);
-    FILE *disk=fopen(argv[1],"rb");assert(disk);
+    FILE *disk=fopen(argv[1],"r+b");assert(disk);
     fat_vol v;assert(!fat_mount(&v,rd,disk));
     assert(geo_core_check(NULL)==CORE_FILE_NO_CARD);
     assert(geo_core_check(&v)==CORE_FILE_OK);
@@ -77,7 +86,7 @@ int main(int argc,char **argv)
     void *heap=mmap(NULL,heap_size,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     assert(heap!=MAP_FAILED);
     void *scratch=malloc(1024u*1024u);assert(scratch);
-    const struct geo_blob_host host={sizeof host,NULL,log_out,clock_out,fatal,reject_put,reject_mkpath};
+    const struct geo_blob_host host={sizeof host,NULL,log_out,clock_out,fatal,put,mkpath};
     const struct geo_blob_av av={video,audio,av_log};
     assert(api->open(&v,"/roms/neo/Test Cart.NEO",1,scratch,1024u*1024u,&av)==-1);
     assert(!api->init(heap,heap_size,&host));
@@ -159,12 +168,32 @@ int main(int argc,char **argv)
     assert(present_count==8&&submitted>0&&submitted_rate==rate);
     assert(geo_session_save(-1)==-1&&geo_session_save(0)==-1);
     assert(geo_session_load(0)==-3);
+    assert(!write_requests&&!sector_writes);
     assert(!geo_session_reset());
-    geo_session_end();geo_session_end();
-    assert(geo_session_frame(0,0)==-1&&geo_session_timing(&fps,&rate)==-1);
-    assert(!write_requests);
     printf("GammaOS Neo Geo session passed: %u displayed frames, %u audio frames at %u Hz\n",
            present_count,submitted,submitted_rate);
+    /* The overlay calls the real FAT writer via the host ABI. Only the
+     * block-device and lock implementations are Linux test adapters. */
+    fat_set_writer(&v,wr);
+    assert(!geo_session_save(0));
+    assert(write_requests>=2&&sector_writes>0);
+    unsigned char *saved=malloc(state);assert(saved);
+    memcpy(saved,mem.scratch,state);
+    geo_session_end();geo_session_end();
+    assert(geo_session_frame(0,0)==-1&&geo_session_timing(&fps,&rate)==-1);
+    assert(!fflush(disk)&&!fclose(disk));
+    disk=fopen(argv[1],"rb");assert(disk);
+    assert(!fat_mount(&v,rd,disk));
+    assert(!geo_session_begin_selected(&v,"/roms/neo",entry.first_clus,entry.size,
+                                       entry.ex_nofat,1,arena,arena_size,&host,&output));
+    assert(geo_session_load(1)==-3);
+    memset(mem.scratch,0,state);
+    assert(!geo_session_load(0)&&!memcmp(saved,mem.scratch,state));
+    assert(!geo_session_frame(0,0));
+    assert(geo_session_save(0)==-1);
+    geo_session_end();free(saved);
+    printf("Neo Geo native overlay FAT state round-trip passed: %u bytes, %u sectors written\n",
+           state,sector_writes);
     assert(!munmap(arena,arena_size));
     assert(!fclose(disk));free(scratch);
     assert(!munmap(heap,heap_size));assert(!munmap(slot,GEO_BLOB_SLOT_SIZE));
