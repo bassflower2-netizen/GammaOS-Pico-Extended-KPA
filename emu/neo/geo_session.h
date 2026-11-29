@@ -15,6 +15,13 @@ struct geo_session_memory {
 /* Partition an already reserved, exclusively owned arena. No reservation
  * or ownership transfer is performed. On failure output is unchanged. */
 int geo_session_partition(void *arena,uint32_t bytes,struct geo_session_memory *result);
+/* Additional preflight for the launcher: all still-live ranges must be
+ * supplied by the caller. Does not acquire ownership or park workers.
+ * On failure result is unchanged. */
+struct geo_session_range { uintptr_t base; uint32_t bytes; };
+int geo_session_partition_checked(void *arena,uint32_t bytes,
+                                  const struct geo_session_range *live,uint32_t count,
+                                  struct geo_session_memory *result);
 struct geo_session_output {
     void (*present)(const uint16_t *,uint32_t,uint32_t);
     void (*audio)(const int16_t *,uint32_t,uint32_t);

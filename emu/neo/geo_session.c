@@ -40,6 +40,20 @@ int geo_session_partition(void *arena,uint32_t bytes,struct geo_session_memory *
     *result=m;
     return 0;
 }
+/* The launcher supplies every still-live range (menu, worker, DMA, etc.).
+ * Reject malformed ranges as well as overlap; never map or claim memory here. */
+int geo_session_partition_checked(void *arena,uint32_t bytes,
+                                  const struct geo_session_range *live,uint32_t count,
+                                  struct geo_session_memory *result)
+{
+    struct geo_session_memory m;
+    if(!result||(count&&!live)||count>64u||
+       geo_session_partition(arena,bytes,&m))return -1;
+    for(uint32_t i=0;i<count;i++)
+        if(!apart((uintptr_t)arena,bytes,live[i].base,live[i].bytes))return -1;
+    *result=m;
+    return 0;
+}
 static void video(const void *p,uint32_t w,uint32_t h,uint32_t pitch)
 {
     int rc=geo_video_rgb565(mem.video,mem.video_pixels,p,w,h,pitch);

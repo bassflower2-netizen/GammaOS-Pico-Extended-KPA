@@ -123,6 +123,19 @@ int main(int argc,char **argv)
     assert(geo_session_partition((void *)((uintptr_t)-1&~(uintptr_t)15u),arena_size,&mem)==-1);
     assert(!geo_session_partition(arena,arena_size,&mem));
     assert(mem.heap==arena&&mem.heap_size==heap_size&&mem.scratch_size==4u*1024u*1024u);
+    /* Preflight the future launcher's still-live ranges before touching memory. */
+    struct geo_session_range live[2]={{(uintptr_t)slot,GEO_BLOB_SLOT_SIZE},
+                                     {(uintptr_t)arena+arena_size-1u,1u}};
+    struct geo_session_memory checked={0};
+    assert(geo_session_partition_checked(arena,arena_size,live,2,&checked)==-1&&!checked.heap);
+    live[1].base=(uintptr_t)arena+arena_size;
+    assert(!geo_session_partition_checked(arena,arena_size,live,2,&checked));
+    assert(checked.heap==mem.heap&&checked.scratch==mem.scratch&&checked.video==mem.video);
+    live[1].base=(uintptr_t)-1;live[1].bytes=2;
+    assert(geo_session_partition_checked(arena,arena_size,live,2,&checked)==-1);
+    assert(checked.heap==mem.heap&&checked.video==mem.video);
+    assert(geo_session_partition_checked(arena,arena_size,NULL,1,&checked)==-1);
+    assert(geo_session_partition_checked(arena,arena_size,live,65,&checked)==-1);
     assert((uintptr_t)mem.scratch==(uintptr_t)arena+heap_size);
     assert((uintptr_t)mem.video==(uintptr_t)mem.scratch+mem.scratch_size);
     expected_display=mem.video;
