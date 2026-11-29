@@ -112,17 +112,27 @@ int geo_session_begin_arena(fat_vol *v,const char *path,uint32_t mode,
     if(geo_session_partition(arena,bytes,&m))return -1;
     return geo_session_begin(v,path,mode,&m,host,o);
 }
+int geo_session_begin_selected_checked(fat_vol *v,const char *dir,
+                               uint32_t first_clus,uint32_t size,uint8_t ex_nofat,
+                               uint32_t mode,void *arena,uint32_t bytes,
+                               const struct geo_session_range *live,uint32_t count,
+                               const struct geo_blob_host *host,
+                               const struct geo_session_output *o)
+{
+    struct geo_session_memory m;
+    char path[256];
+    if(!dir||geo_session_partition_checked(arena,bytes,live,count,&m)||!launch_ok(v,mode,&m,host,o))return -1;
+    if(geo_cart_path(v,dir,first_clus,size,ex_nofat,path,sizeof path))return -6;
+    return geo_session_begin(v,path,mode,&m,host,o);
+}
 int geo_session_begin_selected(fat_vol *v,const char *dir,
                                uint32_t first_clus,uint32_t size,uint8_t ex_nofat,
                                uint32_t mode,void *arena,uint32_t bytes,
                                const struct geo_blob_host *host,
                                const struct geo_session_output *o)
 {
-    struct geo_session_memory m;
-    char path[256];
-    if(!dir||geo_session_partition(arena,bytes,&m)||!launch_ok(v,mode,&m,host,o))return -1;
-    if(geo_cart_path(v,dir,first_clus,size,ex_nofat,path,sizeof path))return -6;
-    return geo_session_begin(v,path,mode,&m,host,o);
+    return geo_session_begin_selected_checked(v,dir,first_clus,size,ex_nofat,mode,
+                                              arena,bytes,0,0,host,o);
 }
 int geo_session_frame(uint16_t a,uint16_t b)
 {

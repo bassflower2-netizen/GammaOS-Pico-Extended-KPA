@@ -45,6 +45,13 @@ int geo_session_begin_selected(fat_vol *v,const char *dir,
                                uint32_t mode,void *arena,uint32_t bytes,
                                const struct geo_blob_host *host,
                                const struct geo_session_output *o);
+/* Checked launcher entry: reject live-range overlap before any SD access. */
+int geo_session_begin_selected_checked(fat_vol *v,const char *dir,
+                               uint32_t first_clus,uint32_t size,uint8_t ex_nofat,
+                               uint32_t mode,void *arena,uint32_t bytes,
+                               const struct geo_session_range *live,uint32_t count,
+                               const struct geo_blob_host *host,
+                               const struct geo_session_output *o);
 int geo_session_frame(uint16_t,uint16_t);
 int geo_session_reset(void);
 int geo_session_save(int32_t);

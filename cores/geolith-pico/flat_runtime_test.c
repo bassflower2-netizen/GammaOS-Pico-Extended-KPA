@@ -163,6 +163,15 @@ int main(int argc,char **argv)
     assert(!fat_opendir(&v,"/roms/neo",&dir));
     assert(fat_readdir(&dir,&entry)&&!entry.is_dir);
     assert(!strcmp(entry.name,"Test Cart.NEO"));
+    /* The checked launcher must reject a live range before scanning FAT. */
+    struct geo_session_range launch_live={(uintptr_t)arena,16u};
+    unsigned checked_reads=reads;
+    assert(geo_session_begin_selected_checked(&v,"/roms/neo",entry.first_clus,
+        entry.size,entry.ex_nofat,1,arena,arena_size,&launch_live,1,&host,&output)==-1);
+    assert(reads==checked_reads);
+    assert(geo_session_begin_selected_checked(&v,"/roms/neo",entry.first_clus,
+        entry.size,entry.ex_nofat,1,arena,arena_size,NULL,1,&host,&output)==-1);
+    assert(reads==checked_reads);
     /* Invalid launcher contracts must not even scan the SD directory. */
     unsigned preflight_reads=reads;
     struct geo_blob_host invalid_host=host;invalid_host.put=NULL;
@@ -180,8 +189,8 @@ int main(int argc,char **argv)
                                       entry.ex_nofat,1,arena,arena_size,&host,&output)==-6);
     assert(geo_session_begin_selected(&v,"/roms/pce",entry.first_clus,entry.size,
                                       entry.ex_nofat,1,arena,arena_size,&host,&output)==-6);
-    assert(!geo_session_begin_selected(&v,"/roms/neo",entry.first_clus,entry.size,
-                                       entry.ex_nofat,1,arena,arena_size,&host,&output));
+    assert(!geo_session_begin_selected_checked(&v,"/roms/neo",entry.first_clus,entry.size,
+                                       entry.ex_nofat,1,arena,arena_size,NULL,0,&host,&output));
     unsigned before=reads;
     assert(geo_session_begin_selected(&v,"/roms/neo",entry.first_clus,entry.size,
                                       entry.ex_nofat,1,arena,arena_size,&host,&output)==-1);
