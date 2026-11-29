@@ -12,7 +12,7 @@ int geo_cart_path(fat_vol *v,const char *dir,
     static const char base[]="/roms/neo";
     fat_dir d;fat_dirent entry;
     if(!v||!v->mounted||!dir||!out||!cap||size<4096u||first_clus<2u||
-       !fat_name_eq(dir,base)||fat_opendir(v,base,&d))return -1;
+       ex_nofat>1u||!fat_name_eq(dir,base)||fat_opendir(v,base,&d))return -1;
     char candidate[256];
     int matches=0;
     while(fat_readdir(&d,&entry)){
@@ -20,7 +20,7 @@ int geo_cart_path(fat_vol *v,const char *dir,
            entry.ex_nofat!=ex_nofat||!extension(entry.name))continue;
         size_t n=strlen(entry.name);
         /* Native file open accepts 240-byte components. */
-        if(n<5u||n>240u||n+sizeof base>=sizeof candidate||n+sizeof base>=cap)return -2;
+        if(n<5u||n>240u||n+sizeof base+1u>sizeof candidate||n+sizeof base+1u>cap)return -2;
         if(++matches!=1)return -3; /* ambiguous directory identity */
         memcpy(candidate,base,sizeof base-1);
         candidate[sizeof base-1]='/';
