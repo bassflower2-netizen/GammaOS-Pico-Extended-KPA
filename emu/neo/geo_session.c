@@ -1,4 +1,5 @@
 #include "geo_session.h"
+#include "geo_cart_path.h"
 #include <string.h>
 static const struct geo_blob_exports *api;
 static struct geo_session_memory mem;
@@ -89,6 +90,18 @@ int geo_session_begin_arena(fat_vol *v,const char *path,uint32_t mode,
 {
     struct geo_session_memory m;
     if(geo_session_partition(arena,bytes,&m))return -1;
+    return geo_session_begin(v,path,mode,&m,host,o);
+}
+int geo_session_begin_selected(fat_vol *v,const char *dir,
+                               uint32_t first_clus,uint32_t size,uint8_t ex_nofat,
+                               uint32_t mode,void *arena,uint32_t bytes,
+                               const struct geo_blob_host *host,
+                               const struct geo_session_output *o)
+{
+    struct geo_session_memory m;
+    char path[256];
+    if(mode>1u||geo_session_partition(arena,bytes,&m))return -1;
+    if(geo_cart_path(v,dir,first_clus,size,ex_nofat,path,sizeof path))return -6;
     return geo_session_begin(v,path,mode,&m,host,o);
 }
 int geo_session_frame(uint16_t a,uint16_t b)

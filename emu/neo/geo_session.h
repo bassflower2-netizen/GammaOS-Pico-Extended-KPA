@@ -30,6 +30,14 @@ int geo_session_begin_arena(fat_vol *v,const char *path,uint32_t mode,
                             void *arena,uint32_t bytes,
                             const struct geo_blob_host *host,
                             const struct geo_session_output *o);
+/* Resolve the scanner's exact FAT identity before touching the overlay.
+ * -6 means the selection could not be resolved; other errors are as above.
+ * No truncated display name or automatic physical allocation is used. */
+int geo_session_begin_selected(fat_vol *v,const char *dir,
+                               uint32_t first_clus,uint32_t size,uint8_t ex_nofat,
+                               uint32_t mode,void *arena,uint32_t bytes,
+                               const struct geo_blob_host *host,
+                               const struct geo_session_output *o);
 int geo_session_frame(uint16_t,uint16_t);
 int geo_session_reset(void);
 int geo_session_save(int32_t);

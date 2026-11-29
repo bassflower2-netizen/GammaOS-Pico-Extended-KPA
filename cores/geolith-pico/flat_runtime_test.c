@@ -79,17 +79,17 @@ int main(int argc,char **argv)
     void *scratch=malloc(1024u*1024u);assert(scratch);
     const struct geo_blob_host host={sizeof host,NULL,log_out,clock_out,fatal,reject_put,reject_mkpath};
     const struct geo_blob_av av={video,audio,av_log};
-    assert(api->open(&v,"/roms/neo/test.neo",1,scratch,1024u*1024u,&av)==-1);
+    assert(api->open(&v,"/roms/neo/Test Cart.NEO",1,scratch,1024u*1024u,&av)==-1);
     assert(!api->init(heap,heap_size,&host));
     assert(api->init(heap,heap_size,&host)==-1);
     assert(api->open(&v,"/roms/neo/missing.neo",1,scratch,1024u*1024u,&av)==-2);
-    int rc=api->open(&v,"/roms/neo/test.neo",1,scratch,1024u*1024u,&av);
+    int rc=api->open(&v,"/roms/neo/Test Cart.NEO",1,scratch,1024u*1024u,&av);
     fprintf(stderr,"Native flat open returned %d, %u sector read calls\n",rc,reads);
     assert(!rc);
     uint32_t fps=0,rate=0;
     assert(!api->timing(&fps,&rate)&&fps>=20000&&fps<=120000&&rate>=8000&&rate<=192000);
     printf("Geolith native timing: %u millihertz, %u Hz audio\n",fps,rate);
-    assert(api->open(&v,"/roms/neo/test.neo",1,scratch,1024u*1024u,&av)==-1);
+    assert(api->open(&v,"/roms/neo/Test Cart.NEO",1,scratch,1024u*1024u,&av)==-1);
     for(unsigned i=0;i<8;i++)assert(!api->frame(0,0));
     assert(videos>=8&&audio_frames>0);
     uint32_t state=api->state_size();
@@ -119,25 +119,40 @@ int main(int argc,char **argv)
     expected_display=mem.video;
     const struct geo_session_output output={present,submit,av_log};
     struct geo_session_memory overlap=mem;overlap.scratch=mem.heap;
-    assert(geo_session_begin(&v,"/roms/neo/test.neo",1,&overlap,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&overlap,&host,&output)==-1);
     overlap=mem;overlap.heap=slot;
-    assert(geo_session_begin(&v,"/roms/neo/test.neo",1,&overlap,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&overlap,&host,&output)==-1);
     overlap=mem;overlap.heap_size=GEO_SESSION_HEAP_MIN-1u;
-    assert(geo_session_begin(&v,"/roms/neo/test.neo",1,&overlap,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&overlap,&host,&output)==-1);
     overlap=mem;overlap.scratch_size=GEO_SESSION_SCRATCH_MIN-1u;
-    assert(geo_session_begin(&v,"/roms/neo/test.neo",1,&overlap,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&overlap,&host,&output)==-1);
     /* Invalid addresses are never dereferenced: rejection precedes core load. */
     overlap=mem;overlap.heap=(void *)((uintptr_t)-1 & ~(uintptr_t)15u);
-    assert(geo_session_begin(&v,"/roms/neo/test.neo",1,&overlap,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&overlap,&host,&output)==-1);
     overlap=mem;overlap.video_pixels=0x80000000u;
-    assert(geo_session_begin(&v,"/roms/neo/test.neo",1,&overlap,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&overlap,&host,&output)==-1);
     overlap=mem;overlap.scratch=(void *)((uintptr_t)-1 & ~(uintptr_t)3u);
-    assert(geo_session_begin(&v,"/roms/neo/test.neo",1,&overlap,&host,&output)==-1);
-    assert(geo_session_begin_arena(&v,"/roms/neo/test.neo",1,arena,arena_size-1,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&overlap,&host,&output)==-1);
+    assert(geo_session_begin_arena(&v,"/roms/neo/Test Cart.NEO",1,arena,arena_size-1,&host,&output)==-1);
     assert(geo_session_begin_arena(&v,"/roms/neo/missing.neo",1,arena,arena_size,&host,&output)==-4);
-    assert(!geo_session_begin_arena(&v,"/roms/neo/test.neo",1,arena,arena_size,&host,&output));
-    assert(geo_session_begin_arena(&v,"/roms/neo/test.neo",1,arena,arena_size,&host,&output)==-1);
-    assert(geo_session_begin(&v,"/roms/neo/test.neo",1,&mem,&host,&output)==-1);
+    /* Use the actual scanner metadata, not the display name, for launch. */
+    fat_dir dir;
+    fat_dirent entry;
+    assert(!fat_opendir(&v,"/roms/neo",&dir));
+    assert(fat_readdir(&dir,&entry)&&!entry.is_dir);
+    assert(!strcmp(entry.name,"Test Cart.NEO"));
+    assert(geo_session_begin_selected(&v,"/roms/neo",entry.first_clus,entry.size+1u,
+                                      entry.ex_nofat,1,arena,arena_size,&host,&output)==-6);
+    assert(geo_session_begin_selected(&v,"/roms/pce",entry.first_clus,entry.size,
+                                      entry.ex_nofat,1,arena,arena_size,&host,&output)==-6);
+    assert(!geo_session_begin_selected(&v,"/roms/neo",entry.first_clus,entry.size,
+                                       entry.ex_nofat,1,arena,arena_size,&host,&output));
+    unsigned before=reads;
+    assert(geo_session_begin_selected(&v,"/roms/neo",entry.first_clus,entry.size,
+                                      entry.ex_nofat,1,arena,arena_size,&host,&output)==-1);
+    assert(reads==before);
+    assert(geo_session_begin_arena(&v,"/roms/neo/Test Cart.NEO",1,arena,arena_size,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&mem,&host,&output)==-1);
     assert(geo_session_partition(arena,arena_size,&overlap)==-1);
     assert(!geo_session_timing(&fps,&rate)&&fps==59599&&rate==55943);
     for(unsigned k=0;k<8;k++)assert(!geo_session_frame(0,0));

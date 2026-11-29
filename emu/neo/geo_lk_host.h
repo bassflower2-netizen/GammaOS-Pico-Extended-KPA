@@ -6,5 +6,9 @@
  * Run frames/reset/save/load using geo_session_* on the same thread.
  * Call geo_lk_end before releasing either memory range. */
 int geo_lk_begin(fat_vol *,const char *,uint32_t,void *,uint32_t);
+/* Menu-facing variant: pass the scanner's directory and FAT identity.
+ * Same exclusive arena/overlay contract; -6 denotes a stale selection. */
+int geo_lk_begin_selected(fat_vol *,const char *,uint32_t,uint32_t,uint8_t,
+                          uint32_t,void *,uint32_t);
 void geo_lk_end(void);
 #endif

@@ -52,12 +52,14 @@ static void audio(const int16_t *p,uint32_t n,uint32_t rate)
 }
 static const struct geo_blob_host host={sizeof host,0,log_bytes,wall_clock,fatal,put,mkpath};
 static const struct geo_session_output output={present,audio,log_line};
-int geo_lk_begin(fat_vol *v,const char *path,uint32_t mode,void *arena,uint32_t bytes)
+static int prepare(void)
 {
     if(running)return -1;
     card_writer_flush();
-    if(card_writer_pending())return -1;
-    int rc=geo_session_begin_arena(v,path,mode,arena,bytes,&host,&output);
+    return card_writer_pending()?-1:0;
+}
+static int finish_begin(int rc)
+{
     if(rc)return rc;
     uint32_t fps,rate;
     if(geo_session_timing(&fps,&rate)){geo_session_end();return -5;}
@@ -67,6 +69,19 @@ int geo_lk_begin(fat_vol *v,const char *path,uint32_t mode,void *arena,uint32_t 
     ayaneo_dsi_set_fps_milli(fps);
     ayaneo_gbc_audio_pause(0);running=1;
     return 0;
+}
+int geo_lk_begin(fat_vol *v,const char *path,uint32_t mode,void *arena,uint32_t bytes)
+{
+    if(prepare())return -1;
+    return finish_begin(geo_session_begin_arena(v,path,mode,arena,bytes,&host,&output));
+}
+int geo_lk_begin_selected(fat_vol *v,const char *dir,uint32_t first_clus,
+                          uint32_t size,uint8_t ex_nofat,uint32_t mode,
+                          void *arena,uint32_t bytes)
+{
+    if(prepare())return -1;
+    return finish_begin(geo_session_begin_selected(v,dir,first_clus,size,ex_nofat,
+                                                   mode,arena,bytes,&host,&output));
 }
 void geo_lk_end(void)
 {
