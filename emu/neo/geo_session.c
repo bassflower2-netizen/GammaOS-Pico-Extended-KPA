@@ -61,14 +61,20 @@ static void clear(void)
     api=0;active=busy=bad=0;width=height=fps=rate=0;
     memset(&mem,0,sizeof mem);memset(&out,0,sizeof out);
 }
+/* Validate the complete launch contract before scanning SD or loading an overlay. */
+static int launch_ok(fat_vol *v,uint32_t mode,const struct geo_session_memory *m,
+                     const struct geo_blob_host *host,const struct geo_session_output *o)
+{
+    return !busy&&v&&v->mounted&&mode<=1u&&memory_ok(m)&&host&&
+        host->size==sizeof *host&&host->log&&host->fatal&&host->put&&host->mkpath&&
+        o&&o->present&&o->audio;
+}
 int geo_session_begin(fat_vol *v,const char *path,uint32_t mode,
                       const struct geo_session_memory *m,
                       const struct geo_blob_host *host,
                       const struct geo_session_output *o)
 {
-    if(busy||!v||!v->mounted||!path||mode>1||!memory_ok(m)||!host||
-       host->size!=sizeof *host||!host->log||!host->fatal||!host->put||!host->mkpath||
-       !o||!o->present||!o->audio)return -1;
+    if(!path||!launch_ok(v,mode,m,host,o))return -1;
     busy=1;mem=*m;out=*o;
     int error;
     api=geo_core_load(v,&error);
@@ -100,7 +106,7 @@ int geo_session_begin_selected(fat_vol *v,const char *dir,
 {
     struct geo_session_memory m;
     char path[256];
-    if(mode>1u||geo_session_partition(arena,bytes,&m))return -1;
+    if(!dir||geo_session_partition(arena,bytes,&m)||!launch_ok(v,mode,&m,host,o))return -1;
     if(geo_cart_path(v,dir,first_clus,size,ex_nofat,path,sizeof path))return -6;
     return geo_session_begin(v,path,mode,&m,host,o);
 }
