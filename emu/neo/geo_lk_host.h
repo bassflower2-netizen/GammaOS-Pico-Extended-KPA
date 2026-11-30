@@ -10,5 +10,8 @@ int geo_lk_begin(fat_vol *,const char *,uint32_t,void *,uint32_t);
  * Same exclusive arena/overlay contract; -6 denotes a stale selection. */
 int geo_lk_begin_selected(fat_vol *,const char *,uint32_t,uint32_t,uint8_t,
                           uint32_t,void *,uint32_t);
+/* Checked menu entry; caller still owns arena and overlay and parks workers. */
+int geo_lk_begin_selected_checked(fat_vol *,const char *,uint32_t,uint32_t,uint8_t,
+                          uint32_t,void *,uint32_t,const struct geo_session_range *,uint32_t);
 void geo_lk_end(void);
 #endif

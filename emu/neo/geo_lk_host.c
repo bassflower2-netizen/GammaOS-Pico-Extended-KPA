@@ -83,6 +83,18 @@ int geo_lk_begin_selected(fat_vol *v,const char *dir,uint32_t first_clus,
     return finish_begin(geo_session_begin_selected(v,dir,first_clus,size,ex_nofat,
                                                    mode,arena,bytes,&host,&output));
 }
+int geo_lk_begin_selected_checked(fat_vol *v,const char *dir,uint32_t first_clus,
+                          uint32_t size,uint8_t ex_nofat,uint32_t mode,
+                          void *arena,uint32_t bytes,
+                          const struct geo_session_range *live,uint32_t count)
+{
+    struct geo_session_memory m;
+    /* Reject conflicts before flushing queued writes or touching display state. */
+    if(running||geo_session_partition_checked(arena,bytes,live,count,&m))return -1;
+    if(prepare())return -1;
+    return finish_begin(geo_session_begin_selected_checked(v,dir,first_clus,size,
+                         ex_nofat,mode,arena,bytes,live,count,&host,&output));
+}
 void geo_lk_end(void)
 {
     if(!running)return;
