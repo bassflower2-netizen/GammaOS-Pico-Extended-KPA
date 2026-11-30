@@ -42,7 +42,7 @@ mkdir -p out
 echo ">> Signing LK with the Konkr cert partitions + stock lk_main_dtb"
 python3 tools/ayaneo/sign_lk.py --device konkr "$BUILT" out/lk_a_kpa_signed.img
 
-tools/ayaneo/gba/make_sdcard.sh || echo "!! LK built and signed; no card template" >&2
+bash tools/ayaneo/gba/make_sdcard.sh || { echo "!! LK built and signed; no card template" >&2; exit 1; }
 
 echo
 echo ">> Done: out/lk_a_kpa_signed.img and out/sdcard/"

@@ -66,6 +66,10 @@ jobs:
         run: bash cores/handy-pico/build_arm_probe.sh handy-upstream "$RUNNER_TEMP/handy-arm-probe"
       - name: Build and test exact PCE blob for the SD package
         run: PCE_CD_PROBE=1 bash cores/pce-fast-pico/build_arm_probe.sh pce-upstream "$RUNNER_TEMP/pce-native"
+      - name: Validate SD packaging entry point
+        run: |
+          test -x tools/ayaneo/gba/make_sdcard.sh
+          bash -n tools/ayaneo/gba/make_sdcard.sh build_konkr_kpa.sh
       - name: Build KPA bootloader and SD card
         run: PCE_BLOB="$RUNNER_TEMP/pce-native/pce-fast-pico.blob" HANDY_BLOB="$RUNNER_TEMP/handy-arm-probe/handy-pico.blob" bash build_konkr_kpa.sh
       - name: Validate complete baseline output
