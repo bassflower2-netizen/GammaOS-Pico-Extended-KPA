@@ -108,7 +108,11 @@ if [ -n "${PCE_BLOB:-}" ]; then
     [ -s "$PCE_BLOB" ] || { echo "!! PCE_BLOB missing" >&2; exit 1; }
     CORE_ARGS+=(--core "pce-fast-pico=$PCE_BLOB")
 fi
-python3 tools/ayaneo/gba/build_sdcard.py out/snes_pack.bin out/sdcard "${CORE_ARGS[@]}"
+if [ -n "${GEO_BLOB:-}" ]; then
+    [ -s "$GEO_BLOB" ] || { echo "!! GEO_BLOB missing" >&2; exit 1; }
+    CORE_ARGS+=(--core "geolith-pico=$GEO_BLOB")
+fi
+python3 tools/ayaneo/gba/build_sdcard.py out/snes_pack.bin out/sdcard "${CORE_ARGS[@]}" || exit 1
 
 # HTTPS's trusted roots for the consoles with Wi-Fi (pico_tls): this PC's root bundle as DER. The LK
 # keeps at most 128 KB of them (WF_ROOTS_AREA_LEN) and trusts none from a file cut short, so a

@@ -389,6 +389,7 @@ static void cmd_cores(const char *arg, void *data, unsigned sz)
 {
 	extern int handy_core_check(fat_vol *v);
 	extern int pce_core_check(fat_vol *v);
+	extern int geo_core_check(fat_vol *v);
 	extern const char *core_file_error(int err);
 	extern void *gba_sd_menu_vol(void);   /* the mounted card (fat_vol *), 0 outside SD mode */
 	static const char *const paths[] = { "/cores/armgba-pico.blob", "/cores/gpsp-pico.blob",
@@ -410,6 +411,8 @@ static void cmd_cores(const char *arg, void *data, unsigned sz)
 	snprintf(lbuf, sizeof lbuf, "handy-pico.blob: %s (header check only)", core_file_error(handy_core_check(v)));
 	fastboot_info(lbuf);
 	snprintf(lbuf, sizeof lbuf, "pce-fast-pico.blob: %s (header check only)", core_file_error(pce_core_check(v)));
+	fastboot_info(lbuf);
+	snprintf(lbuf, sizeof lbuf, "geolith-pico.blob: %s (header check only)", core_file_error(geo_core_check(v)));
 	fastboot_info(lbuf);
 	fastboot_okay("");
 }

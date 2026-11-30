@@ -10,6 +10,9 @@ on:
       - 'emu/gba/fat_exfat.*'
       - 'emu/gba/core_file.*'
       - 'emu/neo/**'
+      - 'tools/ayaneo/gba/build_sdcard.py'
+      - 'tools/ayaneo/gba/make_sdcard.sh'
+      - 'emu/gba/menu_fastboot.c'
       - '.github/workflows/geolith-pico.yml'
 permissions:
   contents: read
@@ -200,6 +203,43 @@ jobs:
           arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -marm -O2 -Wall -Wextra -fno-builtin -DFAT_WR_LINUX_TEST -pthread -c emu/gba/fat_wr.c -o "$RUNNER_TEMP/geo-fat-wr-linux.o"
           arm-linux-gnueabi-gcc -march=armv7-a -mfloat-abi=soft -marm -static -O2 -Wall -Wextra -Werror -fno-builtin -DCORE_FILE_USER_TEST -pthread cores/geolith-pico/flat_runtime_test.c emu/neo/geo_core_loader.c emu/neo/geo_video.c emu/neo/geo_session.c emu/neo/geo_cart_path.c emu/gba/{core_file,fat_ro,fat_exfat}.c "$RUNNER_TEMP/geo-fat-wr-linux.o" -o "$RUNNER_TEMP/geo-flat-test"
           timeout 180s qemu-arm "$RUNNER_TEMP/geo-flat-test" "$RUNNER_TEMP/geo-flat.img"
+      - name: Test optional SD packaging of the exact native blob
+        run: |
+          set -eu
+          blob="$RUNNER_TEMP/geolith-native/geolith-probe-NOT-FOR-FLASHING.blob"
+          pack="$RUNNER_TEMP/geo-package-test.pack"
+          out="$RUNNER_TEMP/geo-package-test"
+          printf 'synthetic menu pack for packaging test only' > "$pack"
+          python3 tools/ayaneo/gba/build_sdcard.py "$pack" "$out" --core "geolith-pico=$blob"
+          cmp "$blob" "$out/cores/geolith-pico.blob"
+          test -d "$out/roms/neo"
+          test -z "$(ls -A "$out/roms/neo")"
+          grep -q 'game menu launch is not enabled' "$out/bios/README.txt"
+          test "$(find "$out/bios" -type f | wc -l)" -eq 1
+          printf 'keep' > "$out/sentinel"
+          python3 - "$blob" "$RUNNER_TEMP" <<'PY'
+          import pathlib, struct, sys
+          b = pathlib.Path(sys.argv[1]).read_bytes()
+          d = pathlib.Path(sys.argv[2])
+          for name, off, value in [('magic',0,0), ('version',4,1), ('entry',8,21), ('span',16,0x1000001)]:
+              a = bytearray(b)
+              struct.pack_into('<I', a, off, value)
+              (d / ('bad-geo-' + name)).write_bytes(a)
+          (d / 'bad-geo-short').write_bytes(b[:-1])
+          (d / 'bad-geo-extra').write_bytes(b+b'x')
+          PY
+          for bad in "$RUNNER_TEMP"/bad-geo-*; do
+            if python3 tools/ayaneo/gba/build_sdcard.py "$pack" "$out" --core "geolith-pico=$bad"; then
+              echo "Unexpectedly accepted $bad" >&2
+              exit 1
+            fi
+            test "$(cat "$out/sentinel")" = keep
+            cmp "$blob" "$out/cores/geolith-pico.blob"
+          done
+          python3 tools/ayaneo/gba/build_sdcard.py "$pack" "$out"
+          test ! -e "$out/cores/geolith-pico.blob"
+          test ! -e "$out/roms/neo"
+          echo 'Neo Geo opt-in SD packaging passed'
       - name: Execute real newlib allocator on ARM Linux syscall harness
         run: |
           set -eu
