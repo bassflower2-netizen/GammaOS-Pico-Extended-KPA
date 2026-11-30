@@ -229,6 +229,12 @@ int main(int argc,char **argv)
     geo_session_end();free(saved);
     printf("Neo Geo native overlay FAT state round-trip passed: %u bytes, %u sectors written\n",
            state,sector_writes);
+    /* A fresh MVS launch must use the arcade BIOS and its native clock. */
+    assert(!geo_session_begin_selected(&v,"/roms/neo",entry.first_clus,entry.size,
+                                       entry.ex_nofat,0,arena,arena_size,&host,&output));
+    assert(!geo_session_timing(&fps,&rate)&&rate==55555u);
+    assert(!geo_session_frame(0,0));
+    geo_session_end();
     assert(!munmap(arena,arena_size));
     assert(!fclose(disk));free(scratch);
     assert(!munmap(heap,heap_size));assert(!munmap(slot,GEO_BLOB_SLOT_SIZE));

@@ -135,9 +135,9 @@ int main(int argc,char **argv)
     free(rom);
     const geo_pico_callbacks callbacks={video,audio,logline};
     assert(geo_pico_frame(0,0)==-1 && geo_pico_state_size()==0);
-    assert(geo_pico_open(path,dir,dir,NULL)==-1);
-    assert(!geo_pico_open(path,dir,dir,&callbacks));
-    assert(geo_pico_open(path,dir,dir,&callbacks)==-1);
+    assert(geo_pico_open(path,dir,dir,1,NULL)==-1);
+    assert(!geo_pico_open(path,dir,dir,1,&callbacks));
+    assert(geo_pico_open(path,dir,dir,1,&callbacks)==-1);
     for(unsigned i=0;i<8;i++)assert(!geo_pico_frame(0,0));
     assert(videos>=8&&frames>0);
     size_t n=geo_pico_state_size();assert(n>65536&&n<16u*1024u*1024u);
@@ -157,6 +157,11 @@ int main(int argc,char **argv)
     assert(geo_pico_load(state,n-1)==-1);
     assert(!geo_pico_frame(0,0));free(state);
     geo_pico_close();geo_pico_close();
+    assert(geo_pico_open(path,dir,dir,2,&callbacks)==-1);
+    assert(!geo_pico_open(path,dir,dir,0,&callbacks));
+    uint32_t mvs_fps,mvs_rate;
+    assert(!geo_pico_timing(&mvs_fps,&mvs_rate)&&mvs_rate==55555u);
+    assert(!geo_pico_frame(0,0));geo_pico_close();
     assert(geo_pico_frame(0,0)==-1 && geo_pico_state_size()==0);
     puts("Geolith frontend lifecycle passed");
     printf("Geolith synthetic cartridge: %u video callbacks, %u stereo frames, %lu byte state\n",videos,frames,(unsigned long)n);

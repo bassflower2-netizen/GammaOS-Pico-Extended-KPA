@@ -24,11 +24,12 @@ static void fatal(void *ctx,int status){(void)ctx;(void)status;assert(0);}
 static void video(const void *p,unsigned w,unsigned h,size_t pitch)
 {(void)p;(void)w;(void)h;(void)pitch;}
 static size_t audio(const int16_t *p,size_t n){(void)p;return n;}
-int geo_pico_open(const char *path,const char *system,const char *save,const geo_pico_callbacks *cb)
+int geo_pico_open(const char *path,const char *system,const char *save,unsigned aes,const geo_pico_callbacks *cb)
 {
     assert(!opened&&cb->video&&cb->audio&&!strcmp(system,"/bios")&&!strcmp(save,"/saves/neo"));
     DIR *d=opendir(system);assert(d);assert(!closedir(d));
-    int bios=geo_native_open("/bios/aes.zip",O_RDONLY);assert(bios>=3);
+    assert(aes<=1u);
+    int bios=geo_native_open(aes?"/bios/aes.zip":"/bios/neogeo.zip",O_RDONLY);assert(bios>=3);
     assert(!geo_native_close(bios));
     fd=geo_native_open(path,O_RDONLY);assert(fd>=3);
     if(refuse){assert(!geo_native_close(fd));fd=-1;return -1;}

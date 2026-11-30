@@ -9,6 +9,7 @@ static geo_pico_callbacks cb;
 static char path_buf[512],system_buf[512],save_buf[512];
 static uint16_t pads[2];
 static bool active,initialized,bad;
+static unsigned aes_mode;
 static void logline(enum retro_log_level level,const char *fmt,...)
 {
     (void)level;
@@ -28,6 +29,14 @@ static bool env(unsigned cmd,void *data)
         *(const char **)data=save_buf;return true;
     case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
         return *(enum retro_pixel_format *)data==RETRO_PIXEL_FORMAT_XRGB8888;
+    case RETRO_ENVIRONMENT_GET_VARIABLE:
+        if(!data)return false;
+        if(((struct retro_variable *)data)->key&&
+           !strcmp(((struct retro_variable *)data)->key,"geolith_system_type")){
+            ((struct retro_variable *)data)->value=aes_mode?"aes":"mvs";
+            return true;
+        }
+        return false;
     case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
         *(bool *)data=false;return true;
     case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:return true;
@@ -64,14 +73,14 @@ void geo_pico_close(void)
     if(active)retro_unload_game();
     if(initialized)retro_deinit();
     active=initialized=bad=false;
-    pads[0]=pads[1]=0;memset(&cb,0,sizeof cb);
+    pads[0]=pads[1]=0;aes_mode=0;memset(&cb,0,sizeof cb);
 }
 int geo_pico_open(const char *path,const char *system_dir,const char *save_dir,
-                  const geo_pico_callbacks *out)
+                  unsigned aes,const geo_pico_callbacks *out)
 {
-    if(initialized||!out||!out->video||!out->audio||
+    if(initialized||aes>1u||!out||!out->video||!out->audio||
        copy_path(path_buf,path)||copy_path(system_buf,system_dir)||copy_path(save_buf,save_dir))return -1;
-    cb=*out;bad=false;pads[0]=pads[1]=0;
+    cb=*out;aes_mode=aes;bad=false;pads[0]=pads[1]=0;
     retro_set_environment(env);retro_set_video_refresh(video);
     retro_set_audio_sample(sample);retro_set_audio_sample_batch(audio);
     retro_set_input_poll(poll);retro_set_input_state(input);

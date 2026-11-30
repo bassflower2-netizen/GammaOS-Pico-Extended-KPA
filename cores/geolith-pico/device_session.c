@@ -48,7 +48,7 @@ int geo_device_open(fat_vol *v,const char *path,unsigned aes,
     uint64_t key;
     if(identity(v,path,scratch,capacity,&key))return -2;
     geo_native_file_bind(v);geo_native_dir_bind(v);
-    int rc=geo_pico_open(path,"/bios","/saves/neo",cb);
+    int rc=geo_pico_open(path,"/bios","/saves/neo",aes,cb);
     if(rc){geo_native_dir_bind(NULL);geo_native_file_bind(NULL);return -3;}
     mounted=v;cart_key=key;save_aes=aes;return 0;
 }

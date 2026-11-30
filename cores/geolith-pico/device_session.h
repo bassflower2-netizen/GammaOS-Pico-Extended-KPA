@@ -9,8 +9,7 @@ int geo_device_init(void *heap,size_t capacity,geo_native_log_sink,
                     geo_clock_fn,geo_fatal_fn,void *ctx);
 /* Open one direct child of /roms/neo on a caller-owned mounted volume.
  * Scratch (>=4096 bytes) is used only during validation and content hashing.
- * namespace_aes selects save storage only; actual upstream mode selection is
- * not yet wired. Caller must ensure it matches the running engine mode.
+ * namespace_aes=0 selects MVS, =1 AES for both Geolith and save storage.
  * Volume and callbacks must remain valid through close. */
 int geo_device_open(fat_vol *,const char *path,unsigned namespace_aes,
                     void *scratch,size_t capacity,const geo_pico_callbacks *);
