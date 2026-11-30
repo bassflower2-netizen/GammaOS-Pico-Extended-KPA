@@ -18,9 +18,11 @@ int pico_clock_is_set(void){return 0;}
 long long pico_clock_utc(void){return 0;}
 static int begin(void);
 static int owned(void);
+static int legacy(void);
+static int selected(void);
 void card_writer_flush(void){
  ++flushes;
- if(reenter_flush){assert(begin()==-1);assert(owned()==-1);}
+ if(reenter_flush){assert(begin()==-1);assert(owned()==-1);assert(legacy()==-1);assert(selected()==-1);}
 }
 int card_writer_pending(void){return pending;}
 int fat_wr_put(fat_vol *v,const char *d,const char *n,const void *p,uint32_t z){(void)v;(void)d;(void)n;(void)p;(void)z;return -1;}
@@ -28,15 +30,21 @@ int fat_wr_mkpath(fat_vol *v,const char *p){(void)v;(void)p;return -1;}
 int geo_session_partition_checked(void *a,uint32_t b,const struct geo_session_range *l,uint32_t n,struct geo_session_memory *m)
 {(void)a;(void)b;(void)l;(void)n;(void)m;return reject?-1:0;}
 int geo_session_begin_selected_checked(fat_vol *v,const char *d,uint32_t cl,uint32_t sz,uint8_t ex,uint32_t mode,void *a,uint32_t b,const struct geo_session_range *l,uint32_t n,const struct geo_blob_host *h,const struct geo_session_output *o)
-{(void)v;(void)d;(void)cl;(void)sz;(void)ex;(void)mode;(void)a;(void)b;(void)l;(void)n;assert(h&&o);++launches;if(reenter_launch){assert(begin()==-1);assert(owned()==-1);}return rc;}
+{(void)v;(void)d;(void)cl;(void)sz;(void)ex;(void)mode;(void)a;(void)b;(void)l;(void)n;assert(h&&o);++launches;if(reenter_launch){assert(begin()==-1);assert(owned()==-1);assert(legacy()==-1);assert(selected()==-1);}return rc;}
+int geo_session_begin_arena(fat_vol *v,const char *p,uint32_t mode,void *a,uint32_t b,const struct geo_blob_host *h,const struct geo_session_output *o)
+{(void)v;(void)p;(void)mode;(void)a;(void)b;assert(h&&o);++launches;if(reenter_launch){assert(begin()==-1);assert(owned()==-1);assert(legacy()==-1);assert(selected()==-1);}return rc;}
+int geo_session_begin_selected(fat_vol *v,const char *d,uint32_t cl,uint32_t sz,uint8_t ex,uint32_t mode,void *a,uint32_t b,const struct geo_blob_host *h,const struct geo_session_output *o)
+{(void)d;(void)cl;(void)sz;(void)ex;return geo_session_begin_arena(v,d,mode,a,b,h,o);}
 int geo_session_timing(uint32_t *f,uint32_t *r){*f=59599;*r=55943;return 0;}
 void geo_session_end(void){++ends;}
 static int begin(void){return geo_lk_begin_selected_checked(NULL,"/roms/neo",2,512,0,1,NULL,0,NULL,0);}
+static int legacy(void){return geo_lk_begin(NULL,"/roms/neo/test.neo",1,NULL,0);}
+static int selected(void){return geo_lk_begin_selected(NULL,"/roms/neo",2,512,0,1,NULL,0);}
 static int claims,releases,claim_fail;
 static int owned(void);
 static int claim(void *ctx,void **a,uint32_t *b,const struct geo_session_range **l,uint32_t *n)
-{assert(ctx==&claims);++claims;assert(owned()==-1);assert(begin()==-1);*a=NULL;*b=0;*l=NULL;*n=0;return claim_fail;}
-static void release(void *ctx){assert(ctx==&claims&&g_genesis_aspect==7);++releases;assert(owned()==-1);assert(begin()==-1);geo_lk_end();}
+{assert(ctx==&claims);++claims;assert(owned()==-1);assert(begin()==-1);assert(legacy()==-1);assert(selected()==-1);*a=NULL;*b=0;*l=NULL;*n=0;return claim_fail;}
+static void release(void *ctx){assert(ctx==&claims&&g_genesis_aspect==7);++releases;assert(owned()==-1);assert(begin()==-1);assert(legacy()==-1);assert(selected()==-1);geo_lk_end();}
 static int owned(void){
  const struct geo_lk_owner o={&claims,claim,release};
  return geo_lk_begin_owned(NULL,"/roms/neo",2,512,0,1,&o);
@@ -50,6 +58,9 @@ int main(void){
  reenter_launch=0;
  assert(begin()==-1&&flushes==3&&launches==2);
  geo_lk_end();geo_lk_end();assert(ends==1&&g_genesis_aspect==7&&g_genesis_filter==8&&g_genesis_aspect_x1000==999);
+ reenter_flush=1;reenter_launch=1;rc=-6;
+ assert(legacy()==-6&&selected()==-6&&flushes==5&&launches==4);
+ reenter_flush=0;reenter_launch=0;
  claim_fail=1;assert(owned()==-1&&claims==1&&!releases);
  claim_fail=0;reject=1;assert(owned()==-1&&claims==2&&releases==1);
  reject=0;rc=-6;assert(owned()==-6&&claims==3&&releases==2);

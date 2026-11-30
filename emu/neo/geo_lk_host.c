@@ -54,9 +54,10 @@ static void audio(const int16_t *p,uint32_t n,uint32_t rate)
 }
 static const struct geo_blob_host host={sizeof host,0,log_bytes,wall_clock,fatal,put,mkpath};
 static const struct geo_session_output output={present,audio,log_line};
-static int prepare(int guarded)
+/* The caller holds transition for the full launch. */
+static int prepare(void)
 {
-    if(running||(transition&&!guarded))return -1;
+    if(running)return -1;
     card_writer_flush();
     return card_writer_pending()?-1:0;
 }
@@ -74,16 +75,24 @@ static int finish_begin(int rc)
 }
 int geo_lk_begin(fat_vol *v,const char *path,uint32_t mode,void *arena,uint32_t bytes)
 {
-    if(prepare(0))return -1;
-    return finish_begin(geo_session_begin_arena(v,path,mode,arena,bytes,&host,&output));
+    if(running||transition)return -1;
+    transition=1;
+    int rc=prepare();
+    if(!rc)rc=finish_begin(geo_session_begin_arena(v,path,mode,arena,bytes,&host,&output));
+    transition=0;
+    return rc;
 }
 int geo_lk_begin_selected(fat_vol *v,const char *dir,uint32_t first_clus,
                           uint32_t size,uint8_t ex_nofat,uint32_t mode,
                           void *arena,uint32_t bytes)
 {
-    if(prepare(0))return -1;
-    return finish_begin(geo_session_begin_selected(v,dir,first_clus,size,ex_nofat,
+    if(running||transition)return -1;
+    transition=1;
+    int rc=prepare();
+    if(!rc)rc=finish_begin(geo_session_begin_selected(v,dir,first_clus,size,ex_nofat,
                                                    mode,arena,bytes,&host,&output));
+    transition=0;
+    return rc;
 }
 int geo_lk_begin_selected_checked(fat_vol *v,const char *dir,uint32_t first_clus,
                           uint32_t size,uint8_t ex_nofat,uint32_t mode,
@@ -96,7 +105,7 @@ int geo_lk_begin_selected_checked(fat_vol *v,const char *dir,uint32_t first_clus
     /* Keep the launch guard through writer flush, overlay callbacks and
      * display setup: each can synchronously call back into the menu. */
     transition=1;
-    int rc=prepare(1);
+    int rc=prepare();
     if(!rc)rc=finish_begin(geo_session_begin_selected_checked(v,dir,first_clus,size,
                          ex_nofat,mode,arena,bytes,live,count,&host,&output));
     transition=0;
