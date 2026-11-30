@@ -60,7 +60,42 @@ int main(int argc,char **argv)
     assert(pce_sd_io.read_at(ids[0],0,data,1)<0);
     assert(pce_sd_io_begin(&v,"/roms/pcecd")==0);
     assert(pce_sd_io.open("/pico/disc/track.bin",&n)>=0);
+    if(argc==3){
+        /* A 10 MiB file cannot fit in any free extent of the prepared FAT32
+         * image. Prove the fixture really has a broken cluster chain. */
+        assert(!strcmp(argv[2],"fragmented")&&v.is_fat32);
+        int large=pce_sd_io.open("/pico/disc/Large Disc.bin",&n);
+        assert(large>=0&&n==10u*1024u*1024u);
+        fat_file f;
+        assert(fat_open(&v,"/roms/pcecd/Large Disc.bin",&f)==0);
+        uint32_t cluster=f.first_clus;
+        int fragmented=0;
+        for(uint32_t i=1;i<(n+511u)/(512u*v.sec_per_clus);i++){
+            unsigned char sector[512];
+            uint32_t off=cluster*4u;
+            assert(read_blocks(0,v.fat_start+off/512u,1,sector)==1);
+            uint32_t next=(uint32_t)sector[off%512u] |
+                ((uint32_t)sector[off%512u+1u]<<8) |
+                ((uint32_t)sector[off%512u+2u]<<16) |
+                ((uint32_t)sector[off%512u+3u]<<24);
+            next&=0x0fffffffu;
+            assert(next>=2&&next<0x0ffffff8u);
+            if(next!=cluster+1u)fragmented=1;
+            cluster=next;
+        }
+        assert(fragmented);
+        const uint32_t points[]={0,4093,4u*1024u*1024u-2048u,
+            4u*1024u*1024u+333u,8u*1024u*1024u-511u,
+            8u*1024u*1024u+17u,10u*1024u*1024u-4096u};
+        for(unsigned j=0;j<sizeof points/sizeof points[0];j++){
+            uint32_t at=points[j];
+            assert(pce_sd_io.read_at(large,at,data,sizeof data)==sizeof data);
+            for(unsigned i=0;i<sizeof data;i++)
+                assert(data[i]==(unsigned char)(((at+i)>>11)^((at+i)&255)));
+        }
+        pce_sd_io.close(large);
+    }
     pce_sd_io_end();fclose(img);
-    puts("PCE SD CD bridge: real FAT fixture, random reads, path bounds, I/O failures, 104 handles and session cleanup passed");
+    puts("PCE SD CD bridge: real FAT fixture, random reads, optional fragmented 10 MiB disc, path bounds, I/O failures, 104 handles and session cleanup passed");
     return 0;
 }

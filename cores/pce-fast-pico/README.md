@@ -32,3 +32,6 @@ ABI 2 passed native and full integration CI at 717ad11 (runs 45620639033 and 456
 
 ## Stage 8: CD session and library
 FAT16/32 bridge tests passed at 49b6432 (integration run 45642550495). System ID 11 adds a separate CD category, ROM scanner for unarchived CUE descriptors, separate controls, BRAM and states, and shared PCE worker/ABI 2. The full filename is recovered by directory-entry identity rather than the truncated library label. CD handles are released after core close and on failure. Current theme distinguishes CD by text logo; Classic reuses the PCE console logo initially. Track paths are limited to the same folder. CD audio, exFAT, large fragmented images and real BIOS/game behavior remain unverified. CHD is not enabled. No physical testing until all cores are integrated.
+
+## Fragmented CD track regression
+The CD SD bridge CI now also uses a real FAT32 image with a 10 MiB synthetic track allocated across deleted 4 MiB holes. The host test verifies that the FAT chain is actually fragmented and checks non-sequential positional reads around multiple file offsets. This guards CD image access on fragmented cards; timing and real hardware remain to be measured.
