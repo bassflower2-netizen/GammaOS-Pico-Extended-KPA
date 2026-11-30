@@ -28,9 +28,10 @@ int geo_session_timing(uint32_t *f,uint32_t *r){*f=59599;*r=55943;return 0;}
 void geo_session_end(void){++ends;}
 static int begin(void){return geo_lk_begin_selected_checked(NULL,"/roms/neo",2,512,0,1,NULL,0,NULL,0);}
 static int claims,releases,claim_fail;
+static int owned(void);
 static int claim(void *ctx,void **a,uint32_t *b,const struct geo_session_range **l,uint32_t *n)
-{assert(ctx==&claims);++claims;*a=NULL;*b=0;*l=NULL;*n=0;return claim_fail;}
-static void release(void *ctx){assert(ctx==&claims&&g_genesis_aspect==7);++releases;}
+{assert(ctx==&claims);++claims;assert(owned()==-1);assert(begin()==-1);*a=NULL;*b=0;*l=NULL;*n=0;return claim_fail;}
+static void release(void *ctx){assert(ctx==&claims&&g_genesis_aspect==7);++releases;assert(owned()==-1);assert(begin()==-1);geo_lk_end();}
 static int owned(void){
  const struct geo_lk_owner o={&claims,claim,release};
  return geo_lk_begin_owned(NULL,"/roms/neo",2,512,0,1,&o);

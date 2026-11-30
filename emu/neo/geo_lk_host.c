@@ -15,7 +15,7 @@ extern unsigned ayaneo_dsi_default_vfp(void);
 extern void ayaneo_dsi_set_vfp(unsigned);
 extern volatile int g_genesis_aspect,g_genesis_filter;
 extern volatile unsigned g_genesis_aspect_x1000;
-static int running,old_aspect,old_filter;
+static int running,transition,old_aspect,old_filter;
 static unsigned old_ratio;
 static void (*release_owner)(void *);
 static void *owner_ctx;
@@ -56,7 +56,7 @@ static const struct geo_blob_host host={sizeof host,0,log_bytes,wall_clock,fatal
 static const struct geo_session_output output={present,audio,log_line};
 static int prepare(void)
 {
-    if(running)return -1;
+    if(running||transition)return -1;
     card_writer_flush();
     return card_writer_pending()?-1:0;
 }
@@ -92,7 +92,7 @@ int geo_lk_begin_selected_checked(fat_vol *v,const char *dir,uint32_t first_clus
 {
     struct geo_session_memory m;
     /* Reject conflicts before flushing queued writes or touching display state. */
-    if(running||geo_session_partition_checked(arena,bytes,live,count,&m))return -1;
+    if(running||transition||geo_session_partition_checked(arena,bytes,live,count,&m))return -1;
     if(prepare())return -1;
     return finish_begin(geo_session_begin_selected_checked(v,dir,first_clus,size,
                          ex_nofat,mode,arena,bytes,live,count,&host,&output));
@@ -105,17 +105,21 @@ int geo_lk_begin_owned(fat_vol *v,const char *dir,uint32_t cl,uint32_t size,
     void *arena=0;
     uint32_t bytes=0,count=0;
     const struct geo_session_range *live=0;
-    if(running||release_owner||!owner||!owner->acquire||!owner->release)return -1;
-    if(owner->acquire(owner->ctx,&arena,&bytes,&live,&count))return -1;
+    if(running||transition||release_owner||!owner||!owner->acquire||!owner->release)return -1;
+    const struct geo_lk_owner lease=*owner;
+    transition=1;
+    int acquired=lease.acquire(lease.ctx,&arena,&bytes,&live,&count);
+    transition=0;
+    if(acquired)return -1;
     int rc=geo_lk_begin_selected_checked(v,dir,cl,size,ex,mode,arena,bytes,live,count);
-    if(rc){owner->release(owner->ctx);return rc;}
-    release_owner=owner->release;owner_ctx=owner->ctx;
+    if(rc){transition=1;lease.release(lease.ctx);transition=0;return rc;}
+    release_owner=lease.release;owner_ctx=lease.ctx;
     return 0;
 }
 void geo_lk_end(void)
 {
-    if(!running)return;
-    running=0;ayaneo_menu_audio_silence();
+    if(!running||transition)return;
+    transition=1;running=0;ayaneo_menu_audio_silence();
     geo_session_end();
     ayaneo_snes_rsz_restore();
     ayaneo_dsi_set_vfp(ayaneo_dsi_default_vfp());
@@ -125,4 +129,5 @@ void geo_lk_end(void)
         void (*release)(void *)=release_owner;void *ctx=owner_ctx;
         release_owner=0;owner_ctx=0;release(ctx);
     }
+    transition=0;
 }
