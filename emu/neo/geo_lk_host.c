@@ -17,6 +17,8 @@ extern volatile int g_genesis_aspect,g_genesis_filter;
 extern volatile unsigned g_genesis_aspect_x1000;
 static int running,old_aspect,old_filter;
 static unsigned old_ratio;
+static void (*release_owner)(void *);
+static void *owner_ctx;
 static int32_t log_bytes(void *ctx,int32_t fd,const void *p,uint32_t n)
 {
     (void)ctx;
@@ -95,6 +97,21 @@ int geo_lk_begin_selected_checked(fat_vol *v,const char *dir,uint32_t first_clus
     return finish_begin(geo_session_begin_selected_checked(v,dir,first_clus,size,
                          ex_nofat,mode,arena,bytes,live,count,&host,&output));
 }
+/* Acquire the platform's exclusive lease before touching the overlay.
+ * The platform callback must park competing workers and reserve both ranges. */
+int geo_lk_begin_owned(fat_vol *v,const char *dir,uint32_t cl,uint32_t size,
+                       uint8_t ex,uint32_t mode,const struct geo_lk_owner *owner)
+{
+    void *arena=0;
+    uint32_t bytes=0,count=0;
+    const struct geo_session_range *live=0;
+    if(running||release_owner||!owner||!owner->acquire||!owner->release)return -1;
+    if(owner->acquire(owner->ctx,&arena,&bytes,&live,&count))return -1;
+    int rc=geo_lk_begin_selected_checked(v,dir,cl,size,ex,mode,arena,bytes,live,count);
+    if(rc){owner->release(owner->ctx);return rc;}
+    release_owner=owner->release;owner_ctx=owner->ctx;
+    return 0;
+}
 void geo_lk_end(void)
 {
     if(!running)return;
@@ -104,4 +121,8 @@ void geo_lk_end(void)
     ayaneo_dsi_set_vfp(ayaneo_dsi_default_vfp());
     g_genesis_aspect=old_aspect;g_genesis_filter=old_filter;
     g_genesis_aspect_x1000=old_ratio;
+    if(release_owner){
+        void (*release)(void *)=release_owner;void *ctx=owner_ctx;
+        release_owner=0;owner_ctx=0;release(ctx);
+    }
 }

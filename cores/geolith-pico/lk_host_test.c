@@ -27,6 +27,14 @@ int geo_session_begin_selected_checked(fat_vol *v,const char *d,uint32_t cl,uint
 int geo_session_timing(uint32_t *f,uint32_t *r){*f=59599;*r=55943;return 0;}
 void geo_session_end(void){++ends;}
 static int begin(void){return geo_lk_begin_selected_checked(NULL,"/roms/neo",2,512,0,1,NULL,0,NULL,0);}
+static int claims,releases,claim_fail;
+static int claim(void *ctx,void **a,uint32_t *b,const struct geo_session_range **l,uint32_t *n)
+{assert(ctx==&claims);++claims;*a=NULL;*b=0;*l=NULL;*n=0;return claim_fail;}
+static void release(void *ctx){assert(ctx==&claims&&g_genesis_aspect==7);++releases;}
+static int owned(void){
+ const struct geo_lk_owner o={&claims,claim,release};
+ return geo_lk_begin_owned(NULL,"/roms/neo",2,512,0,1,&o);
+}
 int main(void){
  reject=1;assert(begin()==-1&&!flushes&&!launches);
  reject=0;pending=1;assert(begin()==-1&&flushes==1&&!launches);
@@ -34,5 +42,11 @@ int main(void){
  rc=0;assert(!begin()&&flushes==3&&launches==2&&g_genesis_aspect==1);
  assert(begin()==-1&&flushes==3&&launches==2);
  geo_lk_end();geo_lk_end();assert(ends==1&&g_genesis_aspect==7&&g_genesis_filter==8&&g_genesis_aspect_x1000==999);
+ claim_fail=1;assert(owned()==-1&&claims==1&&!releases);
+ claim_fail=0;reject=1;assert(owned()==-1&&claims==2&&releases==1);
+ reject=0;rc=-6;assert(owned()==-6&&claims==3&&releases==2);
+ rc=0;assert(!owned()&&claims==4&&releases==2);
+ assert(owned()==-1&&claims==4);
+ geo_lk_end();geo_lk_end();assert(releases==3&&ends==2);
  puts("Neo Geo checked LK bridge lifecycle passed");return 0;
 }

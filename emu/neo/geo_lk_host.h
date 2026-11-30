@@ -13,5 +13,17 @@ int geo_lk_begin_selected(fat_vol *,const char *,uint32_t,uint32_t,uint8_t,
 /* Checked menu entry; caller still owns arena and overlay and parks workers. */
 int geo_lk_begin_selected_checked(fat_vol *,const char *,uint32_t,uint32_t,uint8_t,
                           uint32_t,void *,uint32_t,const struct geo_session_range *,uint32_t);
+/* Platform lease: acquire returns zero only after exclusive arena and overlay
+ * ownership and worker parking. On failure acquire must unwind itself.
+ * Returned live ranges remain valid until release. Release runs after
+ * session close and display restoration, or immediately on failed launch.
+ * Callbacks must not reenter the bridge; all calls on the launcher thread. */
+struct geo_lk_owner {
+    void *ctx;
+    int (*acquire)(void *,void **,uint32_t *,const struct geo_session_range **,uint32_t *);
+    void (*release)(void *);
+};
+int geo_lk_begin_owned(fat_vol *,const char *,uint32_t,uint32_t,uint8_t,uint32_t,
+                       const struct geo_lk_owner *);
 void geo_lk_end(void);
 #endif
