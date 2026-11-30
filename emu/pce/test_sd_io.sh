@@ -10,7 +10,7 @@ import sys
 w=Path(sys.argv[1])
 (w/"syscard3.pce").write_bytes(bytes([0xa5])*262144)
 (w/"track.bin").write_bytes(bytes((i>>11)^(i&255) for i in range(524288)))
-(w/"Large Disc.bin").write_bytes(bytes((i>>11)^(i&255) for i in range(10*1024*1024)))
+(w/"Large Disc.bin").write_bytes(bytes(((i>>11)&255)^(i&255) for i in range(10*1024*1024)))
 with (w/"filler.bin").open("wb") as f:
     f.truncate(4*1024*1024)
 (w/"Test Disc.cue").write_text('FILE "track.bin" BINARY\n  TRACK 01 MODE1/2048\n    INDEX 01 00:00:00\n')

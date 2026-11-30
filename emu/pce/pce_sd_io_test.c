@@ -13,7 +13,7 @@ static unsigned read_blocks(void *ctx,uint32_t lba,uint32_t count,void *p)
 }
 int main(int argc,char **argv)
 {
-    assert(argc==2);
+    assert(argc==2||(argc==3&&!strcmp(argv[2],"fragmented")));
     img=fopen(argv[1],"rb");assert(img);
     fat_vol v;assert(fat_mount(&v,read_blocks,0)==0);
     uint32_t n=0;
