@@ -20,8 +20,11 @@ static int valid_path(const char *path)
 {
     static const char prefix[]="/roms/neo/";
     if(!path||strncmp(path,prefix,sizeof prefix-1))return 0;
-    const char *name=path+sizeof prefix-1;size_t n=strlen(name);
-    if(n<5||n>240||strchr(name,'/')||strchr(name,'\\')||strchr(name,':'))return 0;
+    const char *name=path+sizeof prefix-1;size_t n=0;
+    while(n<=240u&&name[n])n++;
+    if(n<5u||n>240u)return 0;
+    for(size_t i=0;i<n;i++)
+        if(name[i]=='/'||name[i]=='\\'||name[i]==':')return 0;
     return name[n-4]=='.'&&(name[n-3]=='n'||name[n-3]=='N')&&
            (name[n-2]=='e'||name[n-2]=='E')&&(name[n-1]=='o'||name[n-1]=='O');
 }
@@ -45,6 +48,12 @@ int geo_device_open(fat_vol *v,const char *path,unsigned aes,
 {
     if(!initialized||mounted||!v||!v->mounted||!valid_path(path)||aes>1||
        !scratch||capacity<PICO_NEO_HEADER||!cb||!cb->video||!cb->audio)return -1;
+    /* A missing or oversized mode-specific BIOS cannot launch. Check it
+     * before hashing a potentially 128 MiB cartridge from SD. The engine
+     * still validates and consumes the archive during open. */
+    fat_file bios;
+    if(fat_open(v,aes?"/bios/aes.zip":"/bios/neogeo.zip",&bios)||
+       !bios.size||bios.size>8u*1024u*1024u)return -2;
     uint64_t key;
     if(identity(v,path,scratch,capacity,&key))return -2;
     geo_native_file_bind(v);geo_native_dir_bind(v);

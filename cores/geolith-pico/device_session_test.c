@@ -43,7 +43,7 @@ int geo_pico_save(void *p,size_t n){assert(opened&&n==sizeof engine_state);memcp
 int geo_pico_load(const void *p,size_t n){assert(opened&&n==sizeof engine_state);memcpy(engine_state,p,n);loads++;return 0;}
 int main(int argc,char **argv)
 {
-    assert(argc==2);
+    assert(argc==3);
     const char *path="/roms/neo/Test Cart.NEO";
     FILE *disk=fopen(argv[1],"r+b");assert(disk);fat_vol v;assert(!fat_mount(&v,rd,disk));
     fat_set_writer(&v,wr);
@@ -53,6 +53,11 @@ int main(int argc,char **argv)
     assert(geo_device_init(heap,sizeof heap,log_out,NULL,fatal,NULL)==-1);
     assert(geo_device_open(&v,"/roms/neo/bad.neo",0,scratch,sizeof scratch,&cb)==-2);
     assert(geo_device_open(&v,path,0,scratch,4095,&cb)==-1);
+    assert(geo_device_open(&v,path,2,scratch,sizeof scratch,&cb)==-1);
+    char long_path[260];
+    memset(long_path,'a',sizeof long_path);memcpy(long_path,"/roms/neo/",10);
+    memcpy(long_path+250,".neo",5);
+    assert(geo_device_open(&v,long_path,1,scratch,sizeof scratch,&cb)==-1);
     refuse=1;assert(geo_device_open(&v,path,0,scratch,sizeof scratch,&cb)==-3);
     assert(geo_native_open(path,O_RDONLY)==-1 && errno==ENODEV);
     assert(!opendir("/") && errno==ENODEV);
@@ -74,6 +79,11 @@ int main(int argc,char **argv)
     assert(!geo_device_open(&v,path,1,scratch,sizeof scratch,&cb));
     assert(geo_device_load(0,scratch,sizeof scratch)==-3 && loads==1);
     geo_device_close();assert(!fclose(disk));
+    disk=fopen(argv[2],"rb");assert(disk);
+    fat_vol missing;assert(!fat_mount(&missing,rd,disk));
+    assert(geo_device_open(&missing,path,0,scratch,sizeof scratch,&cb)==-2);
+    assert(geo_device_open(&missing,path,1,scratch,sizeof scratch,&cb)==-2);
+    assert(!fclose(disk));
     puts("Neo Geo device session binding and persistence contract passed");
     return 0;
 }

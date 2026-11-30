@@ -30,6 +30,11 @@ for bits in 16 32; do
     mmd -i "$img" ::/roms ::/roms/neo ::/bios
     mcopy -i "$img" "$W/Test Cart.NEO" "$W/bad.neo" ::/roms/neo/
     mcopy -i "$img" "$W/bios/aes.zip" "$W/bios/neogeo.zip" ::/bios/
+    no_bios="$W/fat$bits-no-bios.img"
+    truncate -s 64M "$no_bios"
+    mkfs.fat -F "$bits" "$no_bios"
+    mmd -i "$no_bios" ::/roms ::/roms/neo
+    mcopy -i "$no_bios" "$W/Test Cart.NEO" ::/roms/neo/
     if [[ "${GEO_TEST_ARM:-0}" == 1 ]]; then
         timeout 120s qemu-arm -L /usr/arm-linux-gnueabi "$W/test" "$img"
         timeout 120s qemu-arm -L /usr/arm-linux-gnueabi "$W/dir-test" "$img"
@@ -41,6 +46,6 @@ for bits in 16 32; do
         "$W/path-test" "$img"
         "$W/file-test" "$img"
         "$W/save-test" "$img"
-        "$W/device-test" "$img"
+        "$W/device-test" "$img" "$no_bios"
     fi
 done
