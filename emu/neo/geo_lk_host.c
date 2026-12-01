@@ -94,20 +94,30 @@ int geo_lk_begin_selected(fat_vol *v,const char *dir,uint32_t first_clus,
     transition=0;
     return rc;
 }
-int geo_lk_begin_selected_checked(fat_vol *v,const char *dir,uint32_t first_clus,
+/* Internal checked launch: caller owns transition, including validation. */
+static int begin_checked_locked(fat_vol *v,const char *dir,uint32_t first_clus,
                           uint32_t size,uint8_t ex_nofat,uint32_t mode,
                           void *arena,uint32_t bytes,
                           const struct geo_session_range *live,uint32_t count)
 {
     struct geo_session_memory m;
     /* Reject conflicts before flushing queued writes or touching display state. */
-    if(running||transition||geo_session_partition_checked(arena,bytes,live,count,&m))return -1;
+    if(running||geo_session_partition_checked(arena,bytes,live,count,&m))return -1;
     /* Keep the launch guard through writer flush, overlay callbacks and
      * display setup: each can synchronously call back into the menu. */
-    transition=1;
     int rc=prepare();
     if(!rc)rc=finish_begin(geo_session_begin_selected_checked(v,dir,first_clus,size,
                          ex_nofat,mode,arena,bytes,live,count,&host,&output));
+    return rc;
+}
+int geo_lk_begin_selected_checked(fat_vol *v,const char *dir,uint32_t cl,
+                          uint32_t size,uint8_t ex,uint32_t mode,
+                          void *arena,uint32_t bytes,
+                          const struct geo_session_range *live,uint32_t count)
+{
+    if(running||transition)return -1;
+    transition=1;
+    int rc=begin_checked_locked(v,dir,cl,size,ex,mode,arena,bytes,live,count);
     transition=0;
     return rc;
 }
@@ -125,12 +135,12 @@ int geo_lk_begin_owned(fat_vol *v,const char *dir,uint32_t cl,uint32_t size,
     const struct geo_lk_owner lease=*owner;
     transition=1;
     int acquired=lease.acquire(lease.ctx,&arena,&bytes,&live,&count);
+    if(acquired){transition=0;return -1;}
+    int rc=begin_checked_locked(v,dir,cl,size,ex,mode,arena,bytes,live,count);
+    if(rc)lease.release(lease.ctx);
+    else {release_owner=lease.release;owner_ctx=lease.ctx;}
     transition=0;
-    if(acquired)return -1;
-    int rc=geo_lk_begin_selected_checked(v,dir,cl,size,ex,mode,arena,bytes,live,count);
-    if(rc){transition=1;lease.release(lease.ctx);transition=0;return rc;}
-    release_owner=lease.release;owner_ctx=lease.ctx;
-    return 0;
+    return rc;
 }
 void geo_lk_end(void)
 {

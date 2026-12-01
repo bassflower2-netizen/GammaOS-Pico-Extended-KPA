@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
-static int reject,flushes,launches,ends,pending,rc,reenter_flush,reenter_launch;
+static int reject,flushes,launches,ends,pending,rc,reenter_flush,reenter_launch,reenter_partition,partition_reentries;
 volatile int g_genesis_aspect=7,g_genesis_filter=8;
 volatile unsigned g_genesis_aspect_x1000=999;
 void ayaneo_genesis_show_frame(const unsigned short *p,unsigned w,unsigned h,unsigned pitch){(void)p;(void)w;(void)h;(void)pitch;}
@@ -28,7 +28,7 @@ int card_writer_pending(void){return pending;}
 int fat_wr_put(fat_vol *v,const char *d,const char *n,const void *p,uint32_t z){(void)v;(void)d;(void)n;(void)p;(void)z;return -1;}
 int fat_wr_mkpath(fat_vol *v,const char *p){(void)v;(void)p;return -1;}
 int geo_session_partition_checked(void *a,uint32_t b,const struct geo_session_range *l,uint32_t n,struct geo_session_memory *m)
-{(void)a;(void)b;(void)l;(void)n;(void)m;return reject?-1:0;}
+{(void)a;(void)b;(void)l;(void)n;(void)m;if(reenter_partition){++partition_reentries;assert(begin()==-1);assert(owned()==-1);assert(legacy()==-1);assert(selected()==-1);geo_lk_end();}return reject?-1:0;}
 int geo_session_begin_selected_checked(fat_vol *v,const char *d,uint32_t cl,uint32_t sz,uint8_t ex,uint32_t mode,void *a,uint32_t b,const struct geo_session_range *l,uint32_t n,const struct geo_blob_host *h,const struct geo_session_output *o)
 {(void)v;(void)d;(void)cl;(void)sz;(void)ex;(void)mode;(void)a;(void)b;(void)l;(void)n;assert(h&&o);++launches;if(reenter_launch){assert(begin()==-1);assert(owned()==-1);assert(legacy()==-1);assert(selected()==-1);}return rc;}
 int geo_session_begin_arena(fat_vol *v,const char *p,uint32_t mode,void *a,uint32_t b,const struct geo_blob_host *h,const struct geo_session_output *o)
@@ -74,9 +74,12 @@ int main(void){
  assert(geo_lk_begin_owned(&card,"/roms/neo",2,4096,0,2,&owner)==-1);
  assert(claims==0&&releases==0&&flushes==5);
  claim_fail=1;assert(owned()==-1&&claims==1&&!releases);
+ reenter_partition=1;
  claim_fail=0;reject=1;assert(owned()==-1&&claims==2&&releases==1);
  reject=0;rc=-6;assert(owned()==-6&&claims==3&&releases==2);
  rc=0;assert(!owned()&&claims==4&&releases==2);
+ assert(partition_reentries==3);
+ reenter_partition=0;
  assert(owned()==-1&&claims==4);
  geo_lk_end();geo_lk_end();assert(releases==3&&ends==2);
  puts("Neo Geo checked LK bridge lifecycle passed");return 0;
