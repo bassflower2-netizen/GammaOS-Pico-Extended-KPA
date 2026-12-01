@@ -41,13 +41,14 @@ static int begin(void){return geo_lk_begin_selected_checked(NULL,"/roms/neo",2,5
 static int legacy(void){return geo_lk_begin(NULL,"/roms/neo/test.neo",1,NULL,0);}
 static int selected(void){return geo_lk_begin_selected(NULL,"/roms/neo",2,512,0,1,NULL,0);}
 static int claims,releases,claim_fail;
+static fat_vol card={.mounted=1};
 static int owned(void);
 static int claim(void *ctx,void **a,uint32_t *b,const struct geo_session_range **l,uint32_t *n)
 {assert(ctx==&claims);++claims;assert(owned()==-1);assert(begin()==-1);assert(legacy()==-1);assert(selected()==-1);*a=NULL;*b=0;*l=NULL;*n=0;return claim_fail;}
 static void release(void *ctx){assert(ctx==&claims&&g_genesis_aspect==7);++releases;assert(owned()==-1);assert(begin()==-1);assert(legacy()==-1);assert(selected()==-1);geo_lk_end();}
 static int owned(void){
  const struct geo_lk_owner o={&claims,claim,release};
- return geo_lk_begin_owned(NULL,"/roms/neo",2,512,0,1,&o);
+ return geo_lk_begin_owned(&card,"/roms/neo",2,4096,0,1,&o);
 }
 int main(void){
  reject=1;assert(begin()==-1&&!flushes&&!launches);
@@ -61,6 +62,17 @@ int main(void){
  reenter_flush=1;reenter_launch=1;rc=-6;
  assert(legacy()==-6&&selected()==-6&&flushes==5&&launches==4);
  reenter_flush=0;reenter_launch=0;
+ const struct geo_lk_owner owner={&claims,claim,release};
+ assert(geo_lk_begin_owned(NULL,"/roms/neo",2,4096,0,1,&owner)==-1);
+ card.mounted=0;
+ assert(owned()==-1);
+ card.mounted=1;
+ assert(geo_lk_begin_owned(&card,"/roms/pce",2,4096,0,1,&owner)==-1);
+ assert(geo_lk_begin_owned(&card,"/roms/neo",1,4096,0,1,&owner)==-1);
+ assert(geo_lk_begin_owned(&card,"/roms/neo",2,4095,0,1,&owner)==-1);
+ assert(geo_lk_begin_owned(&card,"/roms/neo",2,4096,2,1,&owner)==-1);
+ assert(geo_lk_begin_owned(&card,"/roms/neo",2,4096,0,2,&owner)==-1);
+ assert(claims==0&&releases==0&&flushes==5);
  claim_fail=1;assert(owned()==-1&&claims==1&&!releases);
  claim_fail=0;reject=1;assert(owned()==-1&&claims==2&&releases==1);
  reject=0;rc=-6;assert(owned()==-6&&claims==3&&releases==2);

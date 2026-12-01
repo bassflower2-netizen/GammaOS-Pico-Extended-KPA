@@ -119,7 +119,9 @@ int geo_lk_begin_owned(fat_vol *v,const char *dir,uint32_t cl,uint32_t size,
     void *arena=0;
     uint32_t bytes=0,count=0;
     const struct geo_session_range *live=0;
-    if(running||transition||release_owner||!owner||!owner->acquire||!owner->release)return -1;
+    if(running||transition||release_owner||!owner||!owner->acquire||!owner->release||
+       !v||!v->mounted||!dir||!fat_name_eq(dir,"/roms/neo")||
+       cl<2u||size<4096u||ex>1u||mode>1u)return -1;
     const struct geo_lk_owner lease=*owner;
     transition=1;
     int acquired=lease.acquire(lease.ctx,&arena,&bytes,&live,&count);
