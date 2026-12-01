@@ -203,3 +203,7 @@ At 58d80ca both runs 46421068346 and 46421068340 passed. The host and ARM native
 At 885ad199 the extended firmware build passed, including the PC Engine CD bridge regression. The Neo Geo direct launch entry now bounds paths to one plain .neo file under /roms/neo before loading the overlay or reading the card, matching the scanner-selected launch boundary. ARM flat runtime tests assert rejected paths cause no card reads. Platform-owned physical arena, worker parking, menu dispatch and device testing remain open. CI pending.
 
 At cb1ac56d both Geolith and extended firmware CI passed. The owned LK launcher now validates mounted card, Neo Geo directory, cartridge identity bounds and AES/MVS mode before calling the platform ownership callback. A mocked lifecycle regression verifies rejected selections do not park workers, claim memory or flush writes. The actual platform lease and menu dispatch remain open; no device run is claimed. CI pending.
+
+## Geolith in the Extended SD card build
+
+The Extended workflow now builds the native overlay at the firmware commit, runs it in ARM QEMU, and passes that run's artifact to the SD card builder. The build compares `sdcard/cores/geolith-pico.blob` with that exact binary and creates `/roms/neo`. Standalone push probes cover host and ARM Linux. The native job runs inside the Extended workflow on push and can also be run manually with the Geolith workflow. The game menu still needs the KPA worker and memory handoff.
