@@ -83,12 +83,28 @@ static int launch_ok(fat_vol *v,uint32_t mode,const struct geo_session_memory *m
         host->size==sizeof *host&&host->log&&host->fatal&&host->put&&host->mkpath&&
         o&&o->present&&o->audio;
 }
+/* Legacy path entry must obey the same direct-child cartridge boundary as
+ * scanner-selected launches. Reject it before the overlay or SD is touched. */
+static int cart_path_ok(const char *path)
+{
+    static const char prefix[]="/roms/neo/";
+    if(!path||strncmp(path,prefix,sizeof prefix-1))return 0;
+    const char *name=path+sizeof prefix-1;
+    size_t n=0;
+    for(;n<=240u&&name[n];n++){
+        unsigned char c=(unsigned char)name[n];
+        if(c<32u||c=='/'||c=='\\'||c==':')return 0;
+    }
+    if(n<5u||n>240u)return 0;
+    const char *dot=strrchr(name,'.');
+    return dot&&fat_name_eq(dot,".neo");
+}
 int geo_session_begin(fat_vol *v,const char *path,uint32_t mode,
                       const struct geo_session_memory *m,
                       const struct geo_blob_host *host,
                       const struct geo_session_output *o)
 {
-    if(!path||!launch_ok(v,mode,m,host,o))return -1;
+    if(!cart_path_ok(path)||!launch_ok(v,mode,m,host,o))return -1;
     busy=1;mem=*m;out=*o;
     int error;
     api=geo_core_load(v,&error);

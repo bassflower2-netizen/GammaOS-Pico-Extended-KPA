@@ -155,6 +155,19 @@ int main(int argc,char **argv)
     assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&overlap,&host,&output)==-1);
     overlap=mem;overlap.scratch=(void *)((uintptr_t)-1 & ~(uintptr_t)3u);
     assert(geo_session_begin(&v,"/roms/neo/Test Cart.NEO",1,&overlap,&host,&output)==-1);
+    /* Legacy direct launch rejects other systems, nested paths and non-cart
+     * files before reading even the first SD sector. */
+    unsigned path_reads=reads;
+    assert(geo_session_begin(&v,"/roms/pce/Test Cart.NEO",1,&mem,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/sub/Test Cart.NEO",1,&mem,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/../Test Cart.NEO",1,&mem,&host,&output)==-1);
+    assert(geo_session_begin(&v,"/roms/neo/Test Cart.zip",1,&mem,&host,&output)==-1);
+    char long_cart[256];
+    memcpy(long_cart,"/roms/neo/",10);
+    memset(long_cart+10,'a',237);
+    memcpy(long_cart+247,".neo",5); /* 241-byte filename including extension */
+    assert(geo_session_begin(&v,long_cart,1,&mem,&host,&output)==-1);
+    assert(reads==path_reads);
     assert(geo_session_begin_arena(&v,"/roms/neo/Test Cart.NEO",1,arena,arena_size-1,&host,&output)==-1);
     assert(geo_session_begin_arena(&v,"/roms/neo/missing.neo",1,arena,arena_size,&host,&output)==-4);
     /* Use the actual scanner metadata, not the display name, for launch. */
