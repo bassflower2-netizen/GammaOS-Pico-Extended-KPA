@@ -10,6 +10,7 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 cd "$root"
 python3 cores/pcsx-rearmed-pico/verify_source.py "$src"
+python3 cores/pcsx-rearmed-pico/sector_vectors.py "$out/cooked_vectors.h"
 arch=()
 case "$mode" in
   host) prefix=; compiler=${CC:-gcc} ;;
@@ -97,7 +98,7 @@ fi
 # System-header treatment is limited to the unmodified upstream headers. Our
 # adapter, loader, harness and the real FAT implementation keep strict warnings.
 own=(-std=gnu99 -O2 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections
-  -DDRC_DISABLE -isystem "$src" -isystem "$src/include" -isystem "$src/libpcsxcore")
+  -DDRC_DISABLE -I"$out" -isystem "$src" -isystem "$src/include" -isystem "$src/libpcsxcore")
 for path in cores/pcsx-rearmed-pico/pcsx_exe.c cores/pcsx-rearmed-pico/pcsx_timing.c \
   cores/pcsx-rearmed-pico/pcsx_spu.c cores/pcsx-rearmed-pico/pcsx_gpu.c \
   cores/pcsx-rearmed-pico/pcsx_bios.c cores/pcsx-rearmed-pico/pcsx_io.c \

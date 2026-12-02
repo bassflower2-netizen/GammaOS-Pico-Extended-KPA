@@ -16,9 +16,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "cooked_vectors.h"
 
 #define SECTORS 8u
 #define DEST 0x14000u
+#define COOKED 3u /* harness selection; production disc mode remains Mode-1 */
 static unsigned bcd(unsigned value) { return value / 10u * 16u + value % 10u; }
 static uint8_t sample(unsigned lba, unsigned i)
 { return i == 2 ? 0x44 : (uint8_t)(lba * 29u + i * 7u + 3u); } /* payload must not be an XA filter */
@@ -115,6 +117,60 @@ static void video(void *ctx, const struct pcsx_pico_frame *frame)
 static void audio(void *ctx, const int16_t *samples, unsigned frames)
 { (void)ctx; (void)samples; (void)frames; assert(pcsx_pico_cd_close() == PCSX_CD_BUSY); }
 
+static uint32_t checksum(const uint8_t *data, unsigned bytes)
+{
+	uint32_t crc = 0xffffffffu;
+	for (unsigned i = 0; i < bytes; i++) {
+		crc ^= data[i];
+		for (unsigned bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0);
+	}
+	return ~crc;
+}
+static void cooked_media(fat_vol *vol)
+{
+	const unsigned sectors = 76, prefix = 2;
+	uint8_t *data = calloc(sectors + prefix, PS1_DISC_DATA_BYTES); assert(data);
+	for (unsigned lba = 0; lba < sectors; lba++)
+		for (unsigned i = 0; i < PS1_DISC_DATA_BYTES; i++) data[(lba + prefix) * PS1_DISC_DATA_BYTES + i] = sample(lba, i);
+	assert(!fat_wr_put(vol, "/roms/ps1", "DATA.ISO", data + prefix * PS1_DISC_DATA_BYTES, sectors * PS1_DISC_DATA_BYTES));
+	assert(!fat_wr_put(vol, "/roms/ps1", "ZERO.ISO", data, PS1_DISC_DATA_BYTES));
+	memset(data, 0xa5, prefix * PS1_DISC_DATA_BYTES);
+	assert(!fat_wr_put(vol, "/roms/ps1", "SLICE.BIN", data, (sectors + prefix) * PS1_DISC_DATA_BYTES));
+	static const char cue[] = "FILE SLICE.BIN BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:02\n";
+	assert(!fat_wr_put(vol, "/roms/ps1", "COOKED.CUE", cue, sizeof(cue) - 1)); free(data);
+	struct ps1_disc disc, old;
+	uint8_t raw[PS1_DISC_SECTOR_BYTES + 32], sliced[PS1_DISC_SECTOR_BYTES];
+	for (unsigned n = 0; n < sizeof(cooked_vectors) / sizeof(cooked_vectors[0]); n++) {
+		unsigned lba = cooked_vectors[n].lba;
+		assert(!ps1_media_open(vol, cooked_vectors[n].pattern ? "/roms/ps1/DATA.ISO" : "/roms/ps1/ZERO.ISO", &disc));
+		assert(disc.mode == PS1_DISC_MODE1 && disc.source_bytes == PS1_DISC_DATA_BYTES && !disc.first_sector);
+		memset(raw, 0xcc, sizeof(raw)); assert(!ps1_disc_read(&disc, lba, raw + 16, PS1_DISC_SECTOR_BYTES));
+		uint8_t *p = raw + 16;
+		uint32_t edc = (uint32_t)p[2064] | (uint32_t)p[2065] << 8 | (uint32_t)p[2066] << 16 | (uint32_t)p[2067] << 24;
+		assert(edc == cooked_vectors[n].edc && checksum(p, PS1_DISC_SECTOR_BYTES) == cooked_vectors[n].crc);
+		for (unsigned i = 0; i < 16; i++) assert(raw[i] == 0xcc && raw[sizeof(raw) - 1 - i] == 0xcc);
+		if (cooked_vectors[n].pattern) {
+			assert(!ps1_media_open(vol, "/roms/ps1/COOKED.CUE", &disc));
+			assert(disc.first_sector == prefix && disc.sectors == sectors && disc.source_bytes == PS1_DISC_DATA_BYTES);
+			assert(!ps1_disc_read(&disc, lba, sliced, sizeof(sliced)) && !memcmp(sliced, p, sizeof(sliced)));
+		}
+	}
+	old = disc;
+	assert(ps1_disc_read(&disc, sectors, raw + 16, PS1_DISC_SECTOR_BYTES) == PS1_DISC_ARGUMENT);
+	for (unsigned i = 16; i < sizeof(raw) - 16; i++) assert(!raw[i]);
+	fat_file file, bad; assert(!fat_open(vol, "/roms/ps1/DATA.ISO", &file)); bad = file; bad.size--;
+	assert(ps1_disc_open_cooked(&bad, 0, sectors, &disc) == PS1_DISC_FORMAT && !memcmp(&disc, &old, sizeof(disc)));
+	assert(ps1_disc_open_cooked(&file, sectors, 1, &disc) == PS1_DISC_FORMAT && !memcmp(&disc, &old, sizeof(disc)));
+	assert(ps1_disc_open_cooked(&file, 1, sectors, &disc) == PS1_DISC_FORMAT && !memcmp(&disc, &old, sizeof(disc)));
+	assert(ps1_disc_open_cooked(&file, 0, 0, &disc) == PS1_DISC_FORMAT && !memcmp(&disc, &old, sizeof(disc)));
+	struct fault fault = {vol->rd, vol->ctx, 1, 0}; fat_vol broken = *vol; broken.rd = failing_read; broken.ctx = &fault; file.v = &broken;
+	assert(!ps1_disc_open_cooked(&file, 0, sectors, &disc));
+	memset(raw, 0xcc, sizeof(raw)); assert(ps1_disc_read(&disc, 1, raw + 16, PS1_DISC_SECTOR_BYTES) == PS1_DISC_IO && fault.hits);
+	for (unsigned i = 16; i < sizeof(raw) - 16; i++) assert(!raw[i]);
+	for (unsigned i = 0; i < 16; i++) assert(raw[i] == 0xcc && raw[sizeof(raw) - 1 - i] == 0xcc);
+	disc.source_bytes = 0; assert(ps1_disc_read(&disc, 0, raw + 16, PS1_DISC_SECTOR_BYTES) == PS1_DISC_ARGUMENT);
+	puts("PS1 cooked ISO/CUE slices, EDC/P/Q golden sectors, MSF carry, read bounds and failure clearing passed");
+}
 /* Probe-only transport of state just emitted by this backend. The native
  * SaveFuncs provider and external-state validation remain later work. */
 struct cd_state { uint8_t bytes[65536]; unsigned pos, size; };
@@ -153,8 +209,9 @@ static void machine(fat_vol *vol, const fat_file *disc, unsigned lba, int fail,
 	fat_file malformed;
 	assert(!fat_open(vol, "/roms/ps1/BADCD.BIN", &malformed));
 	assert(pcsx_pico_cd_open(&malformed) == PCSX_CD_MEDIA && !pcsx_pico_cd_live());
-	assert(!(format == PS1_DISC_MODE1 ? pcsx_pico_cd_open_path(disc->v, "/roms/ps1/DATA1.CUE") : pcsx_pico_cd_open(disc)));
-	struct CdrStat status; assert(!cdra_getStatus(&status) && status.mode1 == (format == PS1_DISC_MODE1));
+	assert(!(format == COOKED ? pcsx_pico_cd_open_path(disc->v, "/roms/ps1/DATA.ISO") :
+		format == PS1_DISC_MODE1 ? pcsx_pico_cd_open_path(disc->v, "/roms/ps1/DATA1.CUE") : pcsx_pico_cd_open(disc)));
+	struct CdrStat status; assert(!cdra_getStatus(&status) && status.mode1 == (format != PS1_DISC_MODE2));
 	pcsx_probe_allow_frames(1);
 	assert(pcsx_pico_cd_open(disc) == PCSX_CD_BUSY);
 	assert(pcsx_pico_spu_close() == PCSX_SPU_BUSY && pcsx_pico_gpu_close() == PCSX_GPU_BUSY);
@@ -178,9 +235,15 @@ static void machine(fat_vol *vol, const fat_file *disc, unsigned lba, int fail,
 		assert(!(psxMu8(0x13007) & 1) && (psxMu8(0x13007) & 0x20));
 		if (mode & 0x20) {
 			fat_file original; uint8_t raw[PS1_DISC_SECTOR_BYTES];
-			assert(!fat_open(disc->v, format == PS1_DISC_MODE1 ? "/roms/ps1/DATA1.BIN" : "/roms/ps1/DATA.BIN", &original));
-			assert(fat_read(&original, lba * sizeof(raw), raw, sizeof(raw)) == sizeof(raw));
-			assert(!memcmp(psxRegs.ptrs.psxM + DEST, raw + 12, bytes));
+			if (format == COOKED) {
+				assert(lba == 1); memset(raw, 0, sizeof(raw)); memset(raw + 1, 0xff, 10);
+				memcpy(raw + 12, psxRegs.ptrs.psxM + DEST, bytes);
+				assert(checksum(raw, sizeof(raw)) == cooked_vectors[2].crc);
+			} else {
+				assert(!fat_open(disc->v, format == PS1_DISC_MODE1 ? "/roms/ps1/DATA1.BIN" : "/roms/ps1/DATA.BIN", &original));
+				assert(fat_read(&original, lba * sizeof(raw), raw, sizeof(raw)) == sizeof(raw));
+				assert(!memcmp(psxRegs.ptrs.psxM + DEST, raw + 12, bytes));
+			}
 		} else for (unsigned i = 0; i < bytes; i++) assert(psxMu8(DEST + i) == sample(lba, i));
 		exhausted_fifo_replay(); /* Mode-1 restore must not expose eight phantom bytes */
 		assert(!(psxHu32(0x10b8) & 0x01000000u) && (psxHu32(0x10f4) & (1u << 27)));
@@ -231,13 +294,17 @@ void pcsx_probe_cd_test(fat_vol *vol)
 	uint8_t original[PS1_DISC_SECTOR_BYTES];
 	assert(fat_read(&bad, (SECTORS - 1) * sizeof(original), original, sizeof(original)) == sizeof(original));
 	assert(!ps1_disc_read(&image, SECTORS - 1, raw, sizeof(raw)) && !memcmp(raw, original, sizeof(raw)));
+	cooked_media(vol);
 	machine(vol, &file, 1, 0, PS1_DISC_MODE2, 0, 0); machine(vol, &file, 7, 0, PS1_DISC_MODE2, 0, 0); /* clean reopen */
 	machine(vol, &file, 7, 0, PS1_DISC_MODE2, 0x20, 4); /* raw header/data/trailer retained */
 	machine(vol, &file, 0, 0, PS1_DISC_MODE1, 0, 0);
 	machine(vol, &file, 1, 0, PS1_DISC_MODE1, 0x48, 8); /* XA filter/sound must not consume Mode-1 payload */
 	machine(vol, &file, 7, 0, PS1_DISC_MODE1, 0x20, 4);
+	machine(vol, &file, 1, 0, COOKED, 0x48, 8);
+	machine(vol, &file, 1, 0, COOKED, 0x20, 4);
 	fat_vol broken = *vol; struct fault fault = {vol->rd, vol->ctx, 0, 0};
 	broken.rd = failing_read; broken.ctx = &fault; file.v = &broken;
 	machine(vol, &file, 1, 1, PS1_DISC_MODE2, 0, 0); assert(fault.hits);
 	machine(vol, &file, 1, 1, PS1_DISC_MODE1, 0, 0); assert(fault.hits);
+	machine(vol, &file, 1, 1, COOKED, 0, 0); assert(fault.hits);
 }

@@ -95,7 +95,9 @@ int ps1_cue_parse(const char *text, size_t bytes, struct ps1_cue *out)
 			if (count != 2 || !(flags & 1)) return PS1_ISO_FORMAT;
 			if ((flags & 2) || args[0].quoted || !equal(&args[0], "01") || args[1].quoted)
 				return PS1_ISO_UNSUPPORTED;
-			if (equal(&args[1], "MODE1/2352")) cue.mode = PS1_DISC_MODE1;
+			cue.source_bytes = PS1_DISC_SECTOR_BYTES;
+			if (equal(&args[1], "MODE1/2048")) { cue.mode = PS1_DISC_MODE1; cue.source_bytes = PS1_DISC_DATA_BYTES; }
+			else if (equal(&args[1], "MODE1/2352")) cue.mode = PS1_DISC_MODE1;
 			else if (equal(&args[1], "MODE2/2352")) cue.mode = PS1_DISC_MODE2;
 			else return PS1_ISO_UNSUPPORTED;
 			flags |= 2;
@@ -133,7 +135,7 @@ int ps1_media_open(fat_vol *vol, const char *path, struct ps1_disc *out)
 	while (length < PS1_MEDIA_PATH_BYTES && path[length]) length++;
 	if (!safe_path(path, length, 1)) return PS1_ISO_ARGUMENT;
 	struct token extension = {path + (length >= 4 ? length - 4 : length), length >= 4 ? 4u : 0u, 0};
-	if (!equal(&extension, ".CUE") && !equal(&extension, ".BIN")) return PS1_ISO_UNSUPPORTED;
+	if (!equal(&extension, ".CUE") && !equal(&extension, ".BIN") && !equal(&extension, ".ISO")) return PS1_ISO_UNSUPPORTED;
 	if (fat_open(vol, path, &selected)) return PS1_ISO_IO;
 	if (equal(&extension, ".CUE")) {
 		char text[PS1_CUE_MAX_BYTES], resolved[PS1_MEDIA_PATH_BYTES];
@@ -149,10 +151,14 @@ int ps1_media_open(fat_vol *vol, const char *path, struct ps1_disc *out)
 		if (name >= sizeof(resolved) - directory) return PS1_ISO_UNSUPPORTED;
 		memcpy(resolved, path, directory); memcpy(resolved + directory, cue.file, name + 1);
 		if (fat_open(vol, resolved, &track)) return PS1_ISO_IO;
-		uint32_t total = track.size / PS1_DISC_SECTOR_BYTES;
+		uint32_t total = track.size / cue.source_bytes;
 		if (cue.index01 >= total) return PS1_ISO_FORMAT;
-		rc = ps1_disc_open_track(&track, cue.index01, total - cue.index01, cue.mode, &disc);
-	} else rc = ps1_disc_open(&selected, &disc);
+		rc = cue.source_bytes == PS1_DISC_DATA_BYTES ?
+			ps1_disc_open_cooked(&track, cue.index01, total - cue.index01, &disc) :
+			ps1_disc_open_track(&track, cue.index01, total - cue.index01, cue.mode, &disc);
+	} else if (equal(&extension, ".ISO"))
+		rc = ps1_disc_open_cooked(&selected, 0, selected.size / PS1_DISC_DATA_BYTES, &disc);
+	else rc = ps1_disc_open(&selected, &disc);
 	if (rc) return disc_result(rc);
 	rc = ps1_disc_read(&disc, 0, raw, sizeof(raw));
 	if (rc) return disc_result(rc);

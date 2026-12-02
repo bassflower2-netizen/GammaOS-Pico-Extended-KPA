@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `7b35df4c65c9c0924dc1b5f9de49a51ebe80839e`.
-[Extended run 46979619643](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46979619643)
-passed CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `6df315fd8f4d637fcfbddc07d33968e54507df0b`.
+[Extended run 46989174517](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46989174517)
+passed raw Mode-1/2 CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -69,7 +69,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 167 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
+packaging. The inventory now requires 168 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -428,7 +428,7 @@ native inventory and Geolith in
 Its full firmware was still running when that independent follow-up was
 prepared. The HLE CD follow-up and complete firmware/SD are now fully green
 at `cd706f3`; the disc-identity follow-up `1a543bb` and managed ROM bootstrap
-`8ba09f5` subsequently passed complete CI. CUE follow-up `7b35df4` is now the
+`8ba09f5` subsequently passed complete CI. Raw Mode-1 follow-up `6df315f` is now the
 fully green fallback above.
 
 ## Disc preflight, identity and actual controller GetID
@@ -538,9 +538,9 @@ workflow. All earlier core/device regressions remain mandatory.
 
 ## Bounded CUE selection and actual CD lifecycle
 
-`emu/ps1/ps1_media.c` now opens canonical absolute FAT `.cue` or `.bin` paths.
+`emu/ps1/ps1_media.c` now opens canonical absolute FAT `.cue`, `.bin` or `.iso` paths.
 Its CUE subset accepts at most 4096 bytes, 384 bytes per line and one relative
-`FILE ... BINARY` with `TRACK 01 MODE1/2352` or `MODE2/2352` and a mandatory
+`FILE ... BINARY` with `TRACK 01 MODE1/2048`, `MODE1/2352` or `MODE2/2352` and a mandatory
 `INDEX 01 mm:ss:ff`.
 Quoted filenames, spaces, relative subdirectories, CR/LF, tabs, UTF-8 BOM,
 case-insensitive keywords and REM/TITLE/PERFORMER metadata are covered. Paths
@@ -552,14 +552,15 @@ unterminated quotes, controls, truncation and unknown commands reject.
 LBAs. `INDEX 01` skips a file prefix; reads start at that offset and are bounded
 by the remaining file size. The selected data track still starts at binary
 MSF 00:02:00, and every raw sector must have the matching normalized logical
-MSF header. Prefix bytes are never read as disc sectors or silently synthesized.
+MSF header. Prefix bytes are never read as disc sectors. Stored raw bytes are
+preserved; cooked inputs use the explicit reconstruction contract below.
 Both parser and open/probe publish caller outputs only after success.
 `ps1_media_probe` supplies the existing checked ISO identity/region preflight
 before cold machine preparation.
 
 Only `PREGAP 00:00:00` is accepted. `INDEX 00` and a nonzero declared PREGAP
 shift TOC geometry in the pinned engine and explicitly reject in this subset.
-Multiple files/tracks, audio/CDDA, cooked 2048-byte ISO and other sector
+Multiple files/tracks, audio/CDDA, MODE2/2048, MODE2/2336 and other sector
 formats also reject. This is normalized single-data-track CUE support, not a
 general CUE reader or game compatibility claim. The upstream desktop CUE
 parser is not linked: the new implementation uses bounded stack storage and
@@ -594,8 +595,9 @@ file-slice bounds and exact read size. A mismatched mode fails and clears the
 read buffer; invalid track arguments preserve the previous output descriptor.
 The legacy file-only open and slice APIs remain Mode-2, with no format guessing.
 Use a `MODE1/2352` CUE to select a Mode-1 BIN. Nothing synthesizes a sector or
-changes its raw header, payload or trailer. EDC/ECC validation, cooked-sector
-reconstruction and mixed-mode tracks remain outside this contract.
+changes a supplied raw header, payload or trailer. Raw EDC/ECC validation and
+mixed-mode tracks remain outside this contract. The explicit cooked-input
+API below supplies its own missing header and trailer.
 
 The bounded ISO reader now extracts Mode-1 data at raw byte 16, while Mode-2
 data stays at byte 24. Identity, region selection, CNF/EXE, A0 Load/LoadHeader
@@ -626,17 +628,65 @@ original generated data, not real discs or BIOS/ROM assets.
 
 Local strict host, standalone loader/private-LK-header, production-only link/
 import, source-pin/adaptation, syntax and mode checks pass. Native inventory
-requires the new actual track provider as export 167 and rejects a remaining
+requires the actual raw track provider and rejects a remaining
 unresolved track binding. Actual native ARM, ARM QEMU and full KPA/SD results
 are established by this push. PS1 still has no loadable hardware overlay or
 reusable KPA worker; these runtime probes do not claim hardware compatibility.
+
+## Cooked Mode-1 ISO input and complete raw reconstruction
+
+`ps1_disc_open_cooked` accepts an explicit, exact 2048-byte-per-sector file
+slice. The selected disc now retains source sector width separately from
+logical disc mode. `.iso` selects an entire cooked Mode-1 file; a bounded
+`MODE1/2048` CUE selects its `INDEX 01` slice beneath the CUE directory. The
+physical seek uses that declared source width, including any skipped prefix.
+Legacy `.bin`/file-only APIs still mean raw Mode-2; there is no content sniffing
+or fallback reinterpretation. Empty, misaligned and out-of-file slices reject
+before publication. The existing ISO/boot probe checks the filesystem and EXE.
+
+Each cooked read produces one complete, unscrambled 2352-byte Mode-1 sector
+in caller storage: sync, logical BCD MSF, mode byte, unchanged 2048-byte payload,
+EDC, zero intermediate field and P/Q parity. The original implementation follows
+[ECMA-130 clause 14 and Annex A](https://ecma-international.org/wp-content/uploads/ECMA-130_2nd_edition_june_1996.pdf).
+The EDC uses the CD polynomial, not the unrelated IEEE/zlib CRC. P precedes Q
+over the two byte lanes of the specified word matrix. Bounded GF(256) arithmetic
+uses no heap, mutable lookup tables, initialization race or secondary I/O worker.
+Raw input continues to return its original sector bytes unchanged.
+
+The real controller therefore receives the same raw contract for ISO and BIN:
+2048-byte FIFO/DMA uses Mode-1 payload placement, while full 2340-byte reads
+include the reconstructed header and actual computed check fields. Existing
+GetID, ISO identity/region preflight, A0 file services, trusted FIFO replay and
+managed ROM bootstrap all consume the selected image without alternate test
+providers. A short source read clears all 2352 output bytes and cannot publish
+stale cache data. CD close, DMA bounds and cold-recovery rules are retained.
+
+`sector_vectors.py` independently solves Annex A parity syndromes in word-matrix
+coordinates, rather than copying the C encoder's byte-stride/feedback method.
+It generates checksums of original zero/pattern sectors for LBA 0, 1, 74 and 75.
+The mandatory host/ARM suite compares whole reconstructed sectors, including
+EDC/P/Q and the MSF carry. CUE slices with a deliberately invalid stored prefix
+must produce the same bytes as direct ISO input. Further checks cover exact
+geometry, range/output guards and clearing after SD failure. Real MIPS code
+reads cooked media through CPU FIFO plus DMA, XA filter/sound mode and complete
+2340-byte mode, including error/reopen and trusted FIFO restore.
+
+Cooked GetID checks all four existing identity/region cases. Direct ISO and
+cooked CUE boot the actual HLE ROM in NTSC/PAL on FAT16/32. The partial-load
+fault verifies that the first text block has reached RAM before failing the
+second; the whole range is then cleared, CPU stopped and retry blocked until
+cold recovery. All prior raw Mode-1/2 and core/device regressions remain active.
+The new exported provider is required by native inventory as export 168.
+Local strict host, LK-header/loader, production-only link/import, source-pin,
+syntax and mode checks pass; actual ARM/native/full KPA results follow the push.
+No commercial disc, ROM or BIOS data is present in any fixture.
 
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
 separate data/BSS sizes are rejected. Explicit raw Mode-1 and Mode-2/Form-1 and a bounded primary
-ISO executable boot, normalized single-track CUE selection and managed ROM
+ISO executable boot, cooked Mode-1 reconstruction, normalized single-track CUE selection and managed ROM
 bootstrap now work. Actual pregaps, multitrack/CDDA and other sector formats
 remain unsupported; general game/homebrew compatibility is unclaimed.
 State replay here uses only state just
@@ -644,10 +694,10 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: add explicit cooked-ISO sector input, preserving a documented raw-read
-contract rather than silently treating absent header/trailer bytes as valid.
-Then extend the bounded geometry to real multitrack/pregap/CDDA layouts,
-preserving the checked ISO, real
+Next: represent a bounded multi-track TOC with declared pregaps and explicit
+data/audio file spans, then bind `cdra_getTN`/`cdra_getTD` and bounded CDDA reads
+to it. Keep logical MSF separate from each file's source-sector width and test
+track/lead-out transitions before enabling audio tracks. Preserve the checked ISO, real
 controller and managed bootstrap lifecycle. Keep unsupported layouts explicit
 and cover TOC/seek boundaries and media failures with original generated tracks
 before claiming wider disc compatibility. Then add supported CNF thread/event

@@ -371,9 +371,9 @@ static void identity_machine(fat_vol *vol, uint8_t *raw, unsigned region, unsign
 	fat_file file;
 	struct ps1_iso_boot boot;
 	identity_fixture(raw, names[region], markers[region], region != 0); persist(vol, raw, &file);
-	if (mode == PS1_DISC_MODE1) selected_fixture(vol, raw, mode);
+	if (mode != PS1_DISC_MODE2) selected_fixture(vol, raw, mode);
 	psxRegisters before = psxRegs; PcsxConfig config_before = Config;
-	assert(!(mode == PS1_DISC_MODE1 ? ps1_media_probe(vol, selected_cue_path, &boot) : ps1_iso_probe(&file, &boot)));
+	assert(!(mode != PS1_DISC_MODE2 ? ps1_media_probe(vol, selected_cue_path, &boot) : ps1_iso_probe(&file, &boot)));
 	assert(boot.region == region && !strcmp(boot.id, ids[region]));
 	assert(!memcmp(&before, &psxRegs, sizeof(before)) && !memcmp(&config_before, &Config, sizeof(Config)));
 	assert(boot.exe.pc == 0x80010000u && boot.file.lba == EXE && !strcmp(boot.label, "ORIGINAL_DISC_FIXTURE"));
@@ -381,7 +381,7 @@ static void identity_machine(fat_vol *vol, uint8_t *raw, unsigned region, unsign
 	assert(!pcsx_pico_bios_prepare(scratch, hb, pal, 0));
 	assert(!pcsx_pico_spu_open(sound, sb, audio, NULL)); assert(!pcsx_pico_gpu_open(graphics, gb, video, NULL));
 	assert(!pcsx_pico_bios_boot_state());
-	assert(!(mode == PS1_DISC_MODE1 ? pcsx_pico_cd_open_path(vol, selected_cue_path) : pcsx_pico_cd_open(&file)));
+	assert(!(mode != PS1_DISC_MODE2 ? pcsx_pico_cd_open_path(vol, selected_cue_path) : pcsx_pico_cd_open(&file)));
 	Config.PsxAuto = 1; Config.PsxRegion = PSX_REGION_US;
 	assert(!CdromId[0] && !CdromLabel[0]);
 	before = psxRegs;
@@ -411,7 +411,7 @@ static void identity_machine(fat_vol *vol, uint8_t *raw, unsigned region, unsign
 	assert(psxMu8(0x13007) == (pal ? 'E' : region == PS1_ISO_REGION_JP ? 'I' : 'A'));
 	assert(!pcsx_pico_gpu_present());
 	assert(!pcsx_pico_cd_close() && !CdromId[0] && !CdromLabel[0]);
-	assert(!(mode == PS1_DISC_MODE1 ? pcsx_pico_cd_open_path(vol, selected_cue_path) : pcsx_pico_cd_open(&file)));
+	assert(!(mode != PS1_DISC_MODE2 ? pcsx_pico_cd_open_path(vol, selected_cue_path) : pcsx_pico_cd_open(&file)));
 	assert(!CdromId[0] && !CdromLabel[0]); assert(!pcsx_pico_cd_close());
 	assert(!pcsx_pico_gpu_close()); assert(!pcsx_pico_spu_close()); assert(!pcsx_pico_bios_close());
 	printf("PCSX real MIPS disc CheckCdrom/GetID passed: region=%u serial=%s format=%u\n", region, ids[region], mode);
@@ -420,19 +420,25 @@ static void identity_machine(fat_vol *vol, uint8_t *raw, unsigned region, unsign
 static const char selected_cue[] = "REM Generated original fixture\r\nTITLE \"Data only\"\n"
 	"FILE \"Tracks\\Data Track.bin\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:02:00\n";
 static const char mode1_cue[] = "FILE \"Tracks/Data Track.bin\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:02:00\n";
+static const char cooked_cue[] = "FILE \"Tracks/Data Track.bin\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:02:00\n";
 static void selected_fixture(fat_vol *vol, const uint8_t *raw, unsigned mode)
 {
-	const unsigned prefix = 150u * PS1_DISC_SECTOR_BYTES;
-	uint8_t *data = malloc(prefix + RAW_BYTES); assert(data);
-	memset(data, 0xa5, prefix); memcpy(data + prefix, raw, RAW_BYTES);
+	const unsigned stride = mode == 3 ? PS1_DISC_DATA_BYTES : PS1_DISC_SECTOR_BYTES;
+	const unsigned prefix = 150u * stride, payload = SECTORS * stride;
+	uint8_t *data = malloc(prefix + payload); assert(data);
+	memset(data, 0xa5, prefix);
+	if (mode == 3) for (unsigned lba = 0; lba < SECTORS; lba++)
+		memcpy(data + prefix + lba * stride, raw + lba * PS1_DISC_SECTOR_BYTES + 24, stride);
+	else memcpy(data + prefix, raw, RAW_BYTES);
 	if (mode == PS1_DISC_MODE1) for (unsigned lba = 0; lba < SECTORS; lba++) {
 		uint8_t *p = data + prefix + lba * PS1_DISC_SECTOR_BYTES;
 		memmove(p + 16, p + 24, 2048); memset(p + 2064, 0, PS1_DISC_SECTOR_BYTES - 2064);
 		if (p[15] == 2) p[15] = 1; /* preserve an intentionally malformed header */
 	}
 	assert(!fat_wr_mkpath(vol, "/roms/ps1/CUE/Tracks"));
-	assert(!fat_wr_put(vol, "/roms/ps1/CUE/Tracks", "Data Track.bin", data, prefix + RAW_BYTES));
-	const char *cue = mode == PS1_DISC_MODE1 ? mode1_cue : selected_cue;
+	assert(!fat_wr_put(vol, "/roms/ps1/CUE/Tracks", "Data Track.bin", data, prefix + payload));
+	if (mode == 3) assert(!fat_wr_put(vol, "/roms/ps1/CUE", "BOOT.ISO", data + prefix, payload));
+	const char *cue = mode == 3 ? cooked_cue : mode == PS1_DISC_MODE1 ? mode1_cue : selected_cue;
 	assert(!fat_wr_put(vol, "/roms/ps1/CUE", "Game.cue", cue, strlen(cue)));
 	free(data);
 }
@@ -452,7 +458,8 @@ static void media_tests(fat_vol *vol, uint8_t *raw)
 	static const char bom_cue[] = "\xef\xbb\xbf" "FILE A.BIN BINARY\rTRACK 01 MODE2/2352\rPREGAP 00:00:00\rINDEX 01 00:00:00";
 	assert(!ps1_cue_parse(bom_cue, sizeof(bom_cue) - 1, &cue));
 	assert(!ps1_cue_parse(mode1_cue, sizeof(mode1_cue) - 1, &cue) && cue.mode == PS1_DISC_MODE1 && cue.index01 == 150);
-	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00", PS1_ISO_UNSUPPORTED);
+	assert(!ps1_cue_parse(cooked_cue, sizeof(cooked_cue) - 1, &cue) && cue.mode == PS1_DISC_MODE1 && cue.source_bytes == PS1_DISC_DATA_BYTES);
+	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2048\nINDEX 01 00:00:00", PS1_ISO_UNSUPPORTED);
 	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2336\nINDEX 01 00:00:00", PS1_ISO_UNSUPPORTED);
 	rejected_cue("FILE A.BIN BINARY\nTRACK 01 AUDIO\nINDEX 01 00:00:00", PS1_ISO_UNSUPPORTED);
 	rejected_cue("FILE A.BIN WAVE\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00", PS1_ISO_UNSUPPORTED);
@@ -506,7 +513,16 @@ static unsigned bootstrap_read(void *ctx, uint32_t lba, uint32_t n, void *dst)
 {
 	struct bootstrap_reads *r = ctx;
 	r->calls++; r->loading += pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_LOADING;
-	return r->fail ? 0 : r->rd(r->ctx, lba, n, dst);
+	if (r->fail == 1) return 0;
+	unsigned done = r->rd(r->ctx, lba, n, dst);
+	/* Fail the original second text block after the first was loaded. Cooked
+	 * inputs lack raw headers, so inject an SD failure rather than a bad mode. */
+	if (r->fail == 2 && done == n) for (unsigned at = 0; at + sizeof(message) <= n * 512u; at++)
+		if (!memcmp((const uint8_t *)dst + at, message, sizeof(message))) {
+			assert(pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_LOADING && psxMu32(LOAD) == 0x3c048001u);
+			return 0;
+		}
+	return done;
 }
 static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned variant, int selected)
 {
@@ -522,14 +538,15 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 	if (variant == 2) raw[(EXE + 2) * PS1_DISC_SECTOR_BYTES + 15] = 0;
 	if (variant == 4) sector(raw, EXE)[0] = 'X';
 	persist(vol, raw, &file);
-	if (selected) selected_fixture(vol, raw, selected == 2 ? PS1_DISC_MODE1 : PS1_DISC_MODE2);
+	if (selected) selected_fixture(vol, raw, selected >= 3 ? 3 : selected == 2 ? PS1_DISC_MODE1 : PS1_DISC_MODE2);
+	const char *path = selected == 4 ? "/roms/ps1/CUE/BOOT.ISO" : selected_cue_path;
 	assert(!pcsx_pico_bios_prepare(scratch, hb, pal, pal));
 	assert(!pcsx_pico_spu_open(sound, sb, audio, NULL)); assert(!pcsx_pico_gpu_open(graphics, gb, video, NULL));
-	assert(!(selected ? pcsx_pico_cd_open_path(vol, selected_cue_path) : pcsx_pico_cd_open(&file)));
+	assert(!(selected ? pcsx_pico_cd_open_path(vol, path) : pcsx_pico_cd_open(&file)));
 	if (selected) {
 		unsigned char td[3]; assert(!cdra_getTD(0, td) && td[0] == 0 && td[1] == 2 && td[2] == SECTORS);
-		struct CdrStat status; assert(!cdra_getStatus(&status) && status.mode1 == (selected == 2));
-		assert(pcsx_pico_cd_open_path(vol, selected_cue_path) == PCSX_CD_BUSY);
+		struct CdrStat status; assert(!cdra_getStatus(&status) && status.mode1 == (selected >= 2));
+		assert(pcsx_pico_cd_open_path(vol, path) == PCSX_CD_BUSY);
 	}
 	assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_IDLE);
 	assert(!pcsx_pico_bios_boot_state()); Config.PsxAuto = 1;
@@ -557,7 +574,7 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 	}
 	memset(psxRegs.ptrs.psxM + LOAD, 0xcc, TEXT);
 	u32 gp = psxRegs.GPR.n.gp, sp = psxRegs.GPR.n.sp;
-	reads.fail = variant == 3; pcsx_probe_allow_frames(1);
+	reads.fail = variant == 3 ? 1 : variant == 2 && selected >= 3 ? 2 : 0; pcsx_probe_allow_frames(1);
 	psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER); /* actual ROM HLE bootstrap trap */
 	assert((variant == 5 ? !reads.calls : reads.loading) && psxRegs.GPR.r[21] != 0xdead);
 	if (!variant) {
@@ -575,7 +592,8 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 		assert(!pcsx_pico_gpu_present());
 	} else {
 		const int errors[] = {0, PS1_ISO_UNSUPPORTED, PS1_ISO_FORMAT, PS1_ISO_IO, PS1_ISO_EXE, PS1_ISO_ARGUMENT};
-		assert(pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_FAILED && pcsx_pico_cd_boot_error() == errors[variant]);
+		int error = variant == 2 && selected >= 3 ? PS1_ISO_IO : errors[variant];
+		assert(pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_FAILED && pcsx_pico_cd_boot_error() == error);
 		assert(psxRegs.stop == PCSX_CD_BOOT_STOP && psxRegs.pc == PCSX_CD_BOOT_PC);
 		assert(psxRegs.GPR.n.gp == gp && psxRegs.GPR.n.sp == sp);
 		for (unsigned i = 0; i < TEXT; i++) assert(psxRegs.ptrs.psxM[LOAD + i] == (variant == 2 ? 0 : 0xcc));
@@ -586,7 +604,7 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 		for (unsigned i = 0; i < 3; i++) {
 			psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
 			assert(psxRegs.pc == PCSX_CD_BOOT_PC && psxRegs.stop == PCSX_CD_BOOT_STOP);
-			assert(psxRegs.GPR.r[21] != 0xdead && reads.calls == old_reads && pcsx_pico_cd_boot_error() == errors[variant]);
+			assert(psxRegs.GPR.r[21] != 0xdead && reads.calls == old_reads && pcsx_pico_cd_boot_error() == error);
 		}
 		assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT && pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
 	}
@@ -594,11 +612,12 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 	assert(!pcsx_pico_cd_close() && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_IDLE && !pcsx_pico_cd_boot_error());
 	if (variant) {
 		assert(psxRegs.stop == PCSX_CD_BOOT_STOP);
-		assert(!(selected ? pcsx_pico_cd_open_path(vol, selected_cue_path) : pcsx_pico_cd_open(&file)));
+		assert(!(selected ? pcsx_pico_cd_open_path(vol, path) : pcsx_pico_cd_open(&file)));
 		assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT); assert(!pcsx_pico_cd_close());
 	}
 	assert(!pcsx_pico_gpu_close()); assert(!pcsx_pico_spu_close()); assert(!pcsx_pico_bios_close());
-	printf("PCSX real ROM HLE bootstrap/status/stop passed: PAL=%u failure=%u CUE=%d\n", pal, variant, selected);
+	static const char *const kinds[] = {"raw-bin", "mode2-cue", "mode1-cue", "cooked-cue", "cooked-iso"};
+	printf("PCSX real ROM HLE bootstrap/status/stop passed: PAL=%u failure=%u media=%s\n", pal, variant, kinds[selected]);
 	free(hraw); free(sraw); free(graw);
 }
 void pcsx_probe_iso_test(fat_vol *vol)
@@ -607,7 +626,7 @@ void pcsx_probe_iso_test(fat_vol *vol)
 	assert(raw && ram);
 	parser_tests(vol, raw, ram); machine(vol, raw, 0); machine(vol, raw, 1);
 	identity_rejections(vol, raw);
-	for (unsigned mode = PS1_DISC_MODE1; mode <= PS1_DISC_MODE2; mode++)
+	for (unsigned mode = PS1_DISC_MODE1; mode <= 3; mode++)
 		for (unsigned region = 0; region < 4; region++) identity_machine(vol, raw, region, mode);
 	media_tests(vol, raw);
 	const unsigned variants[] = {5, 1, 2, 3, 4, 0};
@@ -618,6 +637,10 @@ void pcsx_probe_iso_test(fat_vol *vol)
 		bootstrap_machine(vol, raw, pal, 0, 1);
 		bootstrap_machine(vol, raw, pal, 2, 2);
 		bootstrap_machine(vol, raw, pal, 0, 2);
+		bootstrap_machine(vol, raw, pal, 2, 3);
+		bootstrap_machine(vol, raw, pal, 0, 3);
+		bootstrap_machine(vol, raw, pal, 2, 4);
+		bootstrap_machine(vol, raw, pal, 0, 4);
 	}
 	free(raw); free(ram);
 }
