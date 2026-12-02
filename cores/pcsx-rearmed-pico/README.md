@@ -95,6 +95,25 @@ synchronization is untouched. The corrected host tests and a strict compile
 of the ARM preprocessor path pass locally; ARM execution and full firmware
 are pending the follow-up CI. `7c29f6c` remains the fully green fallback.
 
+## Production LK integer header
+
+After the native and host jobs passed, a direct compile using the actual
+`include/stdint.h` exposed another firmware boundary: LK defines `uint32_t`
+but no `UINT32_MAX`. The EXE stack-overflow check now uses the explicit 32-bit
+file-format bound `0xffffffffu`. The loader script additionally compiles the
+production source against that exact LK integer header, isolated from other
+LK headers, before running the host regression. This reproduced the old
+undeclared-macro failure and passes after the change; the overflow rejection
+cases still pass on FAT16 and FAT32. It does not change the ABI or disable a
+compiler check.
+
+At `3a625bd82f2679c93ea3329c7c850d03ad17563c`, all three PS1 jobs
+(host, ARM Linux soft-float runtime and freestanding native ARM inventory)
+and the complete Geolith native-overlay job passed in
+[run 46855649925](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46855649925).
+The firmware job then started. The integer-header follow-up still needs its
+own complete firmware/ARM CI; `7c29f6c` remains the fully green fallback.
+
 Reproduce on Linux (source checkout must match `upstream.json`):
 
 ```sh

@@ -53,7 +53,7 @@ int ps1_exe_inspect(const uint8_t header[PS1_EXE_HEADER_BYTES],
 		if (stack_add) return PS1_EXE_RANGE;
 		info.sp = 0x801fff00u;
 	} else {
-		if (stack_add > UINT32_MAX - stack_base) return PS1_EXE_RANGE;
+		if (stack_add > 0xffffffffu - stack_base) return PS1_EXE_RANGE;
 		info.sp = stack_base + stack_add;
 		if (!ram_offset(stack_base, 1, &stack_offset) ||
 			!ram_offset(info.sp, 1, &stack_offset) || (info.sp & 3u))
