@@ -260,7 +260,7 @@ static int run(void *argument)
 
 void geo_sd_session(fat_vol *volume,const gba_rom_entry *entry,unsigned mode)
 {
-    if(!volume || !volume->mounted || !entry || entry->arc || mode>1u) {
+    if(!volume || !volume->mounted || !entry || entry->arc || entry->type != GBA_CONSOLE_NEO || mode>1u) {
         gba_rom_set_error(RA_ERR_START);
         return;
     }

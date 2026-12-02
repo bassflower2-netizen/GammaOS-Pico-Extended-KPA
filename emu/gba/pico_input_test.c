@@ -324,6 +324,18 @@ int main(int argc, char **argv)
 		s_lines = B(PB_L2);
 		CHECK(pico_input_hot_down(PH_RW) && !pico_input_hot_down(PH_RW_HOLD), "map 2: the player's toggle changed");
 	}
+	/* Neo Geo's A/B/C/D must reach Geolith's B/A/Y/X libretro bits. */
+	pico_input_game(&vol, GBA_CONSOLE_NEO, "Input test.neo", &s_igm, -1);
+	s_lines = B(PB_A); CHECK(pico_input_pad() == (1u << PJ_B), "Neo Geo A");
+	s_lines = B(PB_B); CHECK(pico_input_pad() == (1u << PJ_A), "Neo Geo B");
+	s_lines = B(PB_Y); CHECK(pico_input_pad() == (1u << PJ_Y), "Neo Geo C");
+	s_lines = B(PB_X); CHECK(pico_input_pad() == (1u << PJ_X), "Neo Geo D");
+	s_lines = B(PB_SELECT); CHECK(pico_input_pad() == (1u << PJ_SELECT), "Neo Geo coin/select");
+	s_lines = B(PB_START); CHECK(pico_input_pad() == (1u << PJ_START), "Neo Geo start");
+	s_lines = B(PB_UP) | B(PB_LEFT);
+	CHECK(pico_input_pad() == ((1u << PJ_UP) | (1u << PJ_LEFT)), "Neo Geo diagonal");
+	s_lines = B(PB_L2) | B(PB_R2);
+	CHECK(!pico_input_pad() && !pico_input_hot_down(PH_FF) && !pico_input_hot_down(PH_RW), "Neo Geo unsupported FF/RW");
 	pico_input_game_end();
 	CHECK(!pico_input_page(), "page with no game");
 	{

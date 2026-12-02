@@ -10,6 +10,7 @@ on:
       - 'cores/**'
       - 'emu/**'
       - 'platform/common/pico/ayaneo_rewind.c'
+      - 'platform/common/pico/ayaneo_settings.inc'
       - 'tools/**'
       - 'build_konkr_kpa.sh'
       # The complete integration package now requires the tested Handy blob.
@@ -45,7 +46,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y make python3 python-is-python3 python3-pil python3-fonttools python3-numpy python3-cairosvg python3-venv openssl ca-certificates libc6:i386 lib32z1 lib32stdc++6 gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev libstdc++-arm-none-eabi-newlib binutils-arm-none-eabi patch qemu-user dosfstools mtools
+          sudo apt-get install -y make python3 python-is-python3 python3-pil python3-fonttools python3-numpy python3-cairosvg python3-venv openssl ca-certificates libc6:i386 lib32z1 lib32stdc++6 gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-dev libstdc++-arm-none-eabi-newlib binutils-arm-none-eabi patch qemu-user dosfstools mtools zlib1g-dev
           arm-none-eabi-gcc --version
           arm-none-eabi-g++ --version
           /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/pico-python"
@@ -54,6 +55,10 @@ jobs:
           echo "$RUNNER_TEMP/pico-python/bin" >> "$GITHUB_PATH"
       - name: Test CD SD bridge on real FAT16 and FAT32 images
         run: bash emu/pce/test_sd_io.sh
+      - name: Test Neo Geo frontend scanning and mode persistence
+        run: bash cores/geolith-pico/test_frontend.sh
+      - name: Test all input mappings including Neo Geo
+        run: bash emu/gba/pico_input_test.sh
       - name: Build original emulator cores with full compiler output
         run: |
           set -eu
@@ -116,6 +121,8 @@ jobs:
           test -s build-k85v1_64_kpa/emu/pce/pce_sd_io.o
           cmp "$RUNNER_TEMP/pce-native/pce-fast-pico.blob" out/sdcard/cores/pce-fast-pico.blob
           test -s out/pce_logo.png
+          test -s out/neo_logo.png
+          python3 cores/geolith-pico/check_menu_assets.py out/sdcard/gammaos/current-960x640.pack out/snes_pack.bin
           test -s out/sdcard/gammaos/menu.pack
           test -s out/sdcard/gammaos/current-960x640.pack
           test -s out/sdcard/gammaos/current-igm-960x640.pack

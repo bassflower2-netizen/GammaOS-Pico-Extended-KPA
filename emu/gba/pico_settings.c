@@ -6,6 +6,7 @@
 #include "pico_i18n.h"
 #include "pico_clock.h"
 #include "pico_version.h"
+#include "../neo/geo_options.h"
 
 extern int  ayaneo_brightness_pct(void);
 extern void ayaneo_brightness_step(int dir);
@@ -35,19 +36,19 @@ static const char *const k_name[PS_N] = { "Brightness", "Volume", "Black Frame I
 	"BIOS Boot", "Game Resume", "Boot to Android",
 	"Skip BIOS Intro", "BIOS Intro Background", "Mute BIOS Audio", "BIOS Intro on Resume",
 	"Resume on Power On", "Resume on Game Open", "Language", "Date & Time", "Year", "Month", "Day",
-	"Hour", "Minute", "Time zone", "24-hour clock", "About", "Mute Menu Audio" };
+	"Hour", "Minute", "Time zone", "24-hour clock", "About", "Mute Menu Audio", "Neo Geo mode" };
 static const char *const k_about[PS_N] = { 0, 0, 0, 0, 0,
 	"The Game Boy Advance start-up screen", "Where games carry on from", "Restart into Android",
 	"Start games without the logo screen", "Behind the logo at start-up", "The start-up chime",
 	"The logo first, then the resumed game fades in",
 	"Power on straight back into the game you left", "Games carry on where you left them (B: fresh)",
 	"The language of the menus", "The clock the games and the menus keep", 0, 0, 0, 0, 0,
-	"Hours from UTC, as the Android clock is kept", 0, 0, 0 };
+	"Hours from UTC, as the Android clock is kept", 0, 0, 0, "MVS arcade or AES home system (next launch)" };
 static const unsigned char k_kind[PS_N] = {
 	PSK_STEP, PSK_STEP, PSK_SWITCH, PSK_PICK, PSK_PICK, PSK_PAGE, PSK_PAGE, PSK_ACTION,
 	PSK_SWITCH, PSK_SWITCH, PSK_SWITCH, PSK_SWITCH, PSK_SWITCH, PSK_SWITCH,
 	PSK_PICK, PSK_PAGE, PSK_STEP, PSK_STEP, PSK_STEP, PSK_STEP, PSK_STEP, PSK_STEP, PSK_SWITCH,
-	PSK_INFO, PSK_SWITCH };
+	PSK_INFO, PSK_SWITCH, PSK_STEP };
 static const char *const k_page_name[PSP_N] = { "", "BIOS boot", "Game resume", "Date & Time" };
 static const signed char k_page_row[PSP_N] = { -1, PS_BIOS, PS_RESUME, PS_CLOCK };
 
@@ -86,6 +87,7 @@ void pico_set_value(int id, char *buf, int n, int *num)
 	switch (id) {
 	case PS_BRIGHT:   *num = ayaneo_brightness_pct(); snprintf(buf, n, "%d%%", *num); break;
 	case PS_VOLUME:   *num = ayaneo_gbc_audio_get_volume(); snprintf(buf, n, "%d%%", *num); break;
+	case PS_NEO_MODE: snprintf(buf, n, "%s", ayaneo_get_neo_mode() ? "AES" : "MVS"); break;
 	case PS_BFI:      snprintf(buf, n, "%s", tr(ayaneo_strobe_name(ayaneo_get_strobe()))); break;
 	case PS_INTRO_BG: snprintf(buf, n, "%s", tr(ayaneo_get_intro_black() ? "Black" : "White")); break;
 	case PS_YEAR: case PS_MONTH: case PS_DAY: case PS_HOUR: case PS_MINUTE: {
@@ -122,6 +124,7 @@ int pico_set_change(int id, int dir, int act)
 		if (!flip) return 0;
 		ayaneo_set_strobe((ayaneo_get_strobe() + (dir ? dir : 1) + 4) % 4);
 		break;
+	case PS_NEO_MODE: if (!flip) return 0; ayaneo_set_neo_mode(!ayaneo_get_neo_mode()); break;
 	case PS_MUTE_BIOS:    if (!flip) return 0; ayaneo_set_mute_bios(!ayaneo_get_mute_bios()); break;
 	case PS_MUTE_MENU:    if (!flip) return 0; ayaneo_set_mute_menu(!ayaneo_get_mute_menu()); break;
 	case PS_SKIP_INTRO:   if (!flip) return 0; ayaneo_set_skip_gba_intro(!ayaneo_get_skip_gba_intro()); break;

@@ -93,6 +93,10 @@ static volatile int s_nes_aspect = 0;
 static volatile int s_nes_filter = 0;
 static volatile int s_nes_region = 0;
 static volatile int s_nes_slot   = 0;
+/* b[190] bit 4: Neo Geo AES; bits 0..3 retain the NES clock index. */
+static unsigned char s_neo_mode;
+int ayaneo_get_neo_mode(void) { return s_neo_mode; }
+void ayaneo_set_neo_mode(int mode) { s_neo_mode = mode == 1 ? 1 : 0; }
 static unsigned int rd32(const unsigned char *p);
 static void wr32(unsigned char *p, unsigned int v);
 /* Resume Game on Boot (default on): when a game is suspended with the power key the ROM name is
@@ -219,7 +223,7 @@ static void resume_fields_write(unsigned char *b)
 	/* the NES's: bit 7 marks each byte written (0 on a card from before, which keeps the defaults) */
 	b[188] = (unsigned char)(0x80u | (unsigned)(s_nes_aspect & 7) | ((unsigned)(s_nes_filter & 7) << 3));
 	b[189] = (unsigned char)(0x80u | (unsigned)(s_nes_region & 3) | ((unsigned)(s_nes_slot & 3) << 2));
-	b[190] = (unsigned char)(0x80u | s_cpu_manual[4]);
+	b[190] = (unsigned char)(0x80u | s_cpu_manual[4] | ((unsigned)s_neo_mode << 4));
 	b[191] = (unsigned char)(0x80u | (unsigned)s_ff_cap);   /* 0 Unlimited, 2..10 */
 #if defined(KONKR_BLOCK)
 	b[187] = BLOCK_DEFAULTS_MARK;                  /* the Block's defaults are in (block_defaults_read) */
@@ -249,7 +253,7 @@ static void resume_fields_read(const unsigned char *b, int len)
 	if (len >= 191) {	/* the NES's, where this card has them written */
 		if (b[188] & 0x80u) { s_nes_aspect = (b[188] & 7) > 5 ? 0 : (b[188] & 7); s_nes_filter = ((b[188] >> 3) & 7) > 5 ? 0 : ((b[188] >> 3) & 7); }
 		if (b[189] & 0x80u) { s_nes_region = b[189] & 3; s_nes_slot = ((b[189] >> 2) & 3) > 2 ? 0 : ((b[189] >> 2) & 3); }
-		if (b[190] & 0x80u) s_cpu_manual[4] = b[190] & 15;
+		if (b[190] & 0x80u) { s_cpu_manual[4] = b[190] & 15; s_neo_mode = (b[190] >> 4) & 1u; }
 		if (len >= 192 && (b[191] & 0x80u)) ayaneo_set_ff_cap(b[191] & 0x7f);
 	}
 #if defined(KONKR_BLOCK)

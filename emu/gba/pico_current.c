@@ -117,7 +117,7 @@ extern void ayaneo_canvas_dims(unsigned int *cw, unsigned int *ch);
 #define CUR_COMP_MAX  0x00800000u
 #define CUR_MAGIC_Z   0x5A534E53u     /* "SNSZ", the deflate wrapper of every menu pack */
 
-#define NSYS          12               /* GBA_CONSOLE_GB .. GBA_CONSOLE_PCECD, the art in the same order */
+#define NSYS          GBA_CONSOLE_COUNT /* system IDs and pack art in the same order */
 #define NRECENT       10
 #define LIB_ROWS      7
 #define NTHEMES       8
@@ -651,15 +651,19 @@ static int text_wrap2(const cfont *f, int x, int y, int line_h, const char *s, u
 enum { SET_BRIGHT, SET_VOLUME, SET_BFI, SET_THEME, SET_COLOUR, SET_BIOS, SET_RESUME, SET_BOOT_OS,
        SET_SKIP_INTRO, SET_INTRO_BG, SET_MUTE_BIOS, SET_INTRO_RESUME, SET_RESUME_BOOT, SET_RESUME_OPEN,
        SET_LANGUAGE, SET_CLOCK, SET_YEAR, SET_MONTH, SET_DAY, SET_HOUR, SET_MINUTE, SET_ZONE, SET_CLOCK12,
-       SET_ABOUT, SET_N };
+       SET_ABOUT, SET_MUTE_MENU, SET_NEO_MODE, SET_N };
 enum { SPAGE_MAIN, SPAGE_BIOS, SPAGE_RESUME, SPAGE_CLOCK, SPAGE_N };
 /* the rows are the shared settings' (pico_settings.h), in its order */
 typedef char set_ids_are_shared[(SET_BRIGHT == PS_BRIGHT && SET_BOOT_OS == PS_BOOT_OS && SET_LANGUAGE == PS_LANGUAGE &&
-				 SET_CLOCK12 == PS_CLOCK12 && SET_ABOUT == PS_ABOUT) ? 1 : -1];
-#define SET_ROWS 12                   /* rows in a settings list, at most, with its end */
+				 SET_CLOCK12 == PS_CLOCK12 && SET_ABOUT == PS_ABOUT && SET_NEO_MODE == PS_NEO_MODE) ? 1 : -1];
+#define SET_ROWS 13                   /* rows in a settings list, at most, with its end */
 static const signed char k_set_page[SPAGE_N][SET_ROWS] = {
 	{ SET_BRIGHT, SET_VOLUME, SET_BFI, SET_THEME, SET_COLOUR, SET_LANGUAGE, SET_CLOCK, SET_BIOS, SET_RESUME,
-	  SET_BOOT_OS, SET_ABOUT, -1 },
+	  SET_BOOT_OS, SET_ABOUT,
+#ifdef KONKR_KPA
+	  SET_NEO_MODE,
+#endif
+	  -1 },
 	{ SET_SKIP_INTRO, SET_INTRO_BG, SET_MUTE_BIOS, SET_INTRO_RESUME, -1 },
 	{ SET_RESUME_BOOT, SET_RESUME_OPEN, -1 },
 	{ SET_YEAR, SET_MONTH, SET_DAY, SET_HOUR, SET_MINUTE, SET_ZONE, SET_CLOCK12, -1 },
@@ -685,11 +689,11 @@ static struct {
 
 static void art_load(void)
 {
-	static const char *sys[NSYS] = { "gb", "gbc", "gba", "snes", "genesis", "sms", "gg", "sg", "nes", "lynx", "pce", "pcecd" };
+	static const char *sys[NSYS] = { "gb", "gbc", "gba", "snes", "genesis", "sms", "gg", "sg", "nes", "lynx", "pce", "pcecd", "neo" };
 	static const char *rail[3] = { "games", "resume", "settings" };
 	static const char *setic[SET_N] = { "sun", "sound", "bfi", "display", "colour", "bios", "rsm", "power",
 					    "bios", "display", "mute", "rsm", "rsm", "rsm", "language", "clock",
-					    "clock", "clock", "clock", "clock", "clock", "clock", "clock", "about" };
+					    "clock", "clock", "clock", "clock", "clock", "clock", "clock", "about", "mute", "system" };
 	char n[32];
 	int i;
 	for (i = 0; i < NSYS; i++) {
@@ -738,7 +742,7 @@ static void art_load(void)
 enum { TAB_GAMES, TAB_RESUME, TAB_SETTINGS, TAB_LINK, TAB_NET };
 #define NTABS (PICO_LINK ? 5 : 3)        /* the Link and Network tabs only where there is Bluetooth and Wi-Fi */
 static const char *s_sysname[NSYS] = { "Game Boy", "Game Boy Color", "Game Boy Advance", "Super Nintendo",
-					"Mega Drive / Genesis", "Master System", "Game Gear", "SG-1000", "NES", "Atari Lynx", "PC Engine", "PC Engine CD" };
+					"Mega Drive / Genesis", "Master System", "Game Gear", "SG-1000", "NES", "Atari Lynx", "PC Engine", "PC Engine CD", "Neo Geo" };
 
 static struct {
 	int ready;                        /* the state below survives from one menu run to the next */
@@ -803,7 +807,7 @@ static int roster_build(void)
 		/* the systems in the carousel's order: Nintendo's by age, then Sega's (the NES's type number
 		 * came last, so the order is a table rather than the numbers) */
 		static const unsigned char k_order[NSYS] = { GBA_CONSOLE_GB, GBA_CONSOLE_GBC, GBA_CONSOLE_GBA,
-			GBA_CONSOLE_NES, GBA_CONSOLE_SNES, GBA_CONSOLE_GENESIS, GBA_CONSOLE_SMS, GBA_CONSOLE_GG, GBA_CONSOLE_SG, GBA_CONSOLE_LYNX, GBA_CONSOLE_PCE, GBA_CONSOLE_PCECD };
+			GBA_CONSOLE_NES, GBA_CONSOLE_SNES, GBA_CONSOLE_GENESIS, GBA_CONSOLE_SMS, GBA_CONSOLE_GG, GBA_CONSOLE_SG, GBA_CONSOLE_LYNX, GBA_CONSOLE_PCE, GBA_CONSOLE_PCECD, GBA_CONSOLE_NEO };
 		int n = 0;
 		t = k_order[o];
 		for (i = 0; i < s_nrom; i++)
@@ -1630,7 +1634,7 @@ static const char *const k_kb[4] = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ'&-.", "
 #define KB_ROWS 5                      /* four of keys, and Space / Delete / Clear */
 enum { KB_SPACE, KB_DEL, KB_CLEAR };
 static int kb_special(int c) { return c < 4 ? KB_SPACE : c < 7 ? KB_DEL : KB_CLEAR; }
-static const char *const k_short[NSYS] = { "GB", "GBC", "GBA", "SNES", "MD", "SMS", "GG", "SG", "NES", "LYNX", "PCE", "PCE CD" };
+static const char *const k_short[NSYS] = { "GB", "GBC", "GBA", "SNES", "MD", "SMS", "GG", "SG", "NES", "LYNX", "PCE", "PCE CD", "NEO" };
 
 static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 /* where word w (n letters, lower case) is in name s, without case: -1 none, else 0 at the start,

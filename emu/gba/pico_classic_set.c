@@ -35,9 +35,17 @@ static const signed char k_rows[PG_N][8] = {
 	{ PS_VOLUME, PS_MUTE_MENU, PS_BIOS, PS_RESUME, PS_BOOT_OS, -1 },
 	{ -1 },
 #ifdef CLASSIC_NET
-	{ PS_CLOCK, ROW_NET, PS_ABOUT, -1 },
+	{ PS_CLOCK, ROW_NET, PS_ABOUT,
+#ifdef KONKR_KPA
+	  PS_NEO_MODE,
+#endif
+	  -1 },
 #else
-	{ PS_CLOCK, PS_ABOUT, -1 },
+	{ PS_CLOCK, PS_ABOUT,
+#ifdef KONKR_KPA
+	  PS_NEO_MODE,
+#endif
+	  -1 },
 #endif
 	{ PS_SKIP_INTRO, PS_INTRO_BG, PS_MUTE_BIOS, PS_INTRO_RESUME, -1 },
 	{ PS_RESUME_BOOT, PS_RESUME_OPEN, -1 },

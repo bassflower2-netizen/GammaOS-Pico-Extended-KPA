@@ -2308,6 +2308,10 @@ void ayaneo_gba_fault_screen(const char *msg, unsigned pc, unsigned addr, unsign
 #include "gba_sd_save.h"
 #include "pico_state_shot.h"   /* each state's picture and time, for the Suspend Point List */
 #include "core_file.h"
+#ifdef KONKR_KPA
+#include "../neo/geo_sd_run.h"
+#include "../neo/geo_options.h"
+#endif
 extern const struct gba_core_exports *gba_core_load_file(fat_vol *v, const char *path);	/* gba_core_loader.c: from the card */
 extern volatile int g_gba_core_err;	/* gba_core_loader.c: why the last load failed (core_file.h) */
 /* SD flow state, shared between the boot gate and emu_thread. s_sd_mode=1 makes
@@ -3730,6 +3734,13 @@ static int emu_thread(void *arg)
 						s_gpsp_dirty = 1;
 						continue;
 					}
+#ifdef KONKR_KPA
+					if (s_roms[sel].type == GBA_CONSOLE_NEO) {
+						geo_sd_session(&s_sd_vol, &s_roms[sel], (unsigned)ayaneo_get_neo_mode());
+						s_gpsp_dirty = 1;
+						continue;
+					}
+#endif
 					if (s_roms[sel].type == GBA_CONSOLE_PCE || s_roms[sel].type == GBA_CONSOLE_PCECD) {
 						pce_sd_session(&s_sd_vol, &s_roms[sel]);
 						s_gpsp_dirty = 1;
@@ -4214,6 +4225,13 @@ static int emu_thread(void *arg)
 							s_gpsp_dirty = 1;
 							continue;
 						}
+#ifdef KONKR_KPA
+						if (s_roms[sel].type == GBA_CONSOLE_NEO) {
+							geo_sd_session(&s_sd_vol, &s_roms[sel], (unsigned)ayaneo_get_neo_mode());
+							s_gpsp_dirty = 1;
+							continue;
+						}
+#endif
 						if (s_roms[sel].type == GBA_CONSOLE_PCE || s_roms[sel].type == GBA_CONSOLE_PCECD) {
 							pce_sd_session(&s_sd_vol, &s_roms[sel]);
 							s_gpsp_dirty = 1;

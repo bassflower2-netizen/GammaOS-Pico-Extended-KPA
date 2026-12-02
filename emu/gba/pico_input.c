@@ -234,6 +234,16 @@ static const struct pi_job k_lynx[] = {
     { "save", "Save state", J_HOT, PH_SAVE, NB }, { "load", "Load state", J_HOT, PH_LOAD, NB },
     { "restart", "Reset Game", J_HOT, PH_RESTART, NB }, { "menu", "Open the menu", J_HOT, PH_MENU, NB },
 };
+/* Neo Geo A/B/C/D and Select/Coin, no unimplemented fast-forward/rewind. */
+static const struct pi_job k_neo[] = {
+    { "a", "A", J_IN, PJ_B, PB_A }, { "b", "B", J_IN, PJ_A, PB_B },
+    { "c", "C", J_IN, PJ_Y, PB_Y }, { "d", "D", J_IN, PJ_X, PB_X },
+    { "start", "Start", J_IN, PJ_START, PB_START },
+    { "select", "Select / Coin", J_IN, PJ_SELECT, PB_SELECT },
+    DPAD,
+    { "save", "Save state", J_HOT, PH_SAVE, NB }, { "load", "Load state", J_HOT, PH_LOAD, NB },
+    { "restart", "Reset Game", J_HOT, PH_RESTART, NB }, { "menu", "Open the menu", J_HOT, PH_MENU, NB },
+};
 static const struct pi_job k_pce[] = {
     { "a", "I", J_IN, PJ_A, PB_A }, { "b", "II", J_IN, PJ_B, PB_B },
     { "y", "III", J_IN, PJ_Y, PB_Y }, { "x", "IV", J_IN, PJ_X, PB_X },
@@ -307,6 +317,7 @@ static const char *sys_tok(int system)
 	case GBA_CONSOLE_LYNX: return "lynx";
 	case GBA_CONSOLE_PCE: return "pce";
 	case GBA_CONSOLE_PCECD: return "pcecd";
+	case GBA_CONSOLE_NEO: return "neo";
 	default: return 0;
 	}
 }
@@ -320,6 +331,7 @@ static void jobs_of(int system, const struct pi_job **job, int *nj)
 	case GBA_CONSOLE_SMS: case GBA_CONSOLE_GG: case GBA_CONSOLE_SG: USE(k_sms); break;
 	case GBA_CONSOLE_NES: USE(k_nes); break;
 	case GBA_CONSOLE_LYNX: USE(k_lynx); break;
+	case GBA_CONSOLE_NEO: USE(k_neo); break;
 	case GBA_CONSOLE_PCECD:
 	case GBA_CONSOLE_PCE: USE(k_pce); break;
 	default: USE(k_gba); break;
