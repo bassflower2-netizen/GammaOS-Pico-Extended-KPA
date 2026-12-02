@@ -78,7 +78,24 @@ common emulator admission and all existing systems. Saturn follows PS1. Deliver
 the consolidated software test candidate with download/recovery instructions
 only after these integrations; no device has been flashed or hardware-tested.
 
-Reproduce on a host (source checkout must match `upstream.json`):
+## First ARM CI result and Linux FAT synchronization
+
+At `5a8909ab9204eda5b6e8cd29ec02d852560da368`, the actual native ARM
+CPU/memory/GTE inventory passed (nine required exports, 41 pending imports),
+and the host loader and real-interpreter tests passed on FAT16 and FAT32.
+[Extended run 46855138025](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46855138025)
+stopped in the ARM Linux job at `emu/gba/fat_wr.c:324`:
+`fatal error: kernel/mutex.h: No such file or directory`.
+
+The probe scripts used an unrecognized `FAT_WR_HOST_TEST` define. On ARM this
+selected the production LK mutex branch; on the host it did not activate a
+test mutex. Both scripts now use the existing `FAT_WR_LINUX_TEST` contract,
+which requires Linux and provides a real pthread mutex. The firmware's LK
+synchronization is untouched. The corrected host tests and a strict compile
+of the ARM preprocessor path pass locally; ARM execution and full firmware
+are pending the follow-up CI. `7c29f6c` remains the fully green fallback.
+
+Reproduce on Linux (source checkout must match `upstream.json`):
 
 ```sh
 bash cores/pcsx-rearmed-pico/test_loader.sh /tmp/ps1-loader

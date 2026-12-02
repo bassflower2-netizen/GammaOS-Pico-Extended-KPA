@@ -56,7 +56,7 @@ fi
 for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe_test.c \
   emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c; do
   unit=$(basename "$path" .c)
-  "$compiler" "${arch[@]}" "${own[@]}" -DFAT_WR_HOST_TEST -DPCSX_INTERPRETER_TEST -pthread \
+  "$compiler" "${arch[@]}" "${own[@]}" -DFAT_WR_LINUX_TEST -DPCSX_INTERPRETER_TEST -pthread \
     -c "$path" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
 done
