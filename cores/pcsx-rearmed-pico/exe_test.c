@@ -9,21 +9,24 @@
 #include <string.h>
 #ifdef PCSX_INTERPRETER_TEST
 #include "pcsx_exe.h"
+#include "pcsx_timing.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include "psxmem.h"
+void pcsx_probe_timing_test(fat_vol *vol);
 #endif
 
 #define TEXT_BYTES (65536u + 4096u)
 #define FILE_BYTES (PS1_EXE_HEADER_BYTES + TEXT_BYTES)
 static FILE *disk;
 static uint8_t *ram;
+static uint8_t *fault_ram;
 static unsigned reads, body_reads;
 static int fail_all, fail_body;
 
 static unsigned rd(void *ctx, uint32_t lba, uint32_t n, void *buf)
 {
-	uintptr_t p = (uintptr_t)buf, lo = (uintptr_t)ram;
+	uintptr_t p = (uintptr_t)buf, lo = (uintptr_t)(fault_ram ? fault_ram : ram);
 	(void)ctx;
 	reads++;
 	if (fail_all) return 0;
@@ -130,15 +133,9 @@ static void inspect_tests(const uint8_t *data)
 #ifdef PCSX_INTERPRETER_TEST
 static void interpreter_test(fat_file *file, uint32_t base, unsigned variant)
 {
-	memset(&psxRegs, 0, offsetof(psxRegisters, ptrs));
 	Config.PreciseExceptions = variant & 1u;
 	Config.icache_emulation = variant == 1;
-	psxRegs.CP0.n.SR = 1u << 30;
-	psxRegs.psxNextCounter = UINT32_MAX;
-	psxRegs.biosBranchCheck = UINT32_MAX;
-	psxRegs.next_interupt = UINT32_MAX;
-	psxInt.Reset(); psxInt.ApplyConfig();
-	assert(!pcsx_pico_load_exe(file));
+	assert(!pcsx_pico_boot_exe(file, variant & 1u, 0));
 	assert(psxRegs.pc == base && psxRegs.GPR.n.gp == 0x80018000u);
 	assert(psxRegs.GPR.n.sp == 0x801ff100u && psxRegs.GPR.n.fp == 0x801ff100u);
 	psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
@@ -185,6 +182,30 @@ int main(int argc, char **argv)
 		interpreter_test(&file, bases[i], i);
 #endif
 	}
+#ifdef PCSX_INTERPRETER_TEST
+	pcsx_probe_timing_test(&vol);
+	{
+		psxRegisters saved = psxRegs;
+		PcsxConfig config = Config;
+		unsigned old_reads = reads;
+		assert(pcsx_pico_boot_exe(&file, 2, 0) == PS1_EXE_ARGUMENT);
+		assert(pcsx_pico_boot_exe(&file, 0, 2) == PS1_EXE_ARGUMENT);
+		assert(pcsx_pico_timing_reset(2, 0) < 0 && pcsx_pico_timing_reset(0, 2) < 0);
+		assert(reads == old_reads && !memcmp(&saved, &psxRegs, sizeof(saved)));
+		assert(!memcmp(&config, &Config, sizeof(config)));
+		psxRegs.ptrs.psxH = NULL;
+		assert(pcsx_pico_boot_exe(&file, 0, 0) == PS1_EXE_ARGUMENT);
+		assert(pcsx_pico_timing_reset(0, 0) < 0 && pcsx_pico_timing_restore() < 0);
+		assert(reads == old_reads);
+		psxRegs.ptrs.psxH = saved.ptrs.psxH;
+		assert(!memcmp(&saved, &psxRegs, sizeof(saved)));
+		fault_ram = psxRegs.ptrs.psxM; body_reads = 0; fail_body = 1;
+		assert(pcsx_pico_boot_exe(&file, 0, 0) == PS1_EXE_IO);
+		fault_ram = NULL; fail_body = 0;
+		assert(body_reads >= 2 && !memcmp(&saved, &psxRegs, sizeof(saved)));
+		assert(!memcmp(&config, &Config, sizeof(config)));
+	}
+#endif
 	memset(&info, 0x9b, sizeof(info)); old = info;
 	assert(ps1_exe_load(&file, ram, PS1_RAM_BYTES - 1, &info) == PS1_EXE_ARGUMENT);
 	assert(ps1_exe_load(&file, ram + 1, PS1_RAM_BYTES, &info) == PS1_EXE_ARGUMENT);
@@ -213,6 +234,13 @@ int main(int argc, char **argv)
 	psxRegs.pc = 0x12345678u; psxRegs.GPR.n.sp = 0x87654321u;
 	assert(pcsx_pico_load_exe(&file) == PS1_EXE_FORMAT);
 	assert(psxRegs.pc == 0x12345678u && psxRegs.GPR.n.sp == 0x87654321u);
+	{
+		psxRegisters saved = psxRegs;
+		PcsxConfig config = Config;
+		assert(pcsx_pico_boot_exe(&file, 0, 0) == PS1_EXE_FORMAT);
+		assert(!memcmp(&saved, &psxRegs, sizeof(saved)));
+		assert(!memcmp(&config, &Config, sizeof(config)));
+	}
 	psxInt.Shutdown(); psxMemShutdown();
 #endif
 	assert(!fclose(disk)); free(data); free(guarded);

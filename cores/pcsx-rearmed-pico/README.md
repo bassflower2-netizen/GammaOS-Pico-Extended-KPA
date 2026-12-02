@@ -1,120 +1,114 @@
-# PCSX-ReARMed PS1 port: CPU and SD executable stage
+# PCSX-ReARMed PS1 port: CPU, MMIO, timers and IRQs
 
-The starting fallback is `7c29f6c7df6465bd3b17217742327103de5514b5`.
-Its [Extended firmware run](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46845356474)
-and [Geolith probes](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46845356620)
-passed, including the native ARM overlay state/index round-trip, both FAT formats,
-the firmware, menu resources and SD package. Preserve it until this change's
-complete CI succeeds. Hardware verification remains pending.
+The checked green fallback is `2144372d7c1cd18697a90f87650ee94c31da8d1d`.
+[Extended run 46856167979](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46856167979)
+passed the PS1 host and ARM Linux soft-float runtime tests, native ARM inventory,
+Geolith's actual flat-overlay/state tests, all existing core builds, the KPA
+firmware and complete SD package. Preserve it until this change's complete CI
+passes. No hardware testing has occurred.
 
 ## Implemented integration
 
-`emu/ps1/ps1_exe.c` loads a PS-X EXE through the existing FAT reader into a
-caller-owned, aligned 2 MiB emulated RAM allocation. It decodes little-endian
-fields without casting a file header to a C struct, bounds text and entry to the
-first RAM window in KUSEG/KSEG0/KSEG1, validates stack addition without overflow,
-and publishes the startup PC/GP/SP only after every payload read succeeds.
-It streams in at most 32 KiB transfers. Failed payload reads clear the entire
-load range; invalid headers leave RAM and the output descriptor untouched.
-The KPA SD firmware builds this loader, with CI checking its actual object.
+The engine remains [libretro/pcsx_rearmed](https://github.com/libretro/pcsx_rearmed/tree/921faa093e588c892d702b96419af2196f3d08dc)
+at `921faa093e588c892d702b96419af2196f3d08dc`, with its GPL-2.0-or-later license
+and per-file notices. `upstream.json` now verifies 44 source/header/license files.
+The original CPU, mapper and GTE build additionally compiles the real unmodified
+`psxhw.c`, `psxcounters.c` and `psxevents.c`. MMIO reads/writes, root counters,
+interrupt masking/acknowledgement and exception dispatch no longer use test
+replacements. The build remains interpreter-only with no mmap or async workers.
 
-The engine is [libretro/pcsx_rearmed](https://github.com/libretro/pcsx_rearmed/tree/921faa093e588c892d702b96419af2196f3d08dc)
-at `921faa093e588c892d702b96419af2196f3d08dc`, under its GPL-2.0-or-later license
-and per-file notices. `upstream.json` records that revision and normalized hashes
-of all 41 source/header/license files used by this stage. Nothing in that source
-closure is patched. CI verifies the checkout and every hash before compiling.
+`pcsx_pico_boot_exe` connects the existing production FAT loader to a cold CPU and
+clock startup. It validates memory and PAL/NTSC/fractional arguments before card
+reads, loads the full image, then resets CPU state while retaining its actual
+mapper/LUT allocation. PC, GP, SP/FP, CP0 and interpreter notifications are set
+only after a successful load. Invalid headers or I/O cannot publish a new CPU or
+clock context. The lower-level `pcsx_pico_load_exe` remains available for loading
+code into an already initialized, parked context without resetting its timers.
 
-The port builds the actual R3000A interpreter, memory mapper, C GTE and ARM GTE
-assembly with `DRC_DISABLE`, no mmap and no asynchronous workers. The adapter
-`pcsx_pico_load_exe` connects the production FAT loader to PCSX RAM, registers,
-instruction-cache invalidation and its after-load notification. A caller must
-provide an initialized, parked interpreter; the adapter does not create a worker
-or allocate a fixed device address.
+`pcsx_pico_timing_reset` starts the real timer/event domain for NTSC or PAL and
+integer or fractional frame timing. It clears old modes, targets, one-shot IRQ
+latches, pending IRQs and busy deadlines before upstream counter initialization.
+The pinned upstream init alone retains mode/target/latch fields, which is not a
+safe cold-session reset. `pcsx_pico_timing_restore` rebuilds deadlines from valid
+restored CPU/counter state, discards invalid event bits through upstream restore,
+and makes an already due event immediately runnable, including across 32-bit
+clock wrap. This helper is not a state-file parser or a full machine save/load.
+All entry points require the initialized interpreter to be parked and exclusively
+owned by the caller; KPA worker/arena binding is still a later stage.
 
-The Extended workflow now requires three PS1 jobs before firmware packaging:
+The native artifact contains these production adapters and actual machine
+modules. Its inventory requires 20 CPU/loader/MMIO/timer/IRQ exports, rejects
+OS/dynarec dependencies and any leaked `pcsx_probe_` provider, and lists every
+unresolved backend/runtime import in `providers.json`. It is still a relocatable
+object, not a runnable or flashable overlay. The existing firmware continues to
+compile its FAT EXE loader; other core loaders, menus and ownership are retained.
 
-- Host execution of the CPU and FAT executable fixture.
-- ARM Linux soft-float execution of that same fixture in QEMU.
-- Freestanding ARMv7 soft-float CPU/loader object and import inventory.
+## Runtime and regression evidence
 
-The fixture is an original eleven-instruction MIPS program generated in C and
-written by the real FAT writer. It runs from FAT16 and FAT32 in all three RAM
-segments, checking arithmetic, memory stores/loads, the load-delay sequence,
-branch delay, startup registers and cached/precise interpreter modes. No BIOS
-file is opened and no game data is used. Probe-only peripheral/BIOS providers
-abort if called; they are excluded from the native inventory and firmware.
+The Extended build requires all three PS1 jobs before firmware packaging:
 
-The separate loader regression checks invalid/truncated/oversized headers,
-RAM/BIOS/MMIO/segment boundaries, alignment, stack overflow, unsupported separate
-data/BSS, short SD reads, unchanged failure descriptors and surrounding memory.
-New port code and the real FAT test sources use `-Wall -Wextra -Werror`;
-unmodified upstream implementation files keep `-Wall` and their own headers are
-system headers only while compiling our adapter/probe.
+- Host execution on synthetic FAT16 and FAT32 cards.
+- The same real interpreter/MMIO/timer execution on ARM Linux soft-float in QEMU.
+- Freestanding ARMv7 soft-float CPU/MMIO/timer/GTE object and import inventory.
 
-Local validation passed for the loader and real interpreter on both FAT formats,
-plus shell/Python/workflow syntax, source hashes and file modes. This environment
-has no ARM compiler or QEMU; the new ARM jobs and full firmware results are
-pending the push. Neither the inventory nor the PS1 port is a runnable KPA core.
-The existing Lynx/PCE/Neo Geo launchers, overlays and menu entries are retained.
+The original eleven-instruction arithmetic/load/store/branch-delay fixture still
+runs from all three supported RAM segments. A second original MIPS program is
+written to FAT through the real writer, cold-booted through the production EXE
+entry, and programs timer 0 and I_MASK using real PS1 MMIO stores. It verifies a
+timer exception, EPC/SR/Cause, an original RAM handler, IRQ acknowledgement and
+RFE return. A masked pending IRQ must remain pending and enter after unmasking.
+Further checks cover 16-bit MMIO, one-shot versus repeated target IRQs,
+read-to-clear flags, warm-session cleanup, relative event deadline restoration,
+overdue events, invalid event bits and clock wrap.
 
-## Current limits and next executable step
+Raster tests exercise two frame intervals for PAL/NTSC with fractional timing
+off/on. They verify the real counter's VBlank, frame-boundary and SPU-tick
+notification schedule. Test-only GPU/SPU callback providers count these events;
+they do not render pixels or produce samples. All other unsupported backend
+calls abort. These providers are excluded from the native inventory/firmware.
+No BIOS file is opened, and no commercial game/BIOS data is used.
 
-This initial loader requires `file_size == 2048 + text_size`, word-aligned text,
-and an entry inside the loaded text. Nonzero separate data/BSS sizes are rejected
-explicitly. It is not a CD/CUE/BIN loader or a general homebrew compatibility
-claim. Its RAM mirrors are intentionally restricted to the first 2 MiB.
+The separate FAT loader regression retains malformed/truncated/oversized header,
+alignment, segment/RAM/BIOS/MMIO bounds, stack overflow, short-read cleanup,
+unchanged failure context and surrounding-memory checks. The production loader
+also compiles against the actual LK integer header. New port/test code uses
+`-Wall -Wextra -Werror`; upstream implementation files keep `-Wall` and their
+unmodified headers are system headers while compiling our adapter/tests.
+Linux FAT tests use the real pthread mutex via `FAT_WR_LINUX_TEST`.
 
-`providers.json` lists every unresolved import of the freestanding object,
-including allocation/newlib, FAT, logging, BIOS, counters, IRQ and hardware.
-It is a relocatable inventory with no device entry point, not an SD overlay;
-no PS1 category or unusable game-launch action is exposed yet.
+Local host runtime and loader tests passed on FAT16 and FAT32, along with shell,
+Python/workflow syntax, 44 source hashes and file modes. This environment has no
+ARM compiler/QEMU; this change's actual ARM/native/full firmware CI is pending.
+The previous complete green result above remains the fallback.
 
-Next: link the full pinned machine (BIOS HLE, counters/IRQ/DMA, GPU and SPU)
-behind a bounded native overlay ABI and allocation/file callbacks. Extend the
-original executable fixture to produce verified video/audio and a state
-round-trip on ARM. Then connect KPA memory ownership and a reusable worker,
-CD I/O, input, memory cards/manual/suspend states and both menu themes. Keep the
-common emulator admission and all existing systems. Saturn follows PS1. Deliver
-the consolidated software test candidate with download/recovery instructions
-only after these integrations; no device has been flashed or hardware-tested.
+## Limits and next executable step
 
-## First ARM CI result and Linux FAT synchronization
+The EXE loader requires `file_size == 2048 + text_size`, word-aligned text and an
+entry inside that text. It restricts KUSEG/KSEG0/KSEG1 to the first 2 MiB RAM
+window and explicitly rejects nonzero separate data/BSS sizes. Failed body reads
+clear the load range without publishing the descriptor. This is not a general
+CD/CUE/BIN loader or a homebrew/game compatibility claim.
 
-At `5a8909ab9204eda5b6e8cd29ec02d852560da368`, the actual native ARM
-CPU/memory/GTE inventory passed (nine required exports, 41 pending imports),
-and the host loader and real-interpreter tests passed on FAT16 and FAT32.
-[Extended run 46855138025](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46855138025)
-stopped in the ARM Linux job at `emu/gba/fat_wr.c:324`:
-`fatal error: kernel/mutex.h: No such file or directory`.
+CPU/clock boot does not initialize BIOS services, GPU/SPU, CD, DMA backends,
+controllers or memory cards. Video/audio callbacks are still unresolved in the
+native inventory. There is no PS1 KPA worker, playable menu entry or packaged
+PS1 blob yet. IRQ/timer state restoration here is an in-memory scheduling
+contract, not manual/suspend state persistence.
 
-The probe scripts used an unrecognized `FAT_WR_HOST_TEST` define. On ARM this
-selected the production LK mutex branch; on the host it did not activate a
-test mutex. Both scripts now use the existing `FAT_WR_LINUX_TEST` contract,
-which requires Linux and provides a real pthread mutex. The firmware's LK
-synchronization is untouched. The corrected host tests and a strict compile
-of the ARM preprocessor path pass locally; ARM execution and full firmware
-are pending the follow-up CI. `7c29f6c` remains the fully green fallback.
+Next: bind the actual pinned GPU/SPU, DMA and BIOS HLE providers, with bounded
+allocation/file callbacks, into a native overlay ABI. Extend the original EXE
+fixture to produce verified pixels/samples and a complete machine state
+round-trip on ARM. Then connect KPA memory ownership and its reusable worker,
+CD I/O, input, memory cards/manual/suspend states and both menu themes. Preserve
+the common emulator admission and all existing systems. Saturn follows PS1;
+then deliver the consolidated software candidate with download and recovery
+instructions. No device has been flashed.
 
-## Production LK integer header
+Historical build fixes are retained in git: `3a625bd` selects the supported
+Linux FAT mutex contract; `2144372` fixes the LK integer-header limit macro and
+adds that private-header regression. The complete green run above includes both.
 
-After the native and host jobs passed, a direct compile using the actual
-`include/stdint.h` exposed another firmware boundary: LK defines `uint32_t`
-but no `UINT32_MAX`. The EXE stack-overflow check now uses the explicit 32-bit
-file-format bound `0xffffffffu`. The loader script additionally compiles the
-production source against that exact LK integer header, isolated from other
-LK headers, before running the host regression. This reproduced the old
-undeclared-macro failure and passes after the change; the overflow rejection
-cases still pass on FAT16 and FAT32. It does not change the ABI or disable a
-compiler check.
-
-At `3a625bd82f2679c93ea3329c7c850d03ad17563c`, all three PS1 jobs
-(host, ARM Linux soft-float runtime and freestanding native ARM inventory)
-and the complete Geolith native-overlay job passed in
-[run 46855649925](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46855649925).
-The firmware job then started. The integer-header follow-up still needs its
-own complete firmware/ARM CI; `7c29f6c` remains the fully green fallback.
-
-Reproduce on Linux (source checkout must match `upstream.json`):
+Reproduce on Linux with the exact source revision from `upstream.json`:
 
 ```sh
 bash cores/pcsx-rearmed-pico/test_loader.sh /tmp/ps1-loader

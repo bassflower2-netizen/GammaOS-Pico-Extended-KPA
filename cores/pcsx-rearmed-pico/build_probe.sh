@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CPU/memory/GTE port stage, not a loadable or flashable emulator image.
+# CPU/memory/GTE/MMIO/timing stage, not a loadable or flashable emulator image.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 src=${1:?usage: build_probe.sh UPSTREAM OUTPUT_DIRECTORY host|arm-linux|native}
@@ -24,7 +24,7 @@ common=(-std=gnu99 -O2 -g -Wall -ffreestanding -fno-builtin
   -DP_HAVE_POSIX_MEMALIGN=0 -I"$src/include" -I"$src/libpcsxcore"
   -I"$root/include/lib")
 objects=()
-for unit in r3000a psxmem psxinterpreter gte gte_nf gte_divider; do
+for unit in r3000a psxmem psxinterpreter gte gte_nf gte_divider psxhw psxcounters psxevents; do
   "$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/$unit.c" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
 done
@@ -38,7 +38,7 @@ fi
 # adapter, loader, harness and the real FAT implementation keep strict warnings.
 own=(-std=gnu99 -O2 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections
   -DDRC_DISABLE -isystem "$src/include" -isystem "$src/libpcsxcore")
-for path in cores/pcsx-rearmed-pico/pcsx_exe.c emu/ps1/ps1_exe.c; do
+for path in cores/pcsx-rearmed-pico/pcsx_exe.c cores/pcsx-rearmed-pico/pcsx_timing.c emu/ps1/ps1_exe.c; do
   unit=$(basename "$path" .c)
   "$compiler" "${arch[@]}" "${own[@]}" -ffreestanding -fno-builtin -c "$path" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
@@ -50,10 +50,11 @@ if [[ "$mode" == native ]]; then
   "${prefix}readelf" -h -A "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/elf.txt"
   python3 cores/pcsx-rearmed-pico/check_inventory.py "$out"
   cp cores/pcsx-rearmed-pico/upstream.json "$src/COPYING" "$out/"
-  echo 'PCSX ARM freestanding CPU/memory/GTE and FAT EXE adapter inventory passed'
+  echo 'PCSX ARM freestanding CPU/MMIO/timer/IRQ and FAT EXE adapter inventory passed'
   exit 0
 fi
 for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe_test.c \
+  cores/pcsx-rearmed-pico/timing_test.c \
   emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c; do
   unit=$(basename "$path" .c)
   "$compiler" "${arch[@]}" "${own[@]}" -DFAT_WR_LINUX_TEST -DPCSX_INTERPRETER_TEST -pthread \

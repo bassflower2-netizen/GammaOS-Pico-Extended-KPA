@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   ps1:
-    name: PS1 CPU and FAT EXE (${{ matrix.mode }})
+    name: PS1 CPU, timers and FAT EXE (${{ matrix.mode }})
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     strategy:
@@ -46,7 +46,7 @@ jobs:
       - name: Test loader and rejection paths on FAT16 and FAT32
         if: matrix.mode == 'host'
         run: bash cores/pcsx-rearmed-pico/test_loader.sh "$RUNNER_TEMP/ps1-loader"
-      - name: Build pinned CPU and execute the original BIOS-free fixture
+      - name: Build pinned CPU and timers and execute original BIOS-free fixtures
         env:
           PROBE_MODE: ${{ matrix.mode }}
         run: bash cores/pcsx-rearmed-pico/build_probe.sh pcsx-upstream "$RUNNER_TEMP/ps1-probe" "$PROBE_MODE"

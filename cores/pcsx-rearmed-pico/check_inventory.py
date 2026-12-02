@@ -9,9 +9,14 @@ out = Path(sys.argv[1])
 imports = sorted({line.split()[-1] for line in (out / "imports.txt").read_text().splitlines() if line.strip()})
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
-            "gteRTPS_sf1lm0", "pcsx_pico_load_exe", "ps1_exe_load", "ps1_exe_inspect"}
+            "gteRTPS_sf1lm0", "pcsx_pico_load_exe", "ps1_exe_load", "ps1_exe_inspect",
+            "psxHwRead32", "psxHwWrite32", "psxRcntInit", "psxRcntUpdate", "rcnts",
+            "irq_test", "gen_interupt", "events_restore", "pcsx_pico_boot_exe",
+            "pcsx_pico_timing_reset", "pcsx_pico_timing_restore"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
+if any(name.startswith("pcsx_probe_") for name in exports):
+    raise SystemExit("Test-only device providers leaked into the native object")
 for symbol in imports:
     if re.match(r"(?:mmap|munmap|mprotect|dlopen|dlsym|pthread_.*|lightrec_.*|psxRec)$", symbol):
         raise SystemExit(f"Unexpected OS/dynarec dependency: {symbol}")
@@ -30,7 +35,7 @@ providers = {
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU-only; no runnable overlay or device session",
+    "stage": "CPU/MMIO/timers/IRQ; no GPU/SPU/CD/BIOS backend or runnable overlay",
     "required_exports": sorted(required), "unresolved_providers": providers,
 }, indent=2) + "\n")
 print(f"PCSX native inventory: {len(required)} required exports, {len(imports)} explicit pending imports")
