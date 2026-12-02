@@ -1,0 +1,22 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Forced only into the pinned dfSound implementation, not core plugin types. */
+#define SPUopen pcsx_backend_SPUopen
+#define SPUinit pcsx_backend_SPUinit
+#define SPUshutdown pcsx_backend_SPUshutdown
+#define SPUclose pcsx_backend_SPUclose
+#define SPUconfigure pcsx_backend_SPUconfigure
+#define SPUwriteRegister pcsx_backend_SPUwriteRegister
+#define SPUreadRegister pcsx_backend_SPUreadRegister
+#define SPUregisterCallback pcsx_backend_SPUregisterCallback
+#define SPUregisterScheduleCb pcsx_backend_SPUregisterScheduleCb
+#define SPUfreeze pcsx_backend_SPUfreeze
+#define SPUasync pcsx_backend_SPUasync
+#define SPUupdate pcsx_backend_SPUupdate
+#define SPUreadDMAMem pcsx_backend_SPUreadDMAMem
+#define SPUwriteDMAMem pcsx_backend_SPUwriteDMAMem
+#define SPUplayADPCMchannel pcsx_backend_SPUplayADPCMchannel
+#define SPUplayCDDAchannel pcsx_backend_SPUplayCDDAchannel
+#define SPUsetCDvol pcsx_backend_SPUsetCDvol
+#define malloc pcsx_spu_malloc
+#define calloc pcsx_spu_calloc
+#define free pcsx_spu_free

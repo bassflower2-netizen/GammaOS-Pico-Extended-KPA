@@ -14,6 +14,7 @@
 #include "psxinterpreter.h"
 #include "psxmem.h"
 void pcsx_probe_timing_test(fat_vol *vol);
+void pcsx_probe_spu_test(fat_vol *vol);
 #endif
 
 #define TEXT_BYTES (65536u + 4096u)
@@ -184,6 +185,7 @@ int main(int argc, char **argv)
 	}
 #ifdef PCSX_INTERPRETER_TEST
 	pcsx_probe_timing_test(&vol);
+	pcsx_probe_spu_test(&vol);
 	{
 		psxRegisters saved = psxRegs;
 		PcsxConfig config = Config;

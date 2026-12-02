@@ -12,11 +12,26 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "gteRTPS_sf1lm0", "pcsx_pico_load_exe", "ps1_exe_load", "ps1_exe_inspect",
             "psxHwRead32", "psxHwWrite32", "psxRcntInit", "psxRcntUpdate", "rcnts",
             "irq_test", "gen_interupt", "events_restore", "pcsx_pico_boot_exe",
-            "pcsx_pico_timing_reset", "pcsx_pico_timing_restore"}
+            "pcsx_pico_timing_reset", "pcsx_pico_timing_restore",
+            "pcsx_pico_spu_open", "pcsx_pico_spu_close", "pcsx_pico_spu_flush", "pcsx_pico_spu_bytes",
+            "pcsx_backend_SPUinit", "pcsx_backend_SPUasync", "pcsx_backend_SPUwriteDMAMem",
+            "pcsx_backend_SPUfreeze", "psxDma4", "psxDma6", "SPUirq", "spuUpdate", "SPU_async",
+            "pcsx_pico_spu_state"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
     raise SystemExit("Test-only device providers leaked into the native object")
+resolved_spu = {"SPU_async", "SPU_readRegister", "SPU_writeRegister", "SPU_readDMAMem",
+                "SPU_writeDMAMem", "SPU_freeze", "SPUirq", "spuUpdate", "spuDelayedIrq",
+                "SetupSound", "out_current", "psxDma4", "psxDma6", "spuInterrupt"}
+if resolved_spu.intersection(imports):
+    raise SystemExit(f"SPU/DMA providers remain unresolved: {sorted(resolved_spu.intersection(imports))}")
+spu_imports = {line.split()[-1] for line in (out / "spu-imports.txt").read_text().splitlines()
+               if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free"}.intersection(spu_imports):
+    raise SystemExit("SPU bypasses its preflighted caller-owned allocation plan")
+if not {"pcsx_spu_malloc", "pcsx_spu_calloc", "pcsx_spu_free"}.issubset(spu_imports):
+    raise SystemExit("Missing actual SPU arena allocator bindings")
 for symbol in imports:
     if re.match(r"(?:mmap|munmap|mprotect|dlopen|dlsym|pthread_.*|lightrec_.*|psxRec)$", symbol):
         raise SystemExit(f"Unexpected OS/dynarec dependency: {symbol}")
@@ -28,14 +43,15 @@ if not re.search(r"Type:\s+REL\b", elf):
 providers = {
     "fat": [s for s in imports if s == "fat_read"],
     "runtime": [s for s in imports if s.startswith("__") or s in {
-        "calloc", "malloc", "free", "memset", "memcpy", "strcmp", "snprintf", "crc32"}],
+        "calloc", "malloc", "free", "memset", "memcpy", "memmove", "strcmp", "strcpy", "snprintf", "crc32"}],
     "file_io": [s for s in imports if s in {"fopen", "fread", "fclose"}],
     "machine_frontend": [],
 }
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ; no GPU/SPU/CD/BIOS backend or runnable overlay",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU; no GPU/CD/BIOS backend or runnable overlay",
     "required_exports": sorted(required), "unresolved_providers": providers,
+    "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
 }, indent=2) + "\n")
 print(f"PCSX native inventory: {len(required)} required exports, {len(imports)} explicit pending imports")

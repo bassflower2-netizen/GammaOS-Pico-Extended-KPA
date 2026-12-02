@@ -1,112 +1,117 @@
-# PCSX-ReARMed PS1 port: CPU, MMIO, timers and IRQs
+# PCSX-ReARMed PS1 port: CPU, timers, DMA and SPU
 
-The checked green fallback is `2144372d7c1cd18697a90f87650ee94c31da8d1d`.
-[Extended run 46856167979](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46856167979)
-passed the PS1 host and ARM Linux soft-float runtime tests, native ARM inventory,
-Geolith's actual flat-overlay/state tests, all existing core builds, the KPA
-firmware and complete SD package. Preserve it until this change's complete CI
-passes. No hardware testing has occurred.
+The checked green fallback is `fbe3b1a322452237aefc201eb66caa1aa732e6a0`.
+[Extended run 46865979902](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46865979902)
+passed host/ARM Linux runtime tests, native ARM inventory, Geolith's actual flat
+overlay and state tests, every existing core build, KPA firmware and SD packaging.
+Keep that commit until this change's complete CI passes. Hardware tests remain
+pending; no device has been flashed.
 
-## Implemented integration
+## Production integration
 
-The engine remains [libretro/pcsx_rearmed](https://github.com/libretro/pcsx_rearmed/tree/921faa093e588c892d702b96419af2196f3d08dc)
-at `921faa093e588c892d702b96419af2196f3d08dc`, with its GPL-2.0-or-later license
-and per-file notices. `upstream.json` now verifies 44 source/header/license files.
-The original CPU, mapper and GTE build additionally compiles the real unmodified
-`psxhw.c`, `psxcounters.c` and `psxevents.c`. MMIO reads/writes, root counters,
-interrupt masking/acknowledgement and exception dispatch no longer use test
-replacements. The build remains interpreter-only with no mmap or async workers.
+The source stays pinned to [libretro/pcsx_rearmed](https://github.com/libretro/pcsx_rearmed/tree/921faa093e588c892d702b96419af2196f3d08dc)
+revision `921faa093e588c892d702b96419af2196f3d08dc`, with its GPL-2.0-or-later
+license and per-file notices. `upstream.json` now verifies 62 source/header/license
+files, retaining the previous 44 hashes. The actual dfSound SPU, register, DMA
+and freeze implementations are compiled alongside the real CPU/GTE/MMIO/timers,
+core DMA engine and SPU IRQ/scheduling glue. The implementation is synchronous:
+no SPU worker, semaphore, OS audio driver or dynarec is enabled.
 
-`pcsx_pico_boot_exe` connects the existing production FAT loader to a cold CPU and
-clock startup. It validates memory and PAL/NTSC/fractional arguments before card
-reads, loads the full image, then resets CPU state while retaining its actual
-mapper/LUT allocation. PC, GP, SP/FP, CP0 and interpreter notifications are set
-only after a successful load. Invalid headers or I/O cannot publish a new CPU or
-clock context. The lower-level `pcsx_pico_load_exe` remains available for loading
-code into an already initialized, parked context without resetting its timers.
+`pcsx_pico_spu_open` binds the real register, DMA, asynchronous-clock and freeze
+callbacks used by PCSX hardware and events. It opens the backend against a
+caller-owned, 16-byte aligned workspace and a synchronous PCM sink. Output is
+signed 16-bit stereo at 44100 Hz; the sink must consume/copy it before returning.
+The output driver is a production callback adapter, not the probe sound stub.
+GPU/CD/BIOS callbacks remain separate unfinished providers.
 
-`pcsx_pico_timing_reset` starts the real timer/event domain for NTSC or PAL and
-integer or fractional frame timing. It clears old modes, targets, one-shot IRQ
-latches, pending IRQs and busy deadlines before upstream counter initialization.
-The pinned upstream init alone retains mode/target/latch fields, which is not a
-safe cold-session reset. `pcsx_pico_timing_restore` rebuilds deadlines from valid
-restored CPU/counter state, discards invalid event bits through upstream restore,
-and makes an already due event immediately runnable, including across 32-bit
-clock wrap. This helper is not a state-file parser or a full machine save/load.
-All entry points require the initialized interpreter to be parked and exclusively
-owned by the caller; KPA worker/arena binding is still a later stage.
+The pinned SPU init has seven unchecked allocation sites. The adapter computes
+and validates their complete layout before entering init, using the actual
+channel/reverb types and buffer constants. All SPU malloc/calloc/free calls are
+redirected at compile time to these seven preallocated slots. Small/misaligned,
+wrapping or CPU-map/LUT-overlapping workspaces are rejected before writes.
+The source pin and allocation-sequence assertions enforce the fixed plan; the
+native inventory additionally rejects any dfSound libc heap imports. On the
+local 64-bit host the workspace is 808080 bytes; callers must request their
+build's actual size with `pcsx_pico_spu_bytes`, not hardcode the host value.
+CPU mapper/newlib allocation is not yet part of this SPU-only arena contract.
 
-The native artifact contains these production adapters and actual machine
-modules. Its inventory requires 20 CPU/loader/MMIO/timer/IRQ exports, rejects
-OS/dynarec dependencies and any leaked `pcsx_probe_` provider, and lists every
-unresolved backend/runtime import in `providers.json`. It is still a relocatable
-object, not a runnable or flashable overlay. The existing firmware continues to
-compile its FAT EXE loader; other core loaders, menus and ownership are retained.
+Open/close/output transitions reject reentry. Closing removes pending SPU/DMA4
+callbacks, cancels DMA4 busy/completion state while preserving other DMA flags,
+shuts down the real backend and detaches its function pointers. The workspace
+can then be reused. Cold EXE boot and timer reset reject an attached SPU; close
+it before resetting the CPU clock, then reopen it at that clock. Timer deadline
+restoration permits an already restored open SPU but rejects output/transition
+reentry. All calls still require a parked, exclusively owned CPU; KPA worker
+and common overlay-lease binding remain future work.
 
-## Runtime and regression evidence
+## Existing startup and timing
 
-The Extended build requires all three PS1 jobs before firmware packaging:
+The production FAT PS-X EXE loader streams a validated image into caller-owned
+2 MiB emulated RAM. PC/GP/SP and CPU/clock startup are published only after the
+payload is read. Invalid headers or I/O cannot publish a new CPU/clock context;
+a failed body read clears its load range. The lower-level EXE loader remains
+available without a cold timer reset. Image loading is not transactional for an
+old RAM image: discard an incomplete load rather than resume that old image.
 
-- Host execution on synthetic FAT16 and FAT32 cards.
-- The same real interpreter/MMIO/timer execution on ARM Linux soft-float in QEMU.
-- Freestanding ARMv7 soft-float CPU/MMIO/timer/GTE object and import inventory.
+The actual hardware dispatcher, counters and IRQ scheduler handle MMIO,
+masking/acknowledgement, EPC/SR/Cause and exception return. Cold timer startup
+clears old modes, targets and one-shot latches. Relative event restoration keeps
+due work immediately runnable, including across 32-bit clock wrap. It is not a
+state-file parser. Integer and fractional NTSC/PAL timing remain covered.
 
-The original eleven-instruction arithmetic/load/store/branch-delay fixture still
-runs from all three supported RAM segments. A second original MIPS program is
-written to FAT through the real writer, cold-booted through the production EXE
-entry, and programs timer 0 and I_MASK using real PS1 MMIO stores. It verifies a
-timer exception, EPC/SR/Cause, an original RAM handler, IRQ acknowledgement and
-RFE return. A masked pending IRQ must remain pending and enter after unmasking.
-Further checks cover 16-bit MMIO, one-shot versus repeated target IRQs,
-read-to-clear flags, warm-session cleanup, relative event deadline restoration,
-overdue events, invalid event bits and clock wrap.
+## Regression and CI evidence
 
-Raster tests exercise two frame intervals for PAL/NTSC with fractional timing
-off/on. They verify the real counter's VBlank, frame-boundary and SPU-tick
-notification schedule. Test-only GPU/SPU callback providers count these events;
-they do not render pixels or produce samples. All other unsupported backend
-calls abort. These providers are excluded from the native inventory/firmware.
-No BIOS file is opened, and no commercial game/BIOS data is used.
+The Extended workflow requires host execution, ARM Linux soft-float execution
+in QEMU and a freestanding ARMv7 soft-float production inventory before firmware
+packaging. Existing compiler flags/checks and all other core paths are retained.
+The native inventory now requires 34 actual CPU/MMIO/timer/DMA/SPU exports,
+rejects unresolved SPU/DMA bindings, leaked test providers and OS/dynarec imports,
+and records the remaining providers. `spu-imports.txt` proves the backend uses
+the arena hooks rather than libc allocation. This is a relocatable inventory,
+not a runnable overlay or PS1 SD blob.
 
-The separate FAT loader regression retains malformed/truncated/oversized header,
-alignment, segment/RAM/BIOS/MMIO bounds, stack overflow, short-read cleanup,
-unchanged failure context and surrounding-memory checks. The production loader
-also compiles against the actual LK integer header. New port/test code uses
-`-Wall -Wextra -Werror`; upstream implementation files keep `-Wall` and their
-unmodified headers are system headers while compiling our adapter/tests.
-Linux FAT tests use the real pthread mutex via `FAT_WR_LINUX_TEST`.
+The original MIPS arithmetic/load/store/branch-delay fixture and timer exception,
+masked IRQ, acknowledge/RFE, one-shot/repeat and event-restore regressions still
+run on synthetic FAT16 and FAT32 cards. Loader bounds, short reads, unchanged
+failure context and the real LK integer-header compile are retained.
 
-Local host runtime and loader tests passed on FAT16 and FAT32, along with shell,
-Python/workflow syntax, 44 source hashes and file modes. This environment has no
-ARM compiler/QEMU; this change's actual ARM/native/full firmware CI is pending.
-The previous complete green result above remains the fallback.
+A new original 16-byte looping ADPCM block is transferred through actual DMA4
+in both directions, with DMA completion and a real SPU RAM IRQ. Actual ordering-
+table DMA6 is also checked. MMIO configures a voice with different left/right
+volumes; the real decoder/mixer must emit nonzero stereo samples. A trusted
+in-memory backend freeze plus SPU RAM copy must replay the next samples exactly
+after mutation/restoration. This does not expose an untrusted save-file loader
+or implement full-machine manual/suspend states.
 
-## Limits and next executable step
+The same regression checks undersized/misaligned/overlapping/wrapping workspace
+rejection, callback reentry, cold-reset rejection while sound is open, close
+with pending DMA, detached callbacks, clean reuse, clock wrap and surrounding
+memory guards. Raster tests now consume real SPU silence at the expected sample
+rate for PAL/NTSC and fractional modes; only GPU VBlank/status callbacks remain
+test providers. No pixels are rendered yet. No ROM/BIOS/recorded audio is used.
 
-The EXE loader requires `file_size == 2048 + text_size`, word-aligned text and an
-entry inside that text. It restricts KUSEG/KSEG0/KSEG1 to the first 2 MiB RAM
-window and explicitly rejects nonzero separate data/BSS sizes. Failed body reads
-clear the load range without publishing the descriptor. This is not a general
-CD/CUE/BIN loader or a homebrew/game compatibility claim.
+Local strict host runtime and loader tests passed on FAT16 and FAT32. Production
+sources were linked separately to verify required exports, resolved SPU/DMA and
+arena hooks, with no probe providers. Shell/Python/workflow syntax, 62 source
+hashes and modes are checked. Actual ARM/native/full firmware results for this
+change are pending its push; the full green fallback is linked above.
 
-CPU/clock boot does not initialize BIOS services, GPU/SPU, CD, DMA backends,
-controllers or memory cards. Video/audio callbacks are still unresolved in the
-native inventory. There is no PS1 KPA worker, playable menu entry or packaged
-PS1 blob yet. IRQ/timer state restoration here is an in-memory scheduling
-contract, not manual/suspend state persistence.
+## Remaining integration and next executable step
 
-Next: bind the actual pinned GPU/SPU, DMA and BIOS HLE providers, with bounded
-allocation/file callbacks, into a native overlay ABI. Extend the original EXE
-fixture to produce verified pixels/samples and a complete machine state
-round-trip on ARM. Then connect KPA memory ownership and its reusable worker,
+The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
+an entry inside that text and the first 2 MiB KUSEG/KSEG0/KSEG1 RAM windows. It
+rejects separate nonzero data/BSS sizes. It is not a CD/CUE/BIN loader or a game
+compatibility claim. SPU state replay here uses only state just produced by the
+same backend; no external state validation, persistence or cross-build format is
+claimed. The callback driver is not connected to the KPA hardware audio device.
+
+Next: bind the actual pinned software GPU and BIOS HLE, then CD/controller/MDEC
+providers, into a bounded native overlay ABI. Extend the original EXE fixture
+to render verified pixels alongside the real samples and to round-trip complete
+machine state on ARM. Then connect KPA memory ownership and its reusable worker,
 CD I/O, input, memory cards/manual/suspend states and both menu themes. Preserve
 the common emulator admission and all existing systems. Saturn follows PS1;
-then deliver the consolidated software candidate with download and recovery
-instructions. No device has been flashed.
-
-Historical build fixes are retained in git: `3a625bd` selects the supported
-Linux FAT mutex contract; `2144372` fixes the LK integer-header limit macro and
-adds that private-header regression. The complete green run above includes both.
+then deliver the consolidated software candidate with download/recovery notes.
 
 Reproduce on Linux with the exact source revision from `upstream.json`:
 

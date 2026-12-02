@@ -31,6 +31,7 @@
     "libpcsxcore/psxcommon.h": "ae57f029c24ee7ad5c2f2364c98ec5258109f0d9b1afdb02bebde44a05338dcb",
     "libpcsxcore/psxcounters.c": "61a0ac56d3c8d6c8ec089fb47ef2c657a6095ef85b2b2d28a984f03716db9d45",
     "libpcsxcore/psxcounters.h": "bda563549dffca5ec9d6d2984bb62bc5532acacc072359182e573ac104cc22db",
+    "libpcsxcore/psxdma.c": "a1a8398fd54c16de28223eea8ff9e2200881b9251babce981a9ac0999d4bfb18",
     "libpcsxcore/psxdma.h": "ef0461940365fb2e4d44f9a99c173d611ed1194c7b2f071a166a44051af40856",
     "libpcsxcore/psxevents.c": "d11962238d8c1e74eeb67c6a3671be53adbba70f729a91e86d7bc0b71c76d6f4",
     "libpcsxcore/psxevents.h": "9ec5302e16bd864b03efdeae89927629d1f0e1f34602fff4f4864c39fdc4a4ae",
@@ -45,7 +46,24 @@
     "libpcsxcore/r3000a.c": "91fc14ef0b6e0876253752868d56dd63f488a69bebec1e13a3509f22aea664d7",
     "libpcsxcore/r3000a.h": "2ec0a381e8bcc7ba1c76af388bef57c36684ad01c6bf3b13a6c31f2bc801ec2a",
     "libpcsxcore/sio.h": "035d3abf92dc03e5066eaaa7eccd6030f3792d450c3fa9e0f237ee9f3403006c",
+    "libpcsxcore/spu.c": "b9ab9a9dbda8ecc1687edaaa596f87502a1111235b6dd3b7b4734349ea3774e4",
     "libpcsxcore/spu.h": "20316461b89b246aa98e43d9c806bff4139d5e0f9bdead19229fd69e3759efcf",
-    "libpcsxcore/system.h": "856086796ed7797ac64acb436d66823060c4a51d2517c14d02b4927977b16203"
+    "libpcsxcore/system.h": "856086796ed7797ac64acb436d66823060c4a51d2517c14d02b4927977b16203",
+    "plugins/dfsound/adsr.c": "1cd96a5a92f0bd9c47944c0c526a7672cf8192b0ccc366b9db7f81fe22e1d4bf",
+    "plugins/dfsound/arm_utils.S": "0c671c5949a3be4d9f278ea86418641d9bd936621aa88d34ce7697d00a43cbf5",
+    "plugins/dfsound/dma.c": "a46d4f5e79624d762a59f2e73f870e22cfa761ec43386160439c67135cf038e9",
+    "plugins/dfsound/externals.h": "abd234470448bc383eb0d7fe9174b66122cfe9508d45172b3fb08f9237b7fe79",
+    "plugins/dfsound/freeze.c": "e84927b3088d856d2338a9ed320335ffccbf4e9a630b775cfb83d105705e381d",
+    "plugins/dfsound/gauss_i.h": "5ae10275739a13b30f646f8b04f4845d693d06810d41b79c82f022d4ba073bc8",
+    "plugins/dfsound/out.h": "f1aed56072b78d9ec2c7c976afc5df7309275c22692434d277b3c5fd81bc1643",
+    "plugins/dfsound/psemuxa.h": "835ce88b8ab5d75c8e783ee8dc6aab2711b1ff63e2711d9dded801a2c2fd1e71",
+    "plugins/dfsound/registers.c": "96ffc41d61d98b4780b257926123a449269671b5d782a1028a36d12cd017eb39",
+    "plugins/dfsound/registers.h": "aab6992f675744bbf7ca6bfedb804631f1cf0e3593d1c79f05f508e87a9abec5",
+    "plugins/dfsound/reverb.c": "1fb9991118d5301a8adc56ce91cb002343a3c0e822e0196bce54144bd1ccc46b",
+    "plugins/dfsound/spu.c": "4d33db30364704aaa4fc5a47eabe289b65deae457b5aac92dfe59509c9d2503f",
+    "plugins/dfsound/spu.h": "48261f7c47824ad0b6d398d5a04f4670996ffe896152b30a149e7e054f32f5f1",
+    "plugins/dfsound/spu_config.h": "38a33e2cfba3740c0c1e215fdc15192e3db2d00fb8077ecb4d653ad897ae896b",
+    "plugins/dfsound/stdafx.h": "a21d62dc91d8f31e48e095c84c5a5dd598440d7dee4526105e0eda327bbb7adf",
+    "plugins/dfsound/xa.c": "a2dc8992b9f3a5cc532cd1002975bbd167827c62d74c5b0b20ef81ef16986c04"
   }
 }
