@@ -20,6 +20,7 @@
 #include <platform/mt_typedefs.h>
 #include <kernel/thread.h>
 #include <kernel/event.h>
+#include "emu_ownership.h"
 #include <part_interface.h>
 
 #ifdef AYANEO_DEBUG_LOGGING
@@ -2307,7 +2308,6 @@ void ayaneo_gba_fault_screen(const char *msg, unsigned pc, unsigned addr, unsign
 #include "gba_sd_save.h"
 #include "pico_state_shot.h"   /* each state's picture and time, for the Suspend Point List */
 #include "core_file.h"
-#include "emu_ownership.h"
 extern const struct gba_core_exports *gba_core_load_file(fat_vol *v, const char *path);	/* gba_core_loader.c: from the card */
 extern volatile int g_gba_core_err;	/* gba_core_loader.c: why the last load failed (core_file.h) */
 /* SD flow state, shared between the boot gate and emu_thread. s_sd_mode=1 makes
