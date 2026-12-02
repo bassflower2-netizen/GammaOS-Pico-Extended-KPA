@@ -43,7 +43,8 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "psxBiosCnfLoaded", "LoadCdromFile", "pcsx_pico_cd_guest_path",
             "CheckCdrom", "CdromId", "CdromLabel", "CdromFrontendId", "ps1_iso_boot_inspect", "ps1_iso_probe",
             "LoadCdromMainExe", "pcsx_pico_cd_boot_begin", "pcsx_pico_cd_boot_status", "pcsx_pico_cd_boot_error",
-            "pcsx_pico_cd_boot_failed"}
+            "pcsx_pico_cd_boot_failed", "ps1_disc_open_slice", "ps1_cue_parse", "ps1_media_open", "ps1_media_probe",
+            "pcsx_pico_cd_open_path"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
@@ -111,7 +112,8 @@ resolved_cd = {"cdrReset", "cdrInterrupt", "cdrPlayReadInterrupt", "cdrLidSeekIn
                "ps1_iso_mount", "ps1_iso_find", "ps1_iso_read", "ps1_iso_load_boot", "psxBiosCnfLoaded",
                "LoadCdromFile", "pcsx_pico_cd_guest_path", "CheckCdrom", "CdromId", "ps1_iso_boot_inspect", "ps1_iso_probe",
                "LoadCdromMainExe", "pcsx_pico_cd_boot_begin", "pcsx_pico_cd_boot_status", "pcsx_pico_cd_boot_error",
-               "pcsx_pico_cd_boot_failed"}
+               "pcsx_pico_cd_boot_failed", "ps1_disc_open_slice", "ps1_cue_parse", "ps1_media_open", "ps1_media_probe",
+               "pcsx_pico_cd_open_path"}
 if resolved_cd.intersection(imports):
     raise SystemExit(f"CD controller/sector providers remain unresolved: {sorted(resolved_cd.intersection(imports))}")
 cd_imports = {line.split()[-1] for line in (out / "cd-imports.txt").read_text().splitlines()
@@ -136,7 +138,7 @@ providers = {
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/ISO/file/identity/managed ROM bootstrap; state/overlay bindings remain",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap; state/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
     "gpu_allocation": "caller-owned VRAM plus guard region; no backend libc heap/OS map imports",
@@ -144,6 +146,7 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
     "io_allocation": "two actual fixed 128 KiB card arrays; caller-owned snapshots and versioned save acknowledgement; no desktop card I/O",
     "mdec_allocation": "bounded CPU RAM streams, fixed 768-byte partial-output buffer and stack transform blocks; no heap or OS mapping",
     "cd_allocation": "one fixed 2352-byte raw sector cache and actual controller FIFOs; no CD I/O thread/heap or desktop file imports",
+    "media_selection": "bounded 4 KiB CUE, one relative BINARY MODE2/2352 track and INDEX 01 file slice; no actual pregap/multitrack/CDDA or heap/stdio",
     "iso_allocation": "bounded stack blocks and 127-byte path, eight components and 256 KiB directories; exact contiguous extents, no heap/stdio/recursion",
     "disc_identity": "checked BOOT basename/primary volume label/sector-4 region hints; no invented fallback serial or open-machine auto retiming",
     "bootstrap": "real ROM HLE trap and armed/loading/complete/failed status; stop plus ROM PC park prevents partial-image execution or I/O retry",

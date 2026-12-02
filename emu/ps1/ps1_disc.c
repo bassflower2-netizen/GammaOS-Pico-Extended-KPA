@@ -5,12 +5,19 @@
 
 int ps1_disc_open(const fat_file *file, struct ps1_disc *out)
 {
-	uint32_t count;
+	if (!file) return PS1_DISC_ARGUMENT;
+	return ps1_disc_open_slice(file, 0, file->size / PS1_DISC_SECTOR_BYTES, out);
+}
+int ps1_disc_open_slice(const fat_file *file, uint32_t first_sector,
+	uint32_t sectors, struct ps1_disc *out)
+{
+	uint32_t total;
 	if (!file || !out || !file->v || !file->v->mounted) return PS1_DISC_ARGUMENT;
 	if (!file->size || file->size % PS1_DISC_SECTOR_BYTES) return PS1_DISC_FORMAT;
-	count = file->size / PS1_DISC_SECTOR_BYTES;
-	if (count > PS1_DISC_MAX_SECTORS) return PS1_DISC_FORMAT;
-	out->file = *file; out->sectors = count;
+	total = file->size / PS1_DISC_SECTOR_BYTES;
+	if (!sectors || sectors > PS1_DISC_MAX_SECTORS || first_sector >= total || sectors > total - first_sector)
+		return PS1_DISC_FORMAT;
+	out->file = *file; out->sectors = sectors; out->first_sector = first_sector;
 	return PS1_DISC_OK;
 }
 static unsigned bcd(unsigned value) { return (value / 10u) * 16u + value % 10u; }
@@ -23,11 +30,12 @@ int ps1_disc_read(const struct ps1_disc *disc, uint32_t lba, void *dst, size_t b
 	if (!disc || !dst || bytes != PS1_DISC_SECTOR_BYTES ||
 		(uintptr_t)dst > (uintptr_t)-1 - bytes || !disc->file.v || !disc->file.v->mounted ||
 		!disc->sectors || disc->sectors > PS1_DISC_MAX_SECTORS ||
-		disc->file.size / PS1_DISC_SECTOR_BYTES != disc->sectors ||
+		disc->first_sector >= disc->file.size / PS1_DISC_SECTOR_BYTES ||
+		disc->sectors > disc->file.size / PS1_DISC_SECTOR_BYTES - disc->first_sector ||
 		disc->file.size % PS1_DISC_SECTOR_BYTES) return PS1_DISC_ARGUMENT;
 	if (lba >= disc->sectors) { memset(dst, 0, bytes); return PS1_DISC_ARGUMENT; }
 	file = disc->file;
-	if (fat_read(&file, lba * PS1_DISC_SECTOR_BYTES, dst, PS1_DISC_SECTOR_BYTES) != PS1_DISC_SECTOR_BYTES) {
+	if (fat_read(&file, (disc->first_sector + lba) * PS1_DISC_SECTOR_BYTES, dst, PS1_DISC_SECTOR_BYTES) != PS1_DISC_SECTOR_BYTES) {
 		rc = PS1_DISC_IO; goto invalid;
 	}
 	if (p[0] || p[11] || p[15] != 2) goto invalid;

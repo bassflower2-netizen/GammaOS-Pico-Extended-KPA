@@ -72,21 +72,39 @@ static void cancel(void)
 	psxHwWriteIstat(~4u);
 	schedule_timeslice(&psxRegs);
 }
+static int open_ready(void)
+{
+	return psxCpu == &psxInt && psxRegs.ptrs.psxM && psxRegs.ptrs.psxH &&
+		pcsx_pico_gpu_state() == PCSX_GPU_OPEN && pcsx_pico_spu_state() == PCSX_SPU_OPEN;
+}
+static int bind_disc(const struct ps1_disc *candidate)
+{
+	if (ps1_disc_read(candidate, 0, sector, sizeof(sector))) return PCSX_CD_MEDIA;
+	image = *candidate; cached = 1; cached_lba = 0; live = 1;
+	clear_identity();
+	cdrReset(); cancel();
+	return PCSX_CD_OK;
+}
 int pcsx_pico_cd_open(const fat_file *file)
 {
 	struct ps1_disc candidate;
+	int rc;
 	if (live || busy || transition()) return PCSX_CD_BUSY;
-	if (psxCpu != &psxInt || !psxRegs.ptrs.psxM || !psxRegs.ptrs.psxH ||
-		pcsx_pico_gpu_state() != PCSX_GPU_OPEN || pcsx_pico_spu_state() != PCSX_SPU_OPEN ||
-		ps1_disc_open(file, &candidate)) return PCSX_CD_ARGUMENT;
+	if (!open_ready() || ps1_disc_open(file, &candidate)) return PCSX_CD_ARGUMENT;
+	busy = 1; rc = bind_disc(&candidate); busy = 0;
+	return rc;
+}
+int pcsx_pico_cd_open_path(fat_vol *vol, const char *path)
+{
+	struct ps1_disc candidate;
+	int rc;
+	if (live || busy || transition()) return PCSX_CD_BUSY;
+	if (!open_ready() || !vol || !path) return PCSX_CD_ARGUMENT;
 	busy = 1;
-	if (ps1_disc_read(&candidate, 0, sector, sizeof(sector))) {
-		busy = 0; return PCSX_CD_MEDIA;
-	}
-	image = candidate; cached = 1; cached_lba = 0; live = 1;
-	clear_identity();
-	cdrReset(); cancel(); busy = 0;
-	return PCSX_CD_OK;
+	rc = ps1_media_open(vol, path, &candidate);
+	if (!rc) rc = bind_disc(&candidate);
+	else rc = rc == PS1_ISO_ARGUMENT ? PCSX_CD_ARGUMENT : PCSX_CD_MEDIA;
+	busy = 0; return rc;
 }
 int pcsx_pico_cd_close(void)
 {

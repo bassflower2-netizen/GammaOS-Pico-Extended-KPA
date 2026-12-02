@@ -3,6 +3,7 @@
 #define PICO_PCSX_CD_H
 #include "../../emu/ps1/ps1_disc.h"
 #include "../../emu/ps1/ps1_iso.h"
+#include "../../emu/ps1/ps1_media.h"
 enum { PCSX_CD_OK = 0, PCSX_CD_ARGUMENT = -1, PCSX_CD_BUSY = -2, PCSX_CD_MEDIA = -3 };
 enum { PCSX_CD_BOOT_IDLE = 0, PCSX_CD_BOOT_ARMED, PCSX_CD_BOOT_LOADING,
 	PCSX_CD_BOOT_COMPLETE, PCSX_CD_BOOT_FAILED };
@@ -12,6 +13,10 @@ enum { PCSX_CD_BOOT_IDLE = 0, PCSX_CD_BOOT_ARMED, PCSX_CD_BOOT_LOADING,
  * and binds one synchronous, read-only FAT data track; no CD/host I/O thread.
  * Close CD before sound/video or cold CPU/clock/HLE reset. */
 int pcsx_pico_cd_open(const fat_file *file);
+/* Selected .cue/.bin path on the same owned machine. Resolves the bounded
+ * normalized MODE2 data-track subset and binds its slice to the real CD/ISO
+ * and ROM-bootstrap paths. No media/UI selection is performed in core code. */
+int pcsx_pico_cd_open_path(fat_vol *vol, const char *path);
 int pcsx_pico_cd_live(void);
 int pcsx_pico_cd_close(void);
 /* CheckCdrom (declared by the pinned misc.h) publishes checked ISO label/serial

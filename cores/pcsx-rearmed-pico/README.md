@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `1a543bbbb3de02137da555b5ca4a6f2248ae6595`.
-[Extended run 46956061812](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46956061812)
-passed ISO/HLE CD boot/file/identity host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `8ba09f584f8242bb1e8ade46274de43cd5944f05`.
+[Extended run 46967257948](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46967257948)
+passed ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -69,7 +69,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 161 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/ISO/inflater/CRC exports,
+packaging. The inventory now requires 166 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -291,8 +291,8 @@ mode and duplicated data subheader. It rejects Form-2/audio, malformed headers,
 short reads and out-of-range sectors, and clears failed sector output before
 publishing a cache entry. The cdra boundary uses binary MSF; guest commands
 still use the actual controller's BCD validation. Prefetch is a synchronous
-cache hint. This does not yet supply CUE, mixed/audio tracks or media/region
-identification. The explicit ISO boot API below now loads an executable, but
+cache hint. The bounded CUE selection and media/region identification below
+reuse this raw track interface; mixed/audio tracks remain unsupported. The explicit ISO boot API below now loads an executable, but
 `CheckCdrom` and the disc identity globals now use the checked preflight below.
 The main-EXE callback is now bound through the checked ROM bootstrap below.
 
@@ -427,8 +427,8 @@ native inventory and Geolith in
 [run 46947078622](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46947078622).
 Its full firmware was still running when that independent follow-up was
 prepared. The HLE CD follow-up and complete firmware/SD are now fully green
-at `cd706f3`; the disc-identity follow-up `1a543bb` is the current fully green
-fallback above.
+at `cd706f3`; the disc-identity follow-up `1a543bb` and managed ROM bootstrap
+`8ba09f5` subsequently passed complete CI. The latter is the fallback above.
 
 ## Disc preflight, identity and actual controller GetID
 
@@ -450,8 +450,8 @@ region markers match the pinned engine's short US/JP/EU markers. Known hints
 that disagree reject. These are emulation metadata hints, not an authenticity
 or hardware-license check. Other serial families remain unrecognized rather
 than receiving the upstream desktop fallback `SLUS99999`; neither missing CNF
-nor an unknown homebrew name invents a game serial. CUE and other media layouts
-remain outside this raw single-data-track interface.
+nor an unknown homebrew name invents a game serial. The media-selection layer
+below supplies a checked raw single-track slice to this unchanged identity path.
 
 The actual native `CheckCdrom` callback now publishes that checked label/serial
 to `CdromLabel`/`CdromId` and a known region to `Config.PsxRegion`. Unknown region
@@ -535,21 +535,71 @@ link/import, source-pin/adaptation, loader/private-LK-header, syntax and mode
 checks pass. ARM QEMU, native ARM and full firmware/SD results follow its push
 workflow. All earlier core/device regressions remain mandatory.
 
+## Bounded CUE selection and actual CD lifecycle
+
+`emu/ps1/ps1_media.c` now opens canonical absolute FAT `.cue` or `.bin` paths.
+Its CUE subset accepts at most 4096 bytes, 384 bytes per line and one relative
+`FILE ... BINARY` with `TRACK 01 MODE2/2352` and a mandatory `INDEX 01 mm:ss:ff`.
+Quoted filenames, spaces, relative subdirectories, CR/LF, tabs, UTF-8 BOM,
+case-insensitive keywords and REM/TITLE/PERFORMER metadata are covered. Paths
+are bounded to 255 bytes, normalize CUE backslashes and stay beneath the CUE
+directory. Absolute/drive paths, dot/parent traversal, empty components,
+unterminated quotes, controls, truncation and unknown commands reject.
+
+`ps1_disc_open_slice` distinguishes physical file sectors from logical disc
+LBAs. `INDEX 01` skips a file prefix; reads start at that offset and are bounded
+by the remaining file size. The selected data track still starts at binary
+MSF 00:02:00, and every raw sector must have the matching normalized logical
+MSF header. Prefix bytes are never read as disc sectors or silently synthesized.
+Both parser and open/probe publish caller outputs only after success.
+`ps1_media_probe` supplies the existing checked ISO identity/region preflight
+before cold machine preparation.
+
+Only `PREGAP 00:00:00` is accepted. `INDEX 00` and a nonzero declared PREGAP
+shift TOC geometry in the pinned engine and explicitly reject in this subset.
+Multiple files/tracks, audio/CDDA, MODE1, cooked 2048-byte ISO and other sector
+formats also reject. This is normalized single-data-track CUE support, not a
+general CUE reader or game compatibility claim. The upstream desktop CUE
+parser is not linked: the new implementation uses bounded stack storage and
+the existing FAT reader, with no stdio, heap, I/O thread or writable disc path.
+
+`pcsx_pico_cd_open_path` checks the same owned-machine and device lifecycle
+before any media I/O, holds its transition guard through selection and binds
+the selected slice to the real CD controller/cache. TOC, lead-out, ISO/HLE
+file services and managed ROM bootstrap all use that same selected image.
+The original file-only open remains available. Close/reset/stop behavior and
+all prior bootstrap failure contracts are retained. The FAT media selector
+is compiled into KPA firmware, the native inventory and both runtime modes.
+
+Original generated FAT16/32 fixtures place a complete raw ISO after 150
+deliberately invalid prefix sectors and select it through a CUE and nested
+long filename. Regressions check first/last sector and lead-out, independent
+region preflight, malformed/unsupported metadata and paths, out-of-file INDEX,
+SD failure, unchanged failed outputs and callback/open reentry. Actual ROM
+HLE bootstrap executes the selected program and its real A0 CD file services
+for NTSC and PAL; a partial second payload read stops safely and requires cold
+recovery. All previous CPU/device/card/ISO tests still run. Local strict host
+and private-LK-header tests pass; production-only link/import, source-pin,
+syntax and mode checks pass. Actual ARM QEMU, native ARM and full firmware/SD
+validation follow this push. No real ROM, BIOS or disc content is included.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
 separate data/BSS sizes are rejected. Raw Mode-2/Form-1 and a bounded primary
-ISO executable boot and managed ROM bootstrap now work, but there is no
-CUE/multitrack/CDDA support or general game/homebrew compatibility
-claim. State replay here uses only state just
+ISO executable boot, normalized single-track CUE selection and managed ROM
+bootstrap now work. Actual pregaps, multitrack/CDDA and other sector formats
+remain unsupported; general game/homebrew compatibility is unclaimed.
+State replay here uses only state just
 produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: add bounded CUE/track selection and the required sector formats, preserving
-the checked ISO, real controller and managed bootstrap lifecycle. Cover all
-metadata/seek boundaries and media failures with original generated tracks
+Next: extend the bounded media geometry to required MODE1/cooked-ISO formats
+and real multitrack/pregap/CDDA layouts, preserving the checked ISO, real
+controller and managed bootstrap lifecycle. Keep unsupported layouts explicit
+and cover TOC/seek boundaries and media failures with original generated tracks
 before claiming wider disc compatibility. Then add supported CNF thread/event
 configuration. Replace the
 remaining CPU mapper/stdio allocation/file imports and link the complete

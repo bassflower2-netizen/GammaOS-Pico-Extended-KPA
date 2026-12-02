@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef PICO_PS1_MEDIA_H
+#define PICO_PS1_MEDIA_H
+#include "ps1_iso.h"
+#define PS1_MEDIA_PATH_BYTES 256u
+#define PS1_CUE_MAX_BYTES 4096u
+struct ps1_cue { char file[PS1_MEDIA_PATH_BYTES]; uint32_t index01; };
+/* Bounded CUE subset: one BINARY FILE, TRACK 01 MODE2/2352, mandatory INDEX 01.
+ * Optional zero PREGAP only; INDEX 00/nonzero virtual gaps require future TOC support.
+ * REM/TITLE/PERFORMER metadata is accepted. Other tracks/modes/features reject.
+ * Paths are relative, normalized slash-separated, with no dot/parent traversal.
+ * All functions return PS1_ISO_*; outputs publish only on success. No allocation,
+ * stdio, writable media or synthesized sector data. Caller keeps FAT alive. */
+int ps1_cue_parse(const char *text, size_t bytes, struct ps1_cue *out);
+/* Canonical absolute FAT path, .cue or raw .bin. CUE FILE is resolved only
+ * beneath the CUE's own directory, including relative subdirectories.
+ * Checks file/track bounds and first selected raw sector before publication. */
+int ps1_media_open(fat_vol *vol, const char *path, struct ps1_disc *out);
+/* Region/identity preflight before allocating/preparing the owned machine. */
+int ps1_media_probe(fat_vol *vol, const char *path, struct ps1_iso_boot *out);
+#endif
