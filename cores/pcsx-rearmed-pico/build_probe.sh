@@ -41,12 +41,18 @@ mkdir -p "$out/zheaders/lib"
 for header in zlib zconf zutil crc inffast inffixed inflate inftrees; do
   cp "$root/include/lib/$header.h" "$out/zheaders/lib/"
 done
-for unit in adler32 crc32 inffast inflate inftrees zutil; do
+for unit in adler32 inffast inflate inftrees zutil; do
   "$compiler" "${arch[@]}" -std=gnu99 -O2 -g -Wall -ffreestanding -fno-builtin \
     -ffunction-sections -fdata-sections -DMY_ZCALLOC -I"$out/zheaders" \
     -c "$root/lib/zlib/$unit.c" -o "$out/z_$unit.o"
   objects+=("$out/z_$unit.o"); font_objects+=("$out/z_$unit.o")
 done
+# This includes the unchanged LK CRC algorithm through an explicit zlib API
+# type bridge; bare-metal newlib's uint32_t differs from zlib's unsigned int.
+"$compiler" "${arch[@]}" -std=gnu99 -O2 -g -Wall -ffreestanding -fno-builtin \
+  -ffunction-sections -fdata-sections -I"$out/zheaders" \
+  -c "$root/cores/pcsx-rearmed-pico/pcsx_crc32.c" -o "$out/z_crc32.o"
+objects+=("$out/z_crc32.o"); font_objects+=("$out/z_crc32.o")
 for unit in gpu vout_pl prim; do
   "$compiler" "${arch[@]}" "${common[@]}" -DGPULIB_USE_MMAP=1 -DGPU_PEOPS \
     -include "$root/cores/pcsx-rearmed-pico/gpu_backend_names.h" \

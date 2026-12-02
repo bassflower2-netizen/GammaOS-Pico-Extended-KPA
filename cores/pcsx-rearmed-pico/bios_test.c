@@ -7,6 +7,7 @@
 #include "../../emu/gba/fat_wr.h"
 #include "psxbios.h"
 #include "psxinterpreter.h"
+#include "../../include/lib/zlib.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -93,6 +94,8 @@ void pcsx_probe_bios_test(fat_vol *vol)
 	uint8_t *scratch, *sound, *graphics;
 	fat_file file;
 	assert(raw && sraw && graw && bytes == 65536);
+	assert(crc32(0, (const Bytef *)"123456789", 9) == 0xcbf43926u);
+	assert(crc32(crc32(0, (const Bytef *)"1234", 4), (const Bytef *)"56789", 5) == 0xcbf43926u);
 	scratch = (void *)(((uintptr_t)raw + 31u) & ~(uintptr_t)15u);
 	sound = (void *)(((uintptr_t)sraw + 31u) & ~(uintptr_t)15u);
 	graphics = (void *)(((uintptr_t)graw + 127u) & ~(uintptr_t)63u);

@@ -24,7 +24,7 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_bios_bytes", "pcsx_pico_bios_state", "pcsx_pico_bios_prepare",
             "pcsx_pico_bios_boot_state", "pcsx_pico_bios_close", "pcsx_pico_hle_uncompress",
             "psxBiosInit", "psxBiosShutdown", "psxBiosSetupBootState", "psxHLEt", "biosA0", "biosB0", "biosC0",
-            "inflateInit_", "inflate", "inflateEnd", "zcalloc", "zcfree"}
+            "inflateInit_", "inflate", "inflateEnd", "zcalloc", "zcfree", "crc32", "pcsx_lk_crc32"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):

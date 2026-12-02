@@ -65,7 +65,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 66 actual CPU/GPU/SPU/DMA/timer/HLE/inflater exports,
+packaging. The inventory now requires 68 actual CPU/GPU/SPU/DMA/timer/HLE/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -149,6 +149,16 @@ write LUT after a successful EXE read. All
 previous real CPU/timer/GPU/SPU/state replay fixtures remain in the same suite.
 Local strict host execution passes; actual ARM QEMU/native/full firmware
 results for this change are established by the push workflow.
+
+The first HLE push `2af2ee1` passed the actual ARM Linux QEMU suite and Geolith
+native tests in [run 46897981405](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46897981405).
+Its bare-metal job exposed a concrete CRC declaration conflict: newlib's
+`uint32_t` is `unsigned long`, while the repository zlib header declares
+`crc32` with `uInt` (`unsigned int`). The PS1-local `pcsx_crc32.c` now includes
+the unchanged LK CRC algorithm under an internal name and explicitly converts
+at the zlib API boundary. Shared LK CRC/integer headers and existing cores are
+unchanged. Known-vector and incremental CRC checks join the existing HLE
+regression. A new push must pass the native inventory before firmware packaging.
 
 ## Remaining integration and next executable step
 
