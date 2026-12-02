@@ -218,6 +218,8 @@ int main(int argc,char **argv)
     assert(!geo_session_present()&&present_count==paused_video+1);
     assert(submitted==paused_audio);
     assert(geo_session_save(-1)==-1&&geo_session_save(0)==-1);
+    assert(geo_session_save(GEO_SAVE_SUSPEND)==-1);
+    assert(geo_session_suspend()==-1 && geo_session_resume()==-3);
     assert(geo_session_load(0)==-3);
     assert(!write_requests&&!sector_writes);
     assert(!geo_session_reset());
@@ -230,6 +232,10 @@ int main(int argc,char **argv)
     assert(write_requests>=2&&sector_writes>0);
     unsigned char *saved=malloc(state);assert(saved);
     memcpy(saved,mem.scratch,state);
+    assert(!geo_session_frame(0,0));
+    assert(!geo_session_suspend());
+    unsigned char *suspended=malloc(state);assert(suspended);
+    memcpy(suspended,mem.scratch,state);
     geo_session_end();geo_session_end();
     assert(geo_session_frame(0,0)==-1&&geo_session_timing(&fps,&rate)==-1);
     assert(!fflush(disk)&&!fclose(disk));
@@ -240,15 +246,18 @@ int main(int argc,char **argv)
     assert(geo_session_load(1)==-3);
     memset(mem.scratch,0,state);
     assert(!geo_session_load(0)&&!memcmp(saved,mem.scratch,state));
+    assert(!geo_session_resume()&&!memcmp(suspended,mem.scratch,state));
+    assert(!geo_session_load(0)&&!memcmp(saved,mem.scratch,state));
     assert(!geo_session_frame(0,0));
     assert(geo_session_save(0)==-1);
-    geo_session_end();free(saved);
+    geo_session_end();free(saved);free(suspended);
     printf("Neo Geo native overlay FAT state round-trip passed: %u bytes, %u sectors written\n",
            state,sector_writes);
     /* A fresh MVS launch must use the arcade BIOS and its native clock. */
     assert(!geo_session_begin_selected(&v,"/roms/neo",entry.first_clus,entry.size,
                                        entry.ex_nofat,0,arena,arena_size,&host,&output));
     assert(!geo_session_timing(&fps,&rate)&&rate==55555u);
+    assert(geo_session_resume()==-3); /* AES suspend cannot enter an MVS session. */
     assert(!geo_session_frame(0,0));
     geo_session_end();
     assert(!munmap(arena,arena_size));

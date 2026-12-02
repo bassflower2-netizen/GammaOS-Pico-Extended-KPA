@@ -1,4 +1,4 @@
-/* Native Geolith ABI 2: validate exact file bounds and the export table. */
+/* Native Geolith ABI 3: validate exact file bounds and the export table. */
 #include "geo_core_loader.h"
 #include "../gba/core_file.h"
 static int check(fat_vol *v,uint32_t h[5])

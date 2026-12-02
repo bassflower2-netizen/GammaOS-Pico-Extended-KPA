@@ -195,6 +195,8 @@ jobs:
         run: bash cores/geolith-pico/test_rewind_arena.sh
       - name: Test KPA worker exclusion and reserved arena ownership
         run: bash cores/geolith-pico/test_kpa_owner.sh
+      - name: Test Neo Geo worker automatic suspend and resume ordering
+        run: bash cores/geolith-pico/test_worker_suspend.sh
       - name: Test checked LK bridge with mocked hardware
         run: |
           gcc -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -ffunction-sections -fdata-sections -Icores/geolith-pico/test_include cores/geolith-pico/lk_host_test.c emu/neo/geo_lk_host.c -Wl,--gc-sections -o "$RUNNER_TEMP/geo-lk-host-test"
@@ -234,7 +236,7 @@ jobs:
           import pathlib, struct, sys
           b = pathlib.Path(sys.argv[1]).read_bytes()
           d = pathlib.Path(sys.argv[2])
-          for name, off, value in [('magic',0,0), ('version',4,1), ('entry',8,21), ('span',16,0x1000001)]:
+          for name, off, value in [('magic',0,0), ('version',4,2), ('entry',8,21), ('span',16,0x1000001)]:
               a = bytearray(b)
               struct.pack_into('<I', a, off, value)
               (d / ('bad-geo-' + name)).write_bytes(a)
@@ -277,4 +279,3 @@ jobs:
             ${{ runner.temp }}/geolith-native/geolith-probe-NOT-FOR-FLASHING.blob
             ${{ runner.temp }}/geolith-native/newlib-allocator-imports.txt
           if-no-files-found: error
-

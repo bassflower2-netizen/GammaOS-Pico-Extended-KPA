@@ -18,5 +18,6 @@ int geo_device_reset(void);
 size_t geo_device_state_size(void);
 int geo_device_save(int slot,void *scratch,size_t capacity);
 int geo_device_load(int slot,void *scratch,size_t capacity);
+/* save/load also accept GEO_SAVE_SUSPEND from geo_blob_abi.h (ABI 3). */
 void geo_device_close(void);
 #endif

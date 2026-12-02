@@ -67,7 +67,8 @@ int geo_device_reset(void){return mounted&&mounted->mounted?geo_pico_reset():-1;
 size_t geo_device_state_size(void){return mounted?geo_pico_state_size():0;}
 static size_t state_length(int slot,void *scratch,size_t capacity)
 {
-    if(!mounted||!mounted->mounted||slot<0||slot>9||!scratch)return 0;
+    if(!mounted||!mounted->mounted||!scratch||
+       (slot!=GEO_SAVE_SUSPEND && (slot<0||slot>9)))return 0;
     size_t n=geo_pico_state_size();
     return n&&n<=capacity&&n<=UINT32_MAX?n:0;
 }

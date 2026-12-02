@@ -2,7 +2,9 @@
 #define GEO_BLOB_ABI_H
 #include <stdint.h>
 #define GEO_BLOB_MAGIC 0x314f4547u /* GEO1 */
-#define GEO_BLOB_VERSION 2u
+#define GEO_BLOB_VERSION 3u
+/* ABI 3: save/load selector reserved for automatic suspend, never a manual slot. */
+#define GEO_SAVE_SUSPEND (-2)
 #define GEO_BLOB_VMA 0x4F000000u
 #define GEO_BLOB_SLOT_SIZE 0x01000000u
 /* ARM32 soft-float ABI. All sizes and return codes at the boundary are fixed

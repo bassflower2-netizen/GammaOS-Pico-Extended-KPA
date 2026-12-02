@@ -28,6 +28,9 @@ extern void ayaneo_gbc_audio_set_volume(int);
 extern void ayaneo_gbc_osd_show(int,int);
 extern void ayaneo_menu_settings_persist(void);
 extern void ayaneo_settings_persist_flush(void);
+extern void ayaneo_resume_mark(const char *);
+extern void ayaneo_resume_clear(void);
+extern int gba_launch_state(char *);
 extern int ayaneo_power_hold(int,int);
 extern void ayaneo_power_off_now(void);
 extern int priamry_display_wait_for_vsync(void);
@@ -159,6 +162,14 @@ static void session_body(void)
     igm.game=rom->uname[0]?rom->uname:rom->name;
     igm.system=rom->type;
     pico_input_game(vol,rom->type,rom->name,&igm,-1);
+    /* Always consume the launch request, including B-for-fresh-launch.
+     * A missing suspend point simply starts the newly opened game fresh. */
+    {
+        char extension[4];
+        int resume=gba_launch_state(extension);
+        if(resume && !HELD(pico_input_raw(),PB_B) && !strcmp(extension,"sus"))
+            (void)geo_session_resume();
+    }
     while(!exit_game) {
         ayaneo_joypad_poll();
         unsigned raw=pico_input_raw();
@@ -225,9 +236,15 @@ static void session_body(void)
         if(dirty && ++settings_age>=75) persist();
         mtk_wdt_restart();
         if(ayaneo_power_hold(menu,1)) {
+            ayaneo_menu_audio_silence();
+            card_writer_flush();
+            int suspended=geo_session_suspend()==0;
             geo_lk_end();
             opened=0;
+            if(suspended) ayaneo_resume_mark(rom->name);
+            else ayaneo_resume_clear();
             persist();
+            ayaneo_menu_settings_persist();
             card_writer_flush();
             ayaneo_settings_persist_flush();
             ayaneo_power_off_now();
@@ -237,7 +254,12 @@ static void session_body(void)
     pico_input_game_end();
     pico_igm_overlay(0);
     ayaneo_menu_overlay(0,0);
-    if(opened) geo_lk_end();
+    if(opened) {
+        ayaneo_menu_audio_silence();
+        card_writer_flush();
+        (void)geo_session_suspend();
+        geo_lk_end();
+    }
     persist();
 }
 

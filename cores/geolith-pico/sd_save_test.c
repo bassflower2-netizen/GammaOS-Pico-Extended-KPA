@@ -36,6 +36,10 @@ int main(int argc,char **argv)
     assert(!geo_sd_save_put(&v,key,0,0,a,sizeof a));
     assert(!geo_sd_save_put(&v,key,0,9,a+3,2048));
     assert(!geo_sd_save_put(&v,key,0,-1,a+4,2048));
+    assert(!geo_sd_save_put(&v,key,0,GEO_SAVE_SUSPEND,a+5,2048));
+    assert(!geo_sd_save_put(&v,key,1,GEO_SAVE_SUSPEND,a+6,2048));
+    assert(!geo_sd_save_put(&v,other,0,GEO_SAVE_SUSPEND,a+7,2048));
+    assert(geo_sd_save_put(&v,key,0,-3,a,2048)==-1);
     assert(!fflush(d.fp));
     /* Re-mount from the actual on-disk FAT, not cached file state. */
     assert(!fat_mount(&v,rd,&d));
@@ -44,6 +48,10 @@ int main(int argc,char **argv)
     assert(!geo_sd_save_get(&v,other,0,-1,b,2048) && !memcmp(b,a+2,2048));
     assert(!geo_sd_save_get(&v,key,0,0,b,sizeof b) && !memcmp(b,a,sizeof b));
     assert(!geo_sd_save_get(&v,key,0,9,b,2048) && !memcmp(b,a+3,2048));
+    assert(!geo_sd_save_get(&v,key,0,GEO_SAVE_SUSPEND,b,2048) && !memcmp(b,a+5,2048));
+    assert(!geo_sd_save_get(&v,key,1,GEO_SAVE_SUSPEND,b,2048) && !memcmp(b,a+6,2048));
+    assert(!geo_sd_save_get(&v,other,0,GEO_SAVE_SUSPEND,b,2048) && !memcmp(b,a+7,2048));
+    assert(geo_sd_save_get(&v,key,0,GEO_SAVE_SUSPEND,b,2047)==-2);
     assert(geo_sd_save_get(&v,key,0,1,b,2048)==-2);
     assert(geo_sd_save_get(&v,key,0,0,b,2048)==-2);
     fat_file f;assert(!fat_open(&v,"/roms/neo/Test Cart.NEO",&f));

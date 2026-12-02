@@ -168,6 +168,10 @@ int geo_session_save(int32_t slot)
 {return active&&!bad&&slot>=0&&slot<10?api->save(slot,mem.scratch,mem.scratch_size):-1;}
 int geo_session_load(int32_t slot)
 {return active&&!bad&&slot>=0&&slot<10?api->load(slot,mem.scratch,mem.scratch_size):-1;}
+int geo_session_suspend(void)
+{return active&&!bad?api->save(GEO_SAVE_SUSPEND,mem.scratch,mem.scratch_size):-1;}
+int geo_session_resume(void)
+{return active&&!bad?api->load(GEO_SAVE_SUSPEND,mem.scratch,mem.scratch_size):-1;}
 int geo_session_timing(uint32_t *f,uint32_t *r)
 {
     if(!active||!f||!r)return -1;

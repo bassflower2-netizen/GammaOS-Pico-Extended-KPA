@@ -2476,6 +2476,9 @@ const char *gba_state_dir_of(int system)
 	case GBA_CONSOLE_LYNX: return "/states/lynx";
 	case GBA_CONSOLE_PCE: return "/states/pce";
 	case GBA_CONSOLE_PCECD: return "/states/pcecd";
+	/* Native Neo state files are hashed and mode-separated below this root.
+	 * Never offer a same-named Genesis state as a Neo suspend point. */
+	case GBA_CONSOLE_NEO: return "/states/neo";
 	default: return "/states/genesis";   /* Mega Drive, Master System, Game Gear, SG-1000 */
 	}
 }

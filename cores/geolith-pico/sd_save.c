@@ -9,13 +9,14 @@ static void hex8(char *out,uint32_t x)
 }
 static int paths(uint64_t key,unsigned aes,int slot,char dir[32],char name[13])
 {
-    if(aes>1 || slot < -1 || slot>9)return -1;
-    strcpy(dir,slot<0?"/saves/neo/":"/states/neo/");
+    if(aes>1 || (slot!=GEO_SAVE_SUSPEND && (slot < -1 || slot>9)))return -1;
+    strcpy(dir,slot==-1?"/saves/neo/":"/states/neo/");
     strcat(dir,aes?"AES/":"MVS/");
     size_t n=strlen(dir);
     hex8(dir+n,(uint32_t)(key>>32));dir[n+8]=0;
     hex8(name,(uint32_t)key);
-    if(slot<0)memcpy(name+8,".SAV",5);
+    if(slot==GEO_SAVE_SUSPEND)memcpy(name+8,".SUS",5);
+    else if(slot==-1)memcpy(name+8,".SAV",5);
     else{memcpy(name+8,".ST0",5);name[11]=(char)('0'+slot);}
     return 0;
 }

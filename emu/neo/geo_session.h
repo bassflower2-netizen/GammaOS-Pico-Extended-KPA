@@ -58,6 +58,9 @@ int geo_session_frame(uint16_t,uint16_t);
 int geo_session_reset(void);
 int geo_session_save(int32_t);
 int geo_session_load(int32_t);
+/* Automatic state uses its own native .SUS file, separate from manual 0..9. */
+int geo_session_suspend(void);
+int geo_session_resume(void);
 int geo_session_timing(uint32_t *,uint32_t *);
 void geo_session_end(void);
 #endif
