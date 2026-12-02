@@ -24,6 +24,14 @@ unsigned int   ayaneo_rewind_phys(void);
 unsigned char *ayaneo_rewind_base(void);
 unsigned int   ayaneo_rewind_region(void);
 
+#ifdef KONKR_KPA
+/* Reserve the Neo Geo heap/state/video range before rewind's first map.
+ * Call on the frontend thread before any core starts. The reserved memory
+ * stays out of rewind, its diagnostics and every other fixed arena.
+ * A late or unavailable reservation returns NULL and size zero. */
+void *ayaneo_neo_arena_reserve(unsigned int *size);
+#endif
+
 /* ring lifecycle */
 unsigned int ayaneo_rewind_reset(unsigned int max_payload);  /* (re)size + clear; returns slot count */
 int          ayaneo_rewind_ready(void);

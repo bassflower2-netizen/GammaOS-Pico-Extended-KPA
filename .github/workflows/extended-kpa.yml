@@ -9,6 +9,7 @@ on:
       - '.gitmodules'
       - 'cores/**'
       - 'emu/**'
+      - 'platform/common/pico/ayaneo_rewind.c'
       - 'tools/**'
       - 'build_konkr_kpa.sh'
       # The complete integration package now requires the tested Handy blob.

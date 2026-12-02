@@ -207,3 +207,9 @@ At cb1ac56d both Geolith and extended firmware CI passed. The owned LK launcher 
 ## Geolith in the Extended SD card build
 
 The Extended workflow now builds the native overlay at the firmware commit, runs it in ARM QEMU, and passes that run's artifact to the SD card builder. The build compares `sdcard/cores/geolith-pico.blob` with that exact binary and creates `/roms/neo`. Standalone push probes cover host and ARM Linux. The native job runs inside the Extended workflow on push and can also be run manually with the Geolith workflow. The game menu still needs the KPA worker and memory handoff.
+
+## Boot allocation for the KPA
+
+When the card contains a valid Geolith blob, the SD frontend reserves a mapped 256 MiB prefix of the largest high-DRAM island before rewind exposes its buffers. The allocation lies above every fixed frontend window and outside the radio DMA region, with the same per-SKU preloader-map and 32-bit checks as rewind. It stays out of rewind's ring and destructive selftests throughout the boot. The remaining first island keeps at least 128 MiB. Cards without the blob, insufficient memory and late requests retain the ordinary rewind allocation.
+
+The regression compiles the real platform mapper and supplies synthetic preloader maps and MMU calls. It covers the radio hole, 4 GiB ceiling, missing capacity, mapping failure and late requests. The platform worker ownership handoff and menu dispatch are the next steps. Hardware verification remains pending.

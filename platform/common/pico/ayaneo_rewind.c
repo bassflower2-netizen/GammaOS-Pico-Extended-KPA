@@ -96,6 +96,14 @@ static unsigned int    s_region;       /* TOTAL mapped bytes across all islands,
 static int             s_mapped;
 static int             s_tried;
 static unsigned int    s_l2_owned;    /* bit g: the GB g second level table is our static page */
+#ifdef KONKR_KPA
+/* Requested before the first map by the SD frontend when Geolith is present.
+ * This allocation is removed from the rewind allocator for the whole boot. */
+#define NEO_ARENA_SIZE 0x10000000u
+static int s_neo_requested;
+static unsigned char *s_neo_base;
+#endif
+
 
 /* Map EVERY usable+unreserved DRAM island above the emulator scratch and inside the 32-bit VA space,
  * 2MB-aligned, each min(block - headroom, CAP). Purely from the runtime mblock map, so it is per-SKU
@@ -210,6 +218,18 @@ unsigned int ayaneo_rewind_map(void)
 	}
 	if (!n)
 		return 0;
+#ifdef KONKR_KPA
+	/* The first island is largest. Keep 128 MiB for rewind's header
+	 * and its existing 64 MiB minimum, then transfer a mapped 256 MiB prefix to Neo Geo.
+	 * All fixed frontend windows and radio DMA were excluded above. */
+	if (s_neo_requested && s_seg_size[0] >= NEO_ARENA_SIZE + 2u * REWIND_MIN) {
+		s_neo_base = s_seg_va[0];
+		s_seg_va[0] += NEO_ARENA_SIZE;
+		s_seg_phys[0] += NEO_ARENA_SIZE;
+		s_seg_size[0] -= NEO_ARENA_SIZE;
+		total -= NEO_ARENA_SIZE;
+	}
+#endif
 	s_seg_n = n;
 	s_base = s_seg_va[0];
 	s_base_phys = s_seg_phys[0];
@@ -218,6 +238,20 @@ unsigned int ayaneo_rewind_map(void)
 	{ extern void ayaneo_rewind_tables_arm(void); ayaneo_rewind_tables_arm(); }
 	return total;
 }
+
+#ifdef KONKR_KPA
+/* Boot-time reservation only. A late request cannot steal a live rewind ring.
+ * Mapping is idempotent and a failed reservation keeps the ordinary ring. */
+void *ayaneo_neo_arena_reserve(unsigned int *size)
+{
+	if (!s_tried) {
+		s_neo_requested = 1;
+		ayaneo_rewind_map();
+	}
+	if (size) *size = s_neo_base ? NEO_ARENA_SIZE : 0;
+	return s_neo_base;
+}
+#endif
 
 /* The armGBA core's window (GBA_HIGH_PA), mapped once; NULL when the DRAM there is not a usable
  * unreserved block (another SKU's memory map), and the core keeps the scratch arena. */
