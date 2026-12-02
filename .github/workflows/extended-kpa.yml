@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   ps1:
-    name: PS1 CPU, GPU, SPU, HLE, SIO, MDEC and CD (${{ matrix.mode }})
+    name: PS1 CPU, GPU, SPU, HLE, SIO, MDEC, CD and ISO (${{ matrix.mode }})
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     strategy:
@@ -56,7 +56,7 @@ jobs:
       - name: Test loader and rejection paths on FAT16 and FAT32
         if: matrix.mode == 'host'
         run: bash cores/pcsx-rearmed-pico/test_loader.sh "$RUNNER_TEMP/ps1-loader"
-      - name: Build pinned PS1 devices including CD and execute original MIPS fixtures
+      - name: Build pinned PS1 devices and boot original MIPS fixtures from ISO
         env:
           PROBE_MODE: ${{ matrix.mode }}
         run: bash cores/pcsx-rearmed-pico/build_probe.sh pcsx-upstream "$RUNNER_TEMP/ps1-probe" "$PROBE_MODE"
@@ -183,6 +183,7 @@ jobs:
           test -s build-k85v1_64_kpa/emu/ps1/ps1_exe.o
           test -s build-k85v1_64_kpa/emu/ps1/ps1_cards.o
           test -s build-k85v1_64_kpa/emu/ps1/ps1_disc.o
+          test -s build-k85v1_64_kpa/emu/ps1/ps1_iso.o
           test -s build-k85v1_64_kpa/cores/geolith-pico/sd_save.o
           test -s build-k85v1_64_kpa/emu/neo/geo_kpa_owner.o
           test -s build-k85v1_64_kpa/emu/neo/geo_lk_host.o

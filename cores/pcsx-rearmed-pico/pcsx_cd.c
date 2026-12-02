@@ -8,6 +8,8 @@
 #include "psxevents.h"
 #include "ppf.h"
 #include "misc.h"
+#include "psxbios.h"
+#include "psxinterpreter.h"
 #include <string.h>
 
 static struct ps1_disc image;
@@ -56,6 +58,31 @@ int pcsx_pico_cd_close(void)
 	memset(sector, 0, sizeof(sector)); memset(&image, 0, sizeof(image));
 	cdrReset(); cancel(); busy = 0;
 	return PCSX_CD_OK;
+}
+int pcsx_pico_cd_load_boot(void)
+{
+	struct ps1_iso iso;
+	ps1_exe_info info;
+	int rc;
+	if (busy || transition() || !live || psxCpu != &psxInt || !psxRegs.ptrs.psxM ||
+		pcsx_pico_bios_state() != PCSX_BIOS_READY ||
+		pcsx_pico_gpu_state() != PCSX_GPU_OPEN || pcsx_pico_spu_state() != PCSX_SPU_OPEN)
+		return PS1_ISO_ARGUMENT;
+	busy = 1;
+	rc = ps1_iso_mount(&image, &iso);
+	if (!rc) rc = ps1_iso_load_boot(&iso, psxRegs.ptrs.psxM, PS1_RAM_BYTES, &info);
+	if (!rc) {
+		/* Fixed supported TCB/EVENT counts were validated before any body read.
+		 * Actual HLE services remain live; no new CPU/clock/device reset. */
+		psxBiosCnfLoaded(4, 16, info.sp);
+		psxCpu->Clear(info.load_address, info.load_size / 4u);
+		psxRegs.pc = info.pc; psxRegs.GPR.n.gp = info.gp;
+		psxRegs.GPR.n.t0 = psxRegs.GPR.n.sp = psxRegs.GPR.n.fp = info.sp;
+		psxRegs.GPR.n.t3 = info.pc;
+		psxCpu->Notify(R3000ACPU_NOTIFY_AFTER_LOAD, NULL);
+	}
+	busy = 0;
+	return rc;
 }
 static int lba_from_msf(const unsigned char *time, uint32_t *lba)
 {

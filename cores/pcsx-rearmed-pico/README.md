@@ -1,8 +1,8 @@
-# PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC and data CD
+# PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `dcfc6159a3e833c4d33185b10749cb8be1bc2dee`.
-[Extended run 46927801255](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46927801255)
-passed host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `71c3900df9ea8ead7b2fa9c21e24040a3cd51098`.
+[Extended run 46934861215](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46934861215)
+passed CD command/FIFO/IRQ/DMA3 host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -69,7 +69,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 142 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/inflater/CRC exports,
+packaging. The inventory now requires 148 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -291,9 +291,10 @@ mode and duplicated data subheader. It rejects Form-2/audio, malformed headers,
 short reads and out-of-range sectors, and clears failed sector output before
 publishing a cache entry. The cdra boundary uses binary MSF; guest commands
 still use the actual controller's BCD validation. Prefetch is a synchronous
-cache hint. This does not yet supply CUE, ISO9660 boot, mixed/audio tracks or
-media/region identification; `CheckCdrom`, `CdromId` and HLE executable loading
-remain explicit native providers, rather than fabricated game identifiers.
+cache hint. This does not yet supply CUE, mixed/audio tracks or media/region
+identification. The explicit ISO boot API below now loads an executable, but
+`CheckCdrom`, `CdromId` and the upstream HLE CD file-loading callbacks remain
+explicit native providers, rather than fabricated game identifiers.
 
 The real SPU CD/XA/volume callbacks are now bound with the same busy/cycle guards
 as the existing device callbacks. The current media interface does not expose
@@ -328,20 +329,79 @@ Local strict host runtime, production-only link/import inventory, source pins,
 loader/private-header and workflow/mode checks pass. The push workflow still
 requires ARM Linux QEMU, native ARM soft-float inventory and full KPA/SD output.
 
+## Primary ISO9660 tree and explicit CD boot
+
+`emu/ps1/ps1_iso.c` now mounts the primary ISO9660 tree on the checked raw data
+track. It verifies descriptor signatures/version and termination within 32
+descriptors, matching little/big-endian numeric fields, single-volume geometry,
+2048-byte blocks, root/child extents and directory record/name boundaries.
+It traverses at most eight path components without recursion, with a 127-byte
+path and directories bounded to 256 KiB. Zero padding advances to the next
+directory block. Lookup is ASCII case-insensitive, accepts slash/backslash and
+uses file version `;1` if omitted. Duplicate matching records, dot traversal,
+interleaved/extended-attribute/multi-extent files and unsupported flags reject.
+Joliet, Rock Ridge, sparse extents and alternate logical block sizes are not
+implemented. Synchronous reads copy only the 2048-byte Form-1 payload; a media
+error clears the whole requested result. No allocation, stdio or host I/O
+thread is introduced. This helper is compiled into KPA firmware and checked
+against LK's private integer header as well as native/host toolchains.
+
+`ps1_iso_load_boot` reads a bounded 2048-byte `SYSTEM.CNF`, requires exactly
+one `BOOT=cdrom:...` key, accepts CR/LF, whitespace, comments and ASCII case,
+and resolves the full path in the mounted tree. A missing CNF alone selects
+`PSX.EXE;1`; malformed/unreadable CNF never silently falls back. It supports a
+validated RAM `STACK` override; `TCB=4` and `EVENT=10` (hexadecimal, 16 events)
+are the supported HLE defaults. Other counts, unknown keys and duplicate keys
+reject before loading. NUL padding must be terminal and all zero. The existing
+strict PS-X EXE inspection runs before any payload write. This first HLE boot
+path also requires load and stack addresses at/above 64 KiB, preserving kernel
+tables. Header/lookup rejection leaves RAM and output metadata untouched. A
+body error clears the whole EXE load range and leaves metadata unpublished;
+the caller must discard that incomplete image instead of resuming old RAM.
+
+`pcsx_pico_cd_load_boot` integrates this loader with the mounted CD's actual
+interpreter RAM. Startup order is CPU allocation, HLE prepare, GPU/SPU open,
+HLE boot-state setup and CD open (either order for those last two), then this
+explicit boot entry. It requires a parked, exclusively owned, HLE-ready machine
+and rejects device/output reentry. Only after the complete body read succeeds
+does it call real `psxBiosCnfLoaded` with validated defaults, clear the actual
+instruction cache and publish PC/GP/SP/FP plus the pinned boot T0/T3 values.
+It preserves the prepared HLE, GPU/SPU, clock and event context. The mounted
+FAT volume stays alive until CD close. This is not yet a KPA launcher entry or
+a replacement for upstream `LoadCdromFile`/`LoadCdromMainExe` HLE callbacks.
+
+The new original fixture generates all raw sectors, a two-block root directory,
+one nested directory, CNF and a PS-X EXE in C on real FAT16/32. The actual MIPS
+interpreter boots that EXE, calls HLE `strlen` through its A0 trampoline and
+checks its result for NTSC and PAL/fractional timing. It also checks the missing
+CNF fallback, case/version resolution, cross-block reads, malformed numeric
+fields, descriptors, directory/name bounds, duplicate entries, unsupported
+interleaving/multi-extent/CNF settings, EXE ranges and SD read failure. A bad
+second payload block proves complete load-range clearing and unchanged CPU
+register publication after a partial load. Output callbacks cannot reenter
+boot; device close/reopen and all previous PS1/Neo Geo/PCE/Lynx checks remain.
+No original game, BIOS, disc image or SYSTEM.CNF is shipped: fixtures are
+generated from this test source only. Local strict host, loader/private-header,
+source-pin, production-link/import, workflow syntax and file-mode checks pass;
+ARM QEMU, native ARM inventory and full KPA/SD results follow the push workflow.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
-separate data/BSS sizes are rejected. Raw Mode-2/Form-1 sector access now works,
-but there is no CUE/multitrack/CDDA/ISO9660 executable loader or general
-game/homebrew compatibility claim. State replay here uses only state just
+separate data/BSS sizes are rejected. Raw Mode-2/Form-1 and a bounded primary
+ISO executable boot now work, but there is no CUE/multitrack/CDDA support,
+upstream HLE CD file-loading binding or general game/homebrew compatibility
+claim. State replay here uses only state just
 produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: bind ISO9660/SYSTEM.CNF inspection and PS-X EXE loading from the mounted
-data track, with original synthetic directories and MIPS executables. Then
-add CUE/other required track formats. Replace the
+Next: bind the actual HLE CD file/main-EXE callbacks and disc identification to
+this mounted ISO tree, with bounded guest paths, EXE header/payload handling,
+real disc-derived identity/region and original MIPS service-call regressions.
+Then add CUE/other required track formats and supported CNF thread/event
+configuration. Replace the
 remaining CPU mapper/stdio allocation/file imports and link the complete
 machine behind a native overlay ABI. Supply a bounded SaveFuncs serializer
 and validate full-machine state round-trips, including serial transport and
