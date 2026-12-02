@@ -48,7 +48,9 @@ ifeq ($(KONKR_KPA),yes)
 OBJS += emu/gba/emu_ownership.o emu/neo/geo_kpa_owner.o emu/neo/geo_sd_run.o
 OBJS += emu/neo/geo_state_menu.o cores/geolith-pico/sd_save.o
 OBJS += emu/ps1/ps1_exe.o
+OBJS += emu/ps1/ps1_cards.o
 $(BUILDDIR)/emu/ps1/ps1_exe.o: CFLAGS += -Os
+$(BUILDDIR)/emu/ps1/ps1_cards.o: CFLAGS += -Os
 $(BUILDDIR)/emu/neo/geo_state_menu.o: CFLAGS += -Os
 $(BUILDDIR)/cores/geolith-pico/sd_save.o: CFLAGS += -Os
 $(BUILDDIR)/emu/neo/geo_sd_run.o: CFLAGS += -Os

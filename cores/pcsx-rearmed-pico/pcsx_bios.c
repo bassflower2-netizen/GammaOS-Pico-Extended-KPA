@@ -3,6 +3,7 @@
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
 #include "pcsx_timing.h"
+#include "pcsx_io.h"
 #include "psxbios.h"
 #include "psxinterpreter.h"
 #include "../../include/lib/zlib.h"
@@ -92,7 +93,7 @@ int pcsx_pico_bios_prepare(void *scratch, size_t bytes, unsigned region, unsigne
 	uintptr_t start = (uintptr_t)scratch;
 	size_t lut_bytes = (1u << (32 - PSXM_SHIFT)) * sizeof(uintptr_t);
 	int ok;
-	if (phase || busy || pcsx_pico_gpu_state() != PCSX_GPU_CLOSED ||
+	if (phase || busy || pcsx_pico_io_live() || pcsx_pico_gpu_state() != PCSX_GPU_CLOSED ||
 		pcsx_pico_spu_state() != PCSX_SPU_CLOSED) return PCSX_BIOS_BUSY;
 	if (!mapped() || !scratch || (start & 15u) || bytes < FONT_BYTES ||
 		FONT_BYTES > (uintptr_t)-1 - start || region > PSX_TYPE_PAL || fractional > 1u)
@@ -146,7 +147,7 @@ int pcsx_pico_bios_boot_state(void)
 
 int pcsx_pico_bios_close(void)
 {
-	if (busy || pcsx_pico_gpu_state() != PCSX_GPU_CLOSED ||
+	if (busy || pcsx_pico_io_live() || pcsx_pico_gpu_state() != PCSX_GPU_CLOSED ||
 		pcsx_pico_spu_state() != PCSX_SPU_CLOSED) return PCSX_BIOS_BUSY;
 	if (phase) { psxBiosShutdown(); psxBiosResetTables(); }
 	Config.HLE = 0; phase = PCSX_BIOS_CLOSED;

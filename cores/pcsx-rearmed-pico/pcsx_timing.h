@@ -2,7 +2,7 @@
 #ifndef PICO_PCSX_TIMING_H
 #define PICO_PCSX_TIMING_H
 
-/* Requires an initialized, parked interpreter and closed GPU/SPU. Reset timer/IRQ
+/* Requires an initialized, parked interpreter and closed GPU/SPU/SIO. Reset timer/IRQ
  * clock domain for NTSC (0) or PAL (1), with fractional timing off/on (0/1).
  * Does not initialize the BIOS, GPU, SPU, CD or controller backends. */
 int pcsx_pico_timing_reset(unsigned region, unsigned fractional);

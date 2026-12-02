@@ -24,7 +24,12 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_bios_bytes", "pcsx_pico_bios_state", "pcsx_pico_bios_prepare",
             "pcsx_pico_bios_boot_state", "pcsx_pico_bios_close", "pcsx_pico_hle_uncompress",
             "psxBiosInit", "psxBiosShutdown", "psxBiosSetupBootState", "psxHLEt", "biosA0", "biosB0", "biosC0",
-            "inflateInit_", "inflate", "inflateEnd", "zcalloc", "zcfree", "crc32", "pcsx_lk_crc32"}
+            "inflateInit_", "inflate", "inflateEnd", "zcalloc", "zcfree", "crc32", "pcsx_lk_crc32",
+            "sioRead8", "sioWrite8", "sioWriteMode16", "sioWriteCtrl16", "sioInterrupt", "sioReset",
+            "PAD1_startPoll", "PAD1_poll", "PAD2_startPoll", "PAD2_poll", "padReset",
+            "Mcd1Data", "Mcd2Data", "McdDisable", "McdFlag", "SaveMcd", "LoadMcd", "LoadMcds", "CreateMcd",
+            "pcsx_pico_io_open", "pcsx_pico_io_live", "pcsx_pico_pad_set", "pcsx_pico_card_dirty",
+            "pcsx_pico_card_copy", "pcsx_pico_card_ack", "pcsx_pico_io_close", "ps1_card_sd_read", "ps1_card_sd_write"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
@@ -63,6 +68,15 @@ bios_imports = {line.split()[-1] for line in (out / "bios-imports.txt").read_tex
                 if line.strip() and not line.endswith(":")}
 if "pcsx_pico_hle_uncompress" not in bios_imports or "uncompress" in bios_imports:
     raise SystemExit("Actual HLE fonts do not use the bounded inflate bridge")
+resolved_io = {"sioRead8", "sioWrite8", "sioWriteMode16", "sioWriteCtrl16", "sioInterrupt", "sioReset",
+               "PAD1_readPort", "PAD2_readPort", "PAD1_startPoll", "PAD1_poll", "PAD2_startPoll", "PAD2_poll",
+               "padReset", "Mcd1Data", "Mcd2Data", "McdDisable", "McdFlag", "SaveMcd", "LoadMcd", "CreateMcd"}
+if resolved_io.intersection(imports):
+    raise SystemExit(f"SIO/controller/card providers remain unresolved: {sorted(resolved_io.intersection(imports))}")
+io_imports = {line.split()[-1] for line in (out / "io-imports.txt").read_text().splitlines()
+              if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fseek", "fclose", "fputc", "stat", "unlink"}.intersection(io_imports):
+    raise SystemExit("SIO/card transport bypasses bounded snapshots and FAT persistence")
 for symbol in imports:
     if re.match(r"(?:mmap|munmap|mprotect|dlopen|dlsym|pthread_.*|lightrec_.*|psxRec)$", symbol):
         raise SystemExit(f"Unexpected OS/dynarec dependency: {symbol}")
@@ -72,7 +86,7 @@ if not re.search(r"Machine:\s+ARM\b", elf) or "Tag_ABI_VFP_args" in elf:
 if not re.search(r"Type:\s+REL\b", elf):
     raise SystemExit("Expected a relocatable inventory object")
 providers = {
-    "fat": [s for s in imports if s == "fat_read"],
+    "fat": [s for s in imports if s.startswith("fat_")],
     "runtime": [s for s in imports if s.startswith("__") or s in {
         "calloc", "malloc", "free", "memset", "memcpy", "memmove", "strcmp", "strcpy", "abs", "snprintf", "crc32"}],
     "file_io": [s for s in imports if s in {"fopen", "fread", "fclose", "getc", "stdin", "printf"}],
@@ -81,10 +95,11 @@ providers = {
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE; no CD/controller/card/MDEC backend or runnable overlay",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/digital pads/raw FAT cards; no CD/MDEC or runnable overlay",
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
     "gpu_allocation": "caller-owned VRAM plus guard region; no backend libc heap/OS map imports",
     "bios_allocation": "64 KiB caller-owned font-only scratch, released after cold prepare; no BIOS file",
+    "io_allocation": "two actual fixed 128 KiB card arrays; caller-owned snapshots and versioned save acknowledgement; no desktop card I/O",
 }, indent=2) + "\n")
 print(f"PCSX native inventory: {len(required)} required exports, {len(imports)} explicit pending imports")

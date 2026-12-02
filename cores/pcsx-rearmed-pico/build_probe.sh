@@ -27,10 +27,15 @@ objects=()
 spu_objects=()
 gpu_objects=()
 font_objects=()
+io_objects=()
 for unit in r3000a psxmem psxinterpreter gte gte_nf gte_divider psxhw psxcounters psxevents psxdma spu gpu; do
   "$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/$unit.c" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
 done
+"$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/pad.c" -o "$out/pad.o"
+python3 cores/pcsx-rearmed-pico/prepare_sio.py "$src/libpcsxcore/sio.c" "$out/sio_native.c"
+"$compiler" "${arch[@]}" "${common[@]}" -c "$out/sio_native.c" -o "$out/sio.o"
+objects+=("$out/pad.o" "$out/sio.o"); io_objects+=("$out/pad.o" "$out/sio.o")
 # Actual BIOS services and generated RAM/ROM trampolines, with bounded font
 # inflation through our bridge. No commercial BIOS image or OS ZIP provider.
 "$compiler" "${arch[@]}" "${common[@]}" -Duncompress=pcsx_pico_hle_uncompress \
@@ -86,12 +91,14 @@ own=(-std=gnu99 -O2 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections
   -DDRC_DISABLE -isystem "$src" -isystem "$src/include" -isystem "$src/libpcsxcore")
 for path in cores/pcsx-rearmed-pico/pcsx_exe.c cores/pcsx-rearmed-pico/pcsx_timing.c \
   cores/pcsx-rearmed-pico/pcsx_spu.c cores/pcsx-rearmed-pico/pcsx_gpu.c \
-  cores/pcsx-rearmed-pico/pcsx_bios.c emu/ps1/ps1_exe.c; do
+  cores/pcsx-rearmed-pico/pcsx_bios.c cores/pcsx-rearmed-pico/pcsx_io.c \
+  emu/ps1/ps1_exe.c emu/ps1/ps1_cards.c; do
   unit=$(basename "$path" .c)
   "$compiler" "${arch[@]}" "${own[@]}" -ffreestanding -fno-builtin -c "$path" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
 done
 font_objects+=("$out/pcsx_bios.o")
+io_objects+=("$out/pcsx_io.o" "$out/ps1_cards.o")
 if [[ "$mode" == native ]]; then
   "${prefix}ld" -r "${objects[@]}" -o "$out/pcsx-cpu-NOT-FOR-FLASHING.o"
   "${prefix}nm" -u "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/imports.txt"
@@ -99,6 +106,7 @@ if [[ "$mode" == native ]]; then
   "${prefix}nm" -u "${gpu_objects[@]}" > "$out/gpu-imports.txt"
   "${prefix}nm" -u "${font_objects[@]}" > "$out/font-imports.txt"
   "${prefix}nm" -u "$out/psxbios.o" > "$out/bios-imports.txt"
+  "${prefix}nm" -u "${io_objects[@]}" > "$out/io-imports.txt"
   "${prefix}nm" --defined-only "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/exports.txt"
   "${prefix}readelf" -h -A "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/elf.txt"
   python3 cores/pcsx-rearmed-pico/check_inventory.py "$out"
@@ -113,6 +121,7 @@ for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe
   cores/pcsx-rearmed-pico/spu_test.c \
   cores/pcsx-rearmed-pico/gpu_test.c \
   cores/pcsx-rearmed-pico/bios_test.c \
+  cores/pcsx-rearmed-pico/io_test.c \
   emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c; do
   unit=$(basename "$path" .c)
   "$compiler" "${arch[@]}" "${own[@]}" -DFAT_WR_LINUX_TEST -DPCSX_INTERPRETER_TEST -pthread \

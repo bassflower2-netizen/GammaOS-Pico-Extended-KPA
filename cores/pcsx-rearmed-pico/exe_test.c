@@ -17,6 +17,7 @@ void pcsx_probe_timing_test(fat_vol *vol);
 void pcsx_probe_spu_test(fat_vol *vol);
 void pcsx_probe_gpu_test(fat_vol *vol);
 void pcsx_probe_bios_test(fat_vol *vol);
+void pcsx_probe_io_test(fat_vol *vol);
 #endif
 
 #define TEXT_BYTES (65536u + 4096u)
@@ -191,6 +192,7 @@ int main(int argc, char **argv)
 	pcsx_probe_spu_test(&vol);
 	pcsx_probe_gpu_test(&vol);
 	pcsx_probe_bios_test(&vol);
+	pcsx_probe_io_test(&vol);
 	{
 		psxRegisters saved = psxRegs;
 		PcsxConfig config = Config;
