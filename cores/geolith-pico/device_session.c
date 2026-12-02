@@ -8,6 +8,7 @@ static int initialized;
 static fat_vol *mounted;
 static uint64_t cart_key;
 static unsigned save_aes;
+static char cart_path[256];
 int geo_device_init(void *heap,size_t capacity,geo_native_log_sink log,
                     geo_clock_fn clock,geo_fatal_fn fatal,void *ctx)
 {
@@ -59,7 +60,7 @@ int geo_device_open(fat_vol *v,const char *path,unsigned aes,
     geo_native_file_bind(v);geo_native_dir_bind(v);
     int rc=geo_pico_open(path,"/bios","/saves/neo",aes,cb);
     if(rc){geo_native_dir_bind(NULL);geo_native_file_bind(NULL);return -3;}
-    mounted=v;cart_key=key;save_aes=aes;return 0;
+    mounted=v;cart_key=key;save_aes=aes;strcpy(cart_path,path);return 0;
 }
 int geo_device_frame(uint16_t a,uint16_t b)
 {return mounted&&mounted->mounted?geo_pico_frame(a,b):-1;}
@@ -77,7 +78,8 @@ int geo_device_save(int slot,void *scratch,size_t capacity)
     size_t n=state_length(slot,scratch,capacity);
     if(!n||!mounted->wr)return -1;
     if(geo_pico_save(scratch,n))return -2;
-    return geo_sd_save_put(mounted,cart_key,save_aes,slot,scratch,(uint32_t)n)?-3:0;
+    if(geo_sd_save_put(mounted,cart_key,save_aes,slot,scratch,(uint32_t)n))return -3;
+    return geo_sd_index_put(mounted,cart_path,save_aes,cart_key,(uint32_t)n)?-4:0;
 }
 int geo_device_load(int slot,void *scratch,size_t capacity)
 {
@@ -91,5 +93,5 @@ void geo_device_close(void)
     if(!mounted)return;
     geo_pico_close(); /* engine cleanup while its storage is still bound */
     geo_native_dir_bind(NULL);geo_native_file_bind(NULL);
-    mounted=NULL;cart_key=0;save_aes=0;
+    mounted=NULL;cart_key=0;save_aes=0;cart_path[0]=0;
 }

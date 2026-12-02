@@ -4,6 +4,7 @@
 #include <platform/ayaneo_volume_input.h>
 #include "geo_sd_run.h"
 #include "geo_kpa_owner.h"
+#include "geo_state_menu.h"
 #include "../gba/rom_archive.h"
 #include "../gba/pico_igm.h"
 #include "../gba/pico_input.h"
@@ -48,6 +49,12 @@ static char status[96];
 static unsigned settings_age;
 volatile unsigned g_geo_frames;
 volatile int g_geo_loadrc;
+static void state_picture(const char *extension)
+{
+    /* A launch that exits before presenting a frame must not reuse another
+     * game's retained display picture. Missing thumbnails are supported. */
+    if(g_geo_frames) (void)geo_state_menu_shot(vol,rom,launch_mode,extension);
+}
 
 enum { LM_SAVE=20, LM_LOAD, LM_SLOT, LM_RESET, LM_EXIT, LM_BRIGHT, LM_VOLUME, LM_ASPECT, LM_FILTER };
 static void note(const char *message) { snprintf(status,sizeof status,"%s",message); }
@@ -84,7 +91,11 @@ static int change(int i,int dir,int act)
     status[0]=0;
     switch(i) {
     case LM_SLOT: if(dir) slot=(slot+dir+10)%10; break;
-    case LM_SAVE: if(act) { note(geo_session_save(slot)?"Save failed":"State saved"); } break;
+    case LM_SAVE: if(act) {
+        int rc=geo_session_save(slot);
+        if(!rc) { char ext[4]={'s','t',(char)('0'+slot),0};state_picture(ext); }
+        note(rc?"Save failed":"State saved");
+    } break;
     case LM_LOAD: if(act) { note(geo_session_load(slot)?"No save state":"State loaded"); } break;
     case LM_RESET: if(act) { if(geo_session_reset()) note("Reset failed"); else return 1; } break;
     case LM_EXIT: if(act) { exit_game=1; return 1; } break;
@@ -245,6 +256,7 @@ static void session_body(void)
             ayaneo_menu_audio_silence();
             card_writer_flush();
             int suspended=geo_session_suspend()==0;
+            if(suspended) state_picture("sus");
             geo_lk_end();
             opened=0;
             if(suspended) ayaneo_resume_mark(rom->name);
@@ -263,7 +275,7 @@ static void session_body(void)
     if(opened) {
         ayaneo_menu_audio_silence();
         card_writer_flush();
-        (void)geo_session_suspend();
+        if(!geo_session_suspend()) state_picture("sus");
         geo_lk_end();
     }
     persist();

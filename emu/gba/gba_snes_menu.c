@@ -22,6 +22,10 @@
 #include "menu/snes_audio.h"
 #include "menu/gba_name.h"          /* gba_clean_name (shared with host_render) */
 #include "sd_fat.h"                 /* gba_rom_entry */
+#ifdef KONKR_KPA
+#include "../neo/geo_state_menu.h"
+#include "../neo/geo_options.h"
+#endif
 #include "pico_fold.h"              /* names in the themes' ASCII fonts */
 #include "pico_names.h"             /* names in any script: the card's names pack */
 #include "gba_sd_save.h"            /* the games' files under their older names */
@@ -1406,20 +1410,37 @@ static void classic_points(snes_menu *m, int vi)
 	fat_vol *v = gba_sd_menu_vol();
 	const gba_rom_entry *r;
 	const char *dir;
+	const char *state_base;
+#ifdef KONKR_KPA
+	struct geo_state_location neo;
+#endif
 	int k;
 	if (vi < 0 || vi >= s_vn || !v || !s_pt_roms) return;
 	if (!s_boxart_mapped) return;	/* their memory is not there: the cards show no pictures */
 	r = &s_pt_roms[s_vmap[vi]];
 	dir = gba_state_dir_of(r->type);
+	state_base = r->name;
+#ifdef KONKR_KPA
+	if (r->type == GBA_CONSOLE_NEO) {
+		if (geo_state_menu_resolve(v, r, (unsigned)ayaneo_get_neo_mode(), &neo)) return;
+		dir = neo.directory;
+		state_base = neo.base;
+	}
+#endif
 	s_pt_pk.base = base;
 	for (k = 0; k < 4; k++) {
 		struct snes_point *p = &m->point[k];
 		unsigned char probe[16];
 		long long utc;
 		int w, h, i;
-		if (!gba_sd_read_named(v, dir, r->name, k_point_ext[k], probe, sizeof probe)) continue;
+#ifdef KONKR_KPA
+		if (r->type == GBA_CONSOLE_NEO) {
+			if (!geo_state_menu_probe(v, &neo, k_point_ext[k])) continue;
+		} else
+#endif
+		if (!gba_sd_read_named(v, dir, state_base, k_point_ext[k], probe, sizeof probe)) continue;
 		p->used = 1;
-		if (!pico_shot_load(v, dir, r->name, k_point_ext[k], pix, &w, &h, &utc)) continue;
+		if (!pico_shot_load(v, dir, state_base, k_point_ext[k], pix, &w, &h, &utc)) continue;
 		{	/* RGB565 with an opaque alpha after each pixel: the renderer's 565A8 */
 			uint8_t *o = base + (unsigned)k * SNES_POINT_BYTES;
 			for (i = 0; i < w * h; i++) {

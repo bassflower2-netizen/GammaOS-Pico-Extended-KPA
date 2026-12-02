@@ -1,4 +1,5 @@
 #include "sd_save.h"
+#include "../../emu/gba/fat_wr.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -57,6 +58,33 @@ int main(int argc,char **argv)
     fat_file f;assert(!fat_open(&v,"/roms/neo/Test Cart.NEO",&f));
     assert(fat_read(&f,0,b,4)==4 && !memcmp(b,"NEO\1",4));
     assert(!fat_open(&v,"/saves/neo/MVS/12345678/9ABCDEF0.SAV",&f) && f.size==2048);
+    /* A small, mode-specific display index resolves the native hashed files. */
+    fat_set_writer(&v,wr);
+    struct geo_sd_index index={key,17},unchanged=index;
+    assert(geo_sd_index_get(&v,"/roms/neo/Test Cart.NEO",0,&index)==-2);
+    assert(index.key==unchanged.key&&index.state_size==unchanged.state_size);
+    assert(!geo_sd_index_put(&v,"/roms/neo/Test Cart.NEO",0,key,sizeof a));
+    assert(!geo_sd_index_get(&v,"/roms/neo/Test Cart.NEO",0,&index));
+    assert(index.key==key&&index.state_size==sizeof a);
+    assert(geo_sd_index_get(&v,"/roms/neo/Test Cart.NEO",1,&index)==-2);
+    assert(!geo_sd_index_put(&v,"/roms/neo/Test Cart.NEO",1,other,2048));
+    assert(!geo_sd_index_get(&v,"/roms/neo/Test Cart.NEO",1,&index)&&index.key==other);
+    assert(geo_sd_index_put(&v,"/roms/neo/Test Cart.NEO",2,key,2048)==-1);
+    assert(geo_sd_index_put(&v,"/roms/neo/Test Cart.NEO",0,key,0)==-1);
+    assert(geo_sd_index_put(&v,"/roms/neo/Test Cart.NEO",0,key,4u*1024u*1024u+1u)==-1);
+    assert(geo_sd_index_get(&v,"/roms/pce/Test Cart.NEO",0,&index)==-1);
+    assert(!fat_open(&v,"/roms/neo/Test Cart.NEO",&f));
+    char name[13];snprintf(name,sizeof name,"%08X.NGI",(unsigned)f.first_clus);
+    unsigned char malformed[285]={0};
+    fat_file record;char record_path[64];
+    snprintf(record_path,sizeof record_path,"/states/neo/index/MVS/%s",name);
+    assert(!fat_open(&v,record_path,&record)&&record.size==284);
+    assert(fat_read(&record,0,malformed,284)==284);
+    malformed[28]='X'; /* even same FAT identity cannot redirect to another path */
+    assert(!fat_wr_put(&v,"/states/neo/index/MVS",name,malformed,284));
+    assert(geo_sd_index_get(&v,"/roms/neo/Test Cart.NEO",0,&index)==-2);
+    assert(!fat_wr_put(&v,"/states/neo/index/MVS",name,malformed,285));
+    assert(geo_sd_index_get(&v,"/roms/neo/Test Cart.NEO",0,&index)==-2);
     fat_set_writer(&v,wr);d.fail_write=1;
     assert(geo_sd_save_put(&v,key,0,8,a,2048)==-3);
     fclose(d.fp);puts("Neo Geo isolated FAT save/state round-trip passed");return 0;

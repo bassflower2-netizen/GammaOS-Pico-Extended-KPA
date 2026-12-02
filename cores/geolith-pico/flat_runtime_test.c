@@ -4,6 +4,7 @@
 #include "../../emu/neo/geo_core_loader.h"
 #include "../../emu/neo/geo_video.h"
 #include "../../emu/neo/geo_session.h"
+#include "sd_save.h"
 #include "../../emu/gba/core_file.h"
 #include "../../emu/gba/fat_wr.h"
 #include <assert.h>
@@ -229,6 +230,10 @@ int main(int argc,char **argv)
      * block-device and lock implementations are Linux test adapters. */
     fat_set_writer(&v,wr);
     assert(!geo_session_save(0));
+    struct geo_sd_index index;
+    assert(!geo_sd_index_get(&v,"/roms/neo/Test Cart.NEO",1,&index));
+    assert(index.state_size==state);
+    uint64_t indexed_key=index.key;
     assert(write_requests>=2&&sector_writes>0);
     unsigned char *saved=malloc(state);assert(saved);
     memcpy(saved,mem.scratch,state);
@@ -241,6 +246,8 @@ int main(int argc,char **argv)
     assert(!fflush(disk)&&!fclose(disk));
     disk=fopen(argv[1],"rb");assert(disk);
     assert(!fat_mount(&v,rd,disk));
+    assert(!geo_sd_index_get(&v,"/roms/neo/Test Cart.NEO",1,&index));
+    assert(index.key==indexed_key&&index.state_size==state);
     assert(!geo_session_begin_selected(&v,"/roms/neo",entry.first_clus,entry.size,
                                        entry.ex_nofat,1,arena,arena_size,&host,&output));
     assert(geo_session_load(1)==-3);

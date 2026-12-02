@@ -6,6 +6,7 @@ static char trace[128];
 static unsigned used,raw;
 static int pending,power_request,save_error,launches,manual_calls;
 static int loaded_slot;
+static unsigned pictures;
 static const char *request_extension="sus";
 static void record(char c) { assert(used+1<sizeof trace);trace[used++]=c;trace[used]=0; }
 volatile int g_genesis_aspect,g_genesis_filter,g_dbg_igm_toggle,g_dbg_force_close;
@@ -17,6 +18,8 @@ const char *gba_sd_rom_dir(const gba_rom_entry *entry) { assert(entry==&game);re
 int geo_kpa_begin_selected(fat_vol *v,const char *dir,uint32_t cl,uint32_t size,uint8_t ex,uint32_t mode)
 { assert(v==&card&&!strcmp(dir,"/roms/neo")&&cl==2&&size==4096&&!ex&&mode==1);record('B');return 0; }
 void geo_lk_end(void) { record('E'); }
+int geo_state_menu_shot(fat_vol *v,const gba_rom_entry *r,unsigned aes,const char *ext)
+{ assert(v==&card&&r==&game&&aes==1&&!strcmp(ext,"sus"));++pictures;return 0; }
 int geo_session_resume(void) { record('R');return -3; } /* missing: freshly opened game */
 int geo_session_suspend(void) { record('S');return save_error; }
 int geo_session_save(int32_t n) { (void)n;++manual_calls;return 0; }
@@ -67,13 +70,14 @@ void ayaneo_fps_tick(void) {}
 static void run_request(int resume,unsigned buttons,int power,int fail,
                         const char *extension,int expected_load,const char *expected)
 {
-    used=0;trace[0]=0;launches=manual_calls=0;
+    used=0;trace[0]=0;launches=manual_calls=0;pictures=0;
     request_extension=extension;loaded_slot=-1;
     pending=resume;raw=buttons;power_request=power;save_error=fail;
     vol=&card;rom=&game;launch_mode=1;
     session_body();
     assert(launches==1&&manual_calls==(expected_load>=0));
     assert(loaded_slot==expected_load);
+    assert(pictures==(unsigned)(power&&!fail));
     if(expected_load>=0) assert(slot==expected_load);
     if(strcmp(trace,expected))fprintf(stderr,"got %s expected %s\n",trace,expected);
     assert(!strcmp(trace,expected));

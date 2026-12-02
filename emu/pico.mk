@@ -46,6 +46,9 @@ OBJS += emu/pce/pce_core_loader.o emu/pce/pce_sd_run.o emu/pce/pce_sd_io.o
 OBJS += emu/neo/geo_core_loader.o emu/neo/geo_video.o emu/neo/geo_session.o emu/neo/geo_lk_host.o emu/neo/geo_cart_path.o
 ifeq ($(KONKR_KPA),yes)
 OBJS += emu/gba/emu_ownership.o emu/neo/geo_kpa_owner.o emu/neo/geo_sd_run.o
+OBJS += emu/neo/geo_state_menu.o cores/geolith-pico/sd_save.o
+$(BUILDDIR)/emu/neo/geo_state_menu.o: CFLAGS += -Os
+$(BUILDDIR)/cores/geolith-pico/sd_save.o: CFLAGS += -Os
 $(BUILDDIR)/emu/neo/geo_sd_run.o: CFLAGS += -Os
 $(BUILDDIR)/emu/neo/geo_kpa_owner.o: CFLAGS += -Os
 endif

@@ -12,7 +12,8 @@ for board in kpa other; do
         -Wno-unused-function -ffunction-sections -fdata-sections -fsanitize=undefined \
         "${flags[@]}" -I"$work/include" cores/geolith-pico/frontend_test.c \
         emu/gba/sd_fat.c emu/gba/fat_ro.c emu/gba/fat_wr.c \
-        emu/gba/fat_exfat.c emu/gba/pico_fold.c \
+        emu/gba/fat_exfat.c emu/gba/pico_fold.c emu/neo/geo_state_menu.c \
+        emu/neo/geo_cart_path.c cores/geolith-pico/sd_save.c \
         -Wl,--gc-sections -lz -o "$work/frontend-$board"
     for bits in 16 32; do
         python3 cores/geolith-pico/frontend_fixture.py "$work/card.img" "$bits"
