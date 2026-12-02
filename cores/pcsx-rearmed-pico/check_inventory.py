@@ -41,7 +41,9 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_backend_SPUplayADPCMchannel", "pcsx_backend_SPUplayCDDAchannel", "pcsx_backend_SPUsetCDvol",
             "ps1_iso_mount", "ps1_iso_find", "ps1_iso_read", "ps1_iso_load_boot", "pcsx_pico_cd_load_boot",
             "psxBiosCnfLoaded", "LoadCdromFile", "pcsx_pico_cd_guest_path",
-            "CheckCdrom", "CdromId", "CdromLabel", "CdromFrontendId", "ps1_iso_boot_inspect", "ps1_iso_probe"}
+            "CheckCdrom", "CdromId", "CdromLabel", "CdromFrontendId", "ps1_iso_boot_inspect", "ps1_iso_probe",
+            "LoadCdromMainExe", "pcsx_pico_cd_boot_begin", "pcsx_pico_cd_boot_status", "pcsx_pico_cd_boot_error",
+            "pcsx_pico_cd_boot_failed"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
@@ -83,6 +85,8 @@ if "pcsx_pico_hle_uncompress" not in bios_imports or "uncompress" in bios_import
     raise SystemExit("Actual HLE fonts do not use the bounded inflate bridge")
 if "pcsx_pico_cd_guest_path" not in bios_imports:
     raise SystemExit("Actual HLE Load services bypass bounded guest path/EXEC preparation")
+if not {"LoadCdromMainExe", "pcsx_pico_cd_boot_failed"}.issubset(bios_imports):
+    raise SystemExit("Actual HLE bootstrap bypasses native loading or failed-boot parking")
 resolved_io = {"sioRead8", "sioWrite8", "sioWriteMode16", "sioWriteCtrl16", "sioInterrupt", "sioReset",
                "PAD1_readPort", "PAD2_readPort", "PAD1_startPoll", "PAD1_poll", "PAD2_startPoll", "PAD2_poll",
                "padReset", "Mcd1Data", "Mcd2Data", "McdDisable", "McdFlag", "SaveMcd", "LoadMcd", "CreateMcd"}
@@ -105,7 +109,9 @@ resolved_cd = {"cdrReset", "cdrInterrupt", "cdrPlayReadInterrupt", "cdrLidSeekIn
                "cdrFreeze", "psxDma3", "cdra_getTN", "cdra_getTD", "cdra_getStatus", "cdra_readTrack",
                "cdra_readSub", "cdra_readCDDA", "cdra_prefetch", "cdra_getBuffer", "ps1_disc_read", "xa_decode_sector",
                "ps1_iso_mount", "ps1_iso_find", "ps1_iso_read", "ps1_iso_load_boot", "psxBiosCnfLoaded",
-               "LoadCdromFile", "pcsx_pico_cd_guest_path", "CheckCdrom", "CdromId", "ps1_iso_boot_inspect", "ps1_iso_probe"}
+               "LoadCdromFile", "pcsx_pico_cd_guest_path", "CheckCdrom", "CdromId", "ps1_iso_boot_inspect", "ps1_iso_probe",
+               "LoadCdromMainExe", "pcsx_pico_cd_boot_begin", "pcsx_pico_cd_boot_status", "pcsx_pico_cd_boot_error",
+               "pcsx_pico_cd_boot_failed"}
 if resolved_cd.intersection(imports):
     raise SystemExit(f"CD controller/sector providers remain unresolved: {sorted(resolved_cd.intersection(imports))}")
 cd_imports = {line.split()[-1] for line in (out / "cd-imports.txt").read_text().splitlines()
@@ -130,7 +136,7 @@ providers = {
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/ISO boot/file services/disc identity; main bootstrap/state/overlay bindings remain",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/ISO/file/identity/managed ROM bootstrap; state/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
     "gpu_allocation": "caller-owned VRAM plus guard region; no backend libc heap/OS map imports",
@@ -140,5 +146,6 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
     "cd_allocation": "one fixed 2352-byte raw sector cache and actual controller FIFOs; no CD I/O thread/heap or desktop file imports",
     "iso_allocation": "bounded stack blocks and 127-byte path, eight components and 256 KiB directories; exact contiguous extents, no heap/stdio/recursion",
     "disc_identity": "checked BOOT basename/primary volume label/sector-4 region hints; no invented fallback serial or open-machine auto retiming",
+    "bootstrap": "real ROM HLE trap and armed/loading/complete/failed status; stop plus ROM PC park prevents partial-image execution or I/O retry",
 }, indent=2) + "\n")
 print(f"PCSX native inventory: {len(required)} required exports, {len(imports)} explicit pending imports")

@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `cd706f39f84fcda42b62209d671bcf0b1d2c8c45`.
-[Extended run 46950221490](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46950221490)
-passed ISO boot and real HLE CD Load/LoadHeader host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `1a543bbbb3de02137da555b5ca4a6f2248ae6595`.
+[Extended run 46956061812](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46956061812)
+passed ISO/HLE CD boot/file/identity host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -19,7 +19,7 @@ boot defaults. GPU, SPU and BIOS services have no test backend replacements.
 The actual pinned `pad.c` and adapted `sio.c` now supply digital controller
 serial transport, timed IRQs and two raw memory cards. The pinned MDEC decoder
 now supplies actual IDCT, YUV/RGB conversion, MMIO and DMA0/1. Only the frontend
-frame notice and unbound BIOS/main-EXE bootstrap/cleanup providers
+frame notice and unbound real-BIOS bypass/cleanup providers
 remain test-only services; reaching one aborts the runtime probe. The actual
 CD controller, FIFO, timed IRQs and DMA3 now use synchronous FAT sector access.
 
@@ -69,7 +69,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 156 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/ISO/inflater/CRC exports,
+packaging. The inventory now requires 161 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -294,7 +294,7 @@ still use the actual controller's BCD validation. Prefetch is a synchronous
 cache hint. This does not yet supply CUE, mixed/audio tracks or media/region
 identification. The explicit ISO boot API below now loads an executable, but
 `CheckCdrom` and the disc identity globals now use the checked preflight below.
-The upstream main-EXE bootstrap callback remains an explicit native provider.
+The main-EXE callback is now bound through the checked ROM bootstrap below.
 
 The real SPU CD/XA/volume callbacks are now bound with the same busy/cycle guards
 as the existing device callbacks. The current media interface does not expose
@@ -367,8 +367,8 @@ and rejects device/output reentry. Only after the complete body read succeeds
 does it call real `psxBiosCnfLoaded` with validated defaults, clear the actual
 instruction cache and publish PC/GP/SP/FP plus the pinned boot T0/T3 values.
 It preserves the prepared HLE, GPU/SPU, clock and event context. The mounted
-FAT volume stays alive until CD close. This is not yet a KPA launcher entry or
-a replacement for the upstream `LoadCdromMainExe` bootstrap callback.
+FAT volume stays alive until CD close. The KPA launcher binding follows later.
+The checked `LoadCdromMainExe` ROM bootstrap below also reuses this loader.
 
 The new original fixture generates all raw sectors, a two-block root directory,
 one nested directory, CNF and a PS-X EXE in C on real FAT16/32. The actual MIPS
@@ -427,7 +427,8 @@ native inventory and Geolith in
 [run 46947078622](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46947078622).
 Its full firmware was still running when that independent follow-up was
 prepared. The HLE CD follow-up and complete firmware/SD are now fully green
-at the `cd706f3` fallback above.
+at `cd706f3`; the disc-identity follow-up `1a543bb` is the current fully green
+fallback above.
 
 ## Disc preflight, identity and actual controller GetID
 
@@ -479,24 +480,77 @@ Local strict host, LK-header, production-only link/import, source-pin, syntax
 and mode checks pass. The push workflow retains mandatory ARM QEMU, native ARM
 inventory, Geolith and full KPA/SD validation.
 
+## Checked main-EXE ROM bootstrap and failure contract
+
+`LoadCdromMainExe` is now the real native provider, replacing its aborting
+probe stub. It accepts only the native read-only entry (`NULL` dump path),
+requires an armed, owned HLE-ready machine, runs the checked `CheckCdrom`, and
+then calls the existing bounded CNF/EXE loader. Known auto-region mismatch is
+rejected before payload loading; the open GPU/SPU and clock are never retimed.
+The validated HLE defaults, cache invalidation and PC/GP/SP publication still
+occur only after the whole payload succeeds. Unsupported desktop dump requests
+and invalid direct callback calls reject without SD I/O or machine mutation.
+
+`prepare_bios.py` verifies the same source hash and additional unique vector/
+bootstrap anchors. The actual HLE initializer now emits its existing bootstrap
+HLE opcode at the generated ROM reset vector, instead of its dummy opcode.
+`pcsx_pico_cd_boot_begin` checks that vector, the mapped interpreter, HLE-ready
+state, open CD/GPU/SPU, stop flag and idle bootstrap status before arming the
+ROM entry at `bfc00000`. It clears pending interpreter load-delay/cache fetch
+bookkeeping through the real post-load notification. Execute the actual CPU,
+then query `pcsx_pico_cd_boot_status` and `pcsx_pico_cd_boot_error` before running
+frames. Status moves idle -> armed -> loading -> complete/failed; the loading
+state spans the synchronous FAT reads. Errors retain the detailed `PS1_ISO_*`
+result. The older parked explicit EXE boot API remains separate from this
+managed bootstrap status, and rejects calls during an armed/completed/failed
+managed bootstrap.
+
+The source-pinned HLE trap checks the main loader's result. Any failure latches
+failed status, sets the CPU stop byte to `f1`, and parks PC on that same generated
+ROM bootstrap. This extra PC guard is necessary: the pinned interpreter's
+`Execute` respects stop, but `ExecuteBlock` does not. Repeated block calls still
+hit the failed-state gate, perform no new disc reads and cannot fall through
+into a ROM trailer or partial RAM image. The hook preserves a specific load
+error instead of replacing it with a generic argument error. CD close/open
+clears bootstrap metadata, but never clears CPU stop; recovery requires closing
+devices and cold HLE prepare. Only the trusted owner may reset CPU state.
+
+Original MIPS regressions execute the production-generated ROM opcode through
+the actual interpreter/HLE table. Success publishes the correct entry/GP/SP,
+then runs the original program's real HLE strlen and A0 CD file-load services.
+NTSC and PAL/fractional timing both pass on FAT16 and FAT32. Failure cases cover
+unarmed execution, bad CNF, invalid EXE header, SD I/O failure and a malformed
+second payload block. They check unchanged GP/SP, complete partial-load-range
+clearing, detailed status, no ROM fall-through, halted `Execute`, repeated
+`ExecuteBlock` with no further I/O, rejected retry, stop surviving CD reuse and
+successful recovery after a fresh cold prepare. A corrupted reset vector,
+premature/repeated arming, dump paths and output-callback reentry also reject.
+The test adds only original sentinel instructions after the actual ROM trap;
+no real BIOS/ROM/game data is supplied.
+
+Native inventory now requires the real main loader and all four bootstrap
+status/entry/hook exports, plus imports of the actual HLE failure hook and
+main loader from the adapted BIOS object. Local strict host, production-only
+link/import, source-pin/adaptation, loader/private-LK-header, syntax and mode
+checks pass. ARM QEMU, native ARM and full firmware/SD results follow its push
+workflow. All earlier core/device regressions remain mandatory.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
 separate data/BSS sizes are rejected. Raw Mode-2/Form-1 and a bounded primary
-ISO executable boot now work, but there is no CUE/multitrack/CDDA support,
-upstream main-EXE bootstrap binding or general game/homebrew compatibility
+ISO executable boot and managed ROM bootstrap now work, but there is no
+CUE/multitrack/CDDA support or general game/homebrew compatibility
 claim. State replay here uses only state just
 produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: bind the actual `LoadCdromMainExe`/HLE bootstrap callback to this mounted
-ISO tree, with a checked failure/status contract that cannot continue a partial
-boot. Reuse the now-bound `CheckCdrom`, explicit boot and A0 file-loading paths;
-exercise the actual bootstrap trap and failure handling with original MIPS
-fixtures before claiming general disc compatibility.
-Then add CUE/other required track formats and supported CNF thread/event
+Next: add bounded CUE/track selection and the required sector formats, preserving
+the checked ISO, real controller and managed bootstrap lifecycle. Cover all
+metadata/seek boundaries and media failures with original generated tracks
+before claiming wider disc compatibility. Then add supported CNF thread/event
 configuration. Replace the
 remaining CPU mapper/stdio allocation/file imports and link the complete
 machine behind a native overlay ABI. Supply a bounded SaveFuncs serializer

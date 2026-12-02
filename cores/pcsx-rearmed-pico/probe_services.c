@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Probe-only unbound BIOS/ISO-executable providers. CPU/MMIO/timers/IRQs,
+ * Probe-only unbound real-BIOS bypass/cleanup providers. CPU/MMIO/timers/IRQs,
  * GPU, SPU, BIOS HLE, SIO, pads, cards, MDEC and CD controller use the actual engine. EmuUpdate counts frame notices. */
 #include "r3000a.h"
 #include "psxhw.h"
@@ -33,7 +33,6 @@ void SysMessage(const char *fmt, ...)
 }
 int BiosBootBypass(void) { unavailable(); return 0; }
 void MiscShutdown(void) { unavailable(); }
-int LoadCdromMainExe(const char *path) { (void)path; unavailable(); return -1; }
 struct pcsx_probe_frames pcsx_probe_frame_counts;
 static int frames_allowed;
 void pcsx_probe_allow_frames(int allow)

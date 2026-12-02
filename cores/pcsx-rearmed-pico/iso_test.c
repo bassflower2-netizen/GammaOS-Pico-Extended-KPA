@@ -8,6 +8,7 @@
 #include "psxmem.h"
 #include "psxinterpreter.h"
 #include "psxevents.h"
+#include "psxhle.h"
 #include "misc.h"
 #include "probe_services.h"
 #include "../../emu/gba/fat_wr.h"
@@ -209,6 +210,8 @@ static void video(void *ctx, const struct pcsx_pico_frame *frame)
 	(void)ctx; (void)frame; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
 	assert(LoadCdromFile("BIN/SECOND.EXE;1", 1, &head, NULL) < 0);
 	assert(CheckCdrom() < 0);
+	assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT);
+	assert(LoadCdromMainExe(NULL) < 0);
 }
 static void audio(void *ctx, const int16_t *samples, unsigned frames)
 { (void)ctx; (void)samples; (void)frames; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT); }
@@ -406,6 +409,99 @@ static void identity_machine(fat_vol *vol, uint8_t *raw, unsigned region)
 	printf("PCSX real MIPS disc CheckCdrom/GetID passed: region=%u serial=%s\n", region, ids[region]);
 	free(hraw); free(sraw); free(graw);
 }
+struct bootstrap_reads { fat_read_fn rd; void *ctx; unsigned calls, loading; int fail; };
+static unsigned bootstrap_read(void *ctx, uint32_t lba, uint32_t n, void *dst)
+{
+	struct bootstrap_reads *r = ctx;
+	r->calls++; r->loading += pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_LOADING;
+	return r->fail ? 0 : r->rd(r->ctx, lba, n, dst);
+}
+static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned variant)
+{
+	size_t hb = pcsx_pico_bios_bytes(), sb = pcsx_pico_spu_bytes(), gb = pcsx_pico_gpu_bytes();
+	uint8_t *hraw = malloc(hb + 32), *sraw = malloc(sb + 32), *graw = malloc(gb + 128);
+	assert(hraw && sraw && graw);
+	void *scratch = (void *)(((uintptr_t)hraw + 31u) & ~(uintptr_t)15u);
+	void *sound = (void *)(((uintptr_t)sraw + 31u) & ~(uintptr_t)15u);
+	void *graphics = (void *)(((uintptr_t)graw + 127u) & ~(uintptr_t)63u);
+	fat_file file;
+	fixture(raw);
+	if (variant == 1) memcpy(sector(raw, CNF), "NOPE", 4);
+	if (variant == 2) raw[(EXE + 2) * PS1_DISC_SECTOR_BYTES + 15] = 1;
+	if (variant == 4) sector(raw, EXE)[0] = 'X';
+	persist(vol, raw, &file);
+	assert(!pcsx_pico_bios_prepare(scratch, hb, pal, pal));
+	assert(!pcsx_pico_spu_open(sound, sb, audio, NULL)); assert(!pcsx_pico_gpu_open(graphics, gb, video, NULL));
+	assert(!pcsx_pico_cd_open(&file));
+	assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_IDLE);
+	assert(!pcsx_pico_bios_boot_state()); Config.PsxAuto = 1;
+	assert(!psxRegs.stop && !pcsx_pico_cd_boot_error());
+	u32 reset_vector = SWAPu32(0xec000000u | hleop_bootstrap);
+	assert(!memcmp(psxRegs.ptrs.psxR, &reset_vector, sizeof(reset_vector))); /* actual HLE init */
+	/* Original trailer detects fall-through; the actual bootstrap opcode is unchanged. */
+	put32(psxRegs.ptrs.psxR + 4, 0x3415deadu); put32(psxRegs.ptrs.psxR + 8, 0x1000ffffu);
+	put32(psxRegs.ptrs.psxR + 12, 0);
+	struct bootstrap_reads reads = {vol->rd, vol->ctx, 0, 0, 0}; vol->rd = bootstrap_read; vol->ctx = &reads;
+	psxRegisters before = psxRegs;
+	assert(LoadCdromMainExe("unsupported-dump") < 0 && !reads.calls && !memcmp(&before, &psxRegs, sizeof(before)));
+	psxRegs.ptrs.psxR[0] ^= 1;
+	assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT && !reads.calls && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_IDLE);
+	psxRegs.ptrs.psxR[0] ^= 1;
+	if (variant != 5) {
+		assert(!pcsx_pico_cd_boot_begin() && psxRegs.pc == PCSX_CD_BOOT_PC);
+		assert(pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_ARMED && !pcsx_pico_cd_boot_error());
+		assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT && !reads.calls);
+		assert(LoadCdromMainExe("") < 0 && !reads.calls && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_ARMED);
+	} else {
+		assert(LoadCdromMainExe(NULL) < 0 && !reads.calls && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_IDLE);
+		psxRegs.pc = PCSX_CD_BOOT_PC; /* executing without arming must also fail safely */
+		psxCpu->Notify(R3000ACPU_NOTIFY_AFTER_LOAD, NULL);
+	}
+	memset(psxRegs.ptrs.psxM + LOAD, 0xcc, TEXT);
+	u32 gp = psxRegs.GPR.n.gp, sp = psxRegs.GPR.n.sp;
+	reads.fail = variant == 3; pcsx_probe_allow_frames(1);
+	psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER); /* actual ROM HLE bootstrap trap */
+	assert((variant == 5 ? !reads.calls : reads.loading) && psxRegs.GPR.r[21] != 0xdead);
+	if (!variant) {
+		assert(pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_COMPLETE && !pcsx_pico_cd_boot_error());
+		assert(!psxRegs.stop && psxRegs.pc == 0x80010000u && psxRegs.GPR.n.gp == 0x80018000u);
+		assert(psxRegs.GPR.n.sp == 0x801f0000u && Config.PsxType == pal && Config.FractionalFramerate == (int)pal);
+		assert(LoadCdromMainExe(NULL) < 0 && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_COMPLETE);
+		memset(psxRegs.ptrs.psxM + 0x20000, 0xcc, 2048);
+		psxRegs.ptrs.psxM[0x1ffffe] = 'A'; psxRegs.ptrs.psxM[0x1fffff] = 'B';
+		for (unsigned i = 0; i < 1024 && psxRegs.GPR.r[17] != 0xbeef; i++)
+			psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
+		assert(psxRegs.GPR.r[17] == 0xbeef && psxMu32(LOAD + 0x900) == sizeof(message) - 1);
+		assert(psxMu32(LOAD + 0x904) == 1 && psxMu32(LOAD + 0x908) == 0xccccccccu && psxMu32(LOAD + 0x90c) == 1);
+		assert(!psxRegs.stop && psxRegs.GPR.r[21] != 0xdead);
+		assert(!pcsx_pico_gpu_present());
+	} else {
+		const int errors[] = {0, PS1_ISO_UNSUPPORTED, PS1_ISO_FORMAT, PS1_ISO_IO, PS1_ISO_EXE, PS1_ISO_ARGUMENT};
+		assert(pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_FAILED && pcsx_pico_cd_boot_error() == errors[variant]);
+		assert(psxRegs.stop == PCSX_CD_BOOT_STOP && psxRegs.pc == PCSX_CD_BOOT_PC);
+		assert(psxRegs.GPR.n.gp == gp && psxRegs.GPR.n.sp == sp);
+		for (unsigned i = 0; i < TEXT; i++) assert(psxRegs.ptrs.psxM[LOAD + i] == (variant == 2 ? 0 : 0xcc));
+		unsigned old_reads = reads.calls; u32 cycle = psxRegs.cycle;
+		psxInt.Execute(&psxRegs); assert(psxRegs.cycle == cycle);
+		/* ExecuteBlock itself ignores stop in the pinned interpreter. Repeated
+		 * calls must still remain on the ROM trap with no I/O or partial code. */
+		for (unsigned i = 0; i < 3; i++) {
+			psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
+			assert(psxRegs.pc == PCSX_CD_BOOT_PC && psxRegs.stop == PCSX_CD_BOOT_STOP);
+			assert(psxRegs.GPR.r[21] != 0xdead && reads.calls == old_reads && pcsx_pico_cd_boot_error() == errors[variant]);
+		}
+		assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT && pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
+	}
+	vol->rd = reads.rd; vol->ctx = reads.ctx;
+	assert(!pcsx_pico_cd_close() && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_IDLE && !pcsx_pico_cd_boot_error());
+	if (variant) {
+		assert(psxRegs.stop == PCSX_CD_BOOT_STOP && !pcsx_pico_cd_open(&file));
+		assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT); assert(!pcsx_pico_cd_close());
+	}
+	assert(!pcsx_pico_gpu_close()); assert(!pcsx_pico_spu_close()); assert(!pcsx_pico_bios_close());
+	printf("PCSX real ROM HLE bootstrap/status/stop passed: PAL=%u failure=%u\n", pal, variant);
+	free(hraw); free(sraw); free(graw);
+}
 void pcsx_probe_iso_test(fat_vol *vol)
 {
 	uint8_t *raw = malloc(RAW_BYTES), *ram = malloc(PS1_RAM_BYTES);
@@ -413,5 +509,8 @@ void pcsx_probe_iso_test(fat_vol *vol)
 	parser_tests(vol, raw, ram); machine(vol, raw, 0); machine(vol, raw, 1);
 	identity_rejections(vol, raw);
 	for (unsigned region = 0; region < 4; region++) identity_machine(vol, raw, region);
+	const unsigned variants[] = {5, 1, 2, 3, 4, 0};
+	for (unsigned pal = 0; pal < 2; pal++) for (unsigned i = 0; i < sizeof(variants) / sizeof(variants[0]); i++)
+		bootstrap_machine(vol, raw, pal, variants[i]); /* final cold success proves recovery */
 	free(raw); free(ram);
 }

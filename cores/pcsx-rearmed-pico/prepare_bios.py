@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep the pinned HLE Load services, bounding guest strings and EXEC output."""
+"""Bound pinned HLE Load services and wire the checked native CD bootstrap."""
 import hashlib
 import json
 from pathlib import Path
@@ -43,5 +43,24 @@ if service.count(old) != 1 or service.count(failure) != 1:
     raise SystemExit("HLE Load path/failure adaptation anchors changed")
 service = service.replace(old, new).replace(failure, '\t} else { mips_return(0); return; }')
 text = text[:start] + service + text[end:]
+old_boot = '''// currently not used
+static void hleBootstrap() {
+	CheckCdrom();
+	LoadCdromMainExe(NULL);
+}
+'''
+new_boot = '''// Owned native CD startup: never fall through after a failed/partial load.
+static void hleBootstrap() {
+	if (LoadCdromMainExe(NULL) != 0) {
+		pcsx_pico_cd_boot_failed();
+		psxRegs.stop = PCSX_CD_BOOT_STOP;
+		psxRegs.pc = PCSX_CD_BOOT_PC;
+	}
+}
+'''
+old_vector = 'rom32[0x00000/4] = HLEOP(hleop_dummy);'
+if text.count(old_boot) != 1 or text.count(old_vector) != 1:
+    raise SystemExit("HLE bootstrap/vector adaptation anchors changed")
+text = text.replace(old_boot, new_boot).replace(old_vector, 'rom32[0x00000/4] = HLEOP(hleop_bootstrap);')
 out.write_text("/* Native adaptation; see prepare_bios.py and upstream.json. */\n" + text)
-print("Pinned HLE Load/LoadHeader retained; guest strings/EXEC bounds and failed-load return enforced")
+print("Pinned HLE Load/LoadHeader and ROM bootstrap retained; bounded paths/EXEC, native startup and failed-boot park enforced")

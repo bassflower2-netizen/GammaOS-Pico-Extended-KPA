@@ -10,12 +10,14 @@
 #include "misc.h"
 #include "psxbios.h"
 #include "psxinterpreter.h"
+#include "psxhle.h"
 #include <string.h>
 
 static struct ps1_disc image;
 static uint8_t sector[PS1_DISC_SECTOR_BYTES];
 static uint32_t cached_lba;
 static int live, busy, cached;
+static int boot_phase, boot_result, identity_result;
 unsigned char *sbi_sectors; /* no optional external patches/subchannels loaded */
 int sbi_len;
 char CdromId[10], CdromLabel[33];
@@ -25,6 +27,7 @@ static void clear_identity(void)
 {
 	memset(CdromId, 0, sizeof(CdromId)); memset(CdromLabel, 0, sizeof(CdromLabel));
 	CdromFrontendId = 0;
+	boot_phase = PCSX_CD_BOOT_IDLE; boot_result = identity_result = 0;
 }
 
 int pcsx_pico_cd_live(void) { return live || busy; }
@@ -33,6 +36,32 @@ static int transition(void)
 	return pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION ||
 		pcsx_pico_spu_state() == PCSX_SPU_TRANSITION ||
 		pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION;
+}
+static int ready(void)
+{
+	return live && !busy && !transition() && Config.HLE && psxCpu == &psxInt &&
+		psxRegs.ptrs.psxM && psxRegs.ptrs.psxH && psxRegs.ptrs.psxR &&
+		psxRegs.ptrs.memRLUT && psxRegs.ptrs.memWLUT && !psxRegs.stop &&
+		pcsx_pico_bios_state() == PCSX_BIOS_READY &&
+		pcsx_pico_gpu_state() == PCSX_GPU_OPEN && pcsx_pico_spu_state() == PCSX_SPU_OPEN;
+}
+int pcsx_pico_cd_boot_status(void) { return boot_phase; }
+int pcsx_pico_cd_boot_error(void) { return boot_result; }
+int pcsx_pico_cd_boot_begin(void)
+{
+	u32 opcode = SWAPu32(0xec000000u | hleop_bootstrap);
+	if (!ready() || boot_phase != PCSX_CD_BOOT_IDLE ||
+		memcmp(psxRegs.ptrs.psxR, &opcode, sizeof(opcode))) return PS1_ISO_ARGUMENT;
+	boot_phase = PCSX_CD_BOOT_ARMED; boot_result = 0;
+	psxRegs.pc = PCSX_CD_BOOT_PC;
+	psxCpu->Notify(R3000ACPU_NOTIFY_AFTER_LOAD, NULL);
+	return PS1_ISO_OK;
+}
+void pcsx_pico_cd_boot_failed(void)
+{
+	if (boot_phase != PCSX_CD_BOOT_FAILED) {
+		boot_phase = PCSX_CD_BOOT_FAILED; boot_result = PS1_ISO_ARGUMENT;
+	}
 }
 static void cancel(void)
 {
@@ -76,7 +105,7 @@ int CheckCdrom(void)
 	unsigned region;
 	int rc;
 	if (!live || busy || transition() || !Config.HLE || psxCpu != &psxInt ||
-		pcsx_pico_bios_state() == PCSX_BIOS_CLOSED) return -1;
+		pcsx_pico_bios_state() == PCSX_BIOS_CLOSED) { identity_result = PS1_ISO_ARGUMENT; return -1; }
 	busy = 1;
 	rc = ps1_iso_mount(&image, &iso);
 	if (!rc) rc = ps1_iso_boot_inspect(&iso, &boot);
@@ -91,6 +120,7 @@ int CheckCdrom(void)
 			region == PS1_ISO_REGION_JP ? PSX_REGION_JP : PSX_REGION_US;
 	}
 	busy = 0;
+	identity_result = rc;
 	return rc ? -1 : 0;
 }
 int pcsx_pico_cd_load_boot(void)
@@ -98,9 +128,7 @@ int pcsx_pico_cd_load_boot(void)
 	struct ps1_iso iso;
 	ps1_exe_info info;
 	int rc;
-	if (busy || transition() || !live || !Config.HLE || psxCpu != &psxInt || !psxRegs.ptrs.psxM ||
-		pcsx_pico_bios_state() != PCSX_BIOS_READY ||
-		pcsx_pico_gpu_state() != PCSX_GPU_OPEN || pcsx_pico_spu_state() != PCSX_SPU_OPEN)
+	if (!ready() || (boot_phase != PCSX_CD_BOOT_IDLE && boot_phase != PCSX_CD_BOOT_LOADING))
 		return PS1_ISO_ARGUMENT;
 	busy = 1;
 	rc = ps1_iso_mount(&image, &iso);
@@ -117,6 +145,18 @@ int pcsx_pico_cd_load_boot(void)
 	}
 	busy = 0;
 	return rc;
+}
+int LoadCdromMainExe(const char *save_path)
+{
+	int rc;
+	/* This is a read-only native entry, not the desktop executable-dump API. */
+	if (save_path || boot_phase != PCSX_CD_BOOT_ARMED || !ready()) return -1;
+	boot_phase = PCSX_CD_BOOT_LOADING;
+	if (CheckCdrom()) rc = identity_result;
+	else rc = pcsx_pico_cd_load_boot();
+	boot_result = rc;
+	boot_phase = rc ? PCSX_CD_BOOT_FAILED : PCSX_CD_BOOT_COMPLETE;
+	return rc ? -1 : 0;
 }
 static int ram_range(unsigned address, unsigned bytes, unsigned *offset)
 {
