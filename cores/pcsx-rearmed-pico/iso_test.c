@@ -7,6 +7,8 @@
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxinterpreter.h"
+#include "misc.h"
+#include "probe_services.h"
 #include "../../emu/gba/fat_wr.h"
 #include <assert.h>
 #include <stdio.h>
@@ -64,18 +66,38 @@ static void fixture(uint8_t *raw)
 	n = entry(p, "\0", 1, SUBDIR, 2048, 1);
 	n += entry(p + n, "\1", 1, ROOT, 4096, 1);
 	entry(p + n, "BOOT.EXE;1", 10, EXE, 2048 + TEXT, 0);
+	entry(p + n + 44, "SECOND.EXE;1", 12, 30, 4096, 0);
 	memcpy(sector(raw, CNF), config, sizeof(config) - 1);
 	p = sector(raw, EXE); memcpy(p, "PS-X EXE", 8);
 	put32(p + 0x10, 0x80010000u); put32(p + 0x14, 0x80018000u);
 	put32(p + 0x18, 0x80010000u); put32(p + 0x1c, TEXT);
 	const uint32_t ops[] = {
 		0x3c048001u, 0x34840800u, 0x2409001bu, 0x0c000028u, 0,
-		0x3c088001u, 0xad020900u, 0x3411beefu, 0x1000ffffu, 0
+		0x3c088001u, 0xad020900u,
+		/* A0 LoadHeader, then check that text RAM was not loaded. */
+		0x3c048001u, 0x34840880u, 0x3c058001u, 0x34a53000u, 0x24090041u, 0x0c000028u, 0,
+		0x3c088001u, 0xad020904u, 0x3c0a8002u, 0x8d4b0000u, 0, 0xad0b0908u,
+		/* A0 Load uses the same path and real controller seek completion. */
+		0x3c048001u, 0x34840880u, 0x3c058001u, 0x34a53000u, 0x24090042u, 0x0c000028u, 0,
+		0x3c088001u, 0xad02090cu,
+		/* A missing file returns failure, without an invalid follow-up seek. */
+		0x3c048001u, 0x348408c0u, 0x3c058001u, 0x34a53000u, 0x24090042u, 0x0c000028u, 0,
+		0x3c088001u, 0xad020910u,
+		/* Unterminated RAM-end path and truncated EXEC output reject early. */
+		0x3c04801fu, 0x3484fffeu, 0x3c058001u, 0x34a53000u, 0x24090041u, 0x0c000028u, 0,
+		0x3c088001u, 0xad020914u,
+		0x3c048001u, 0x34840880u, 0x3c05801fu, 0x34a5fff0u, 0x24090041u, 0x0c000028u, 0,
+		0x3c088001u, 0xad020918u, 0x3411beefu, 0x1000ffffu, 0
 	};
 	p = sector(raw, EXE + 1);
 	for (unsigned i = 0; i < sizeof(ops) / sizeof(ops[0]); i++) put32(p + i * 4, ops[i]);
 	memset(sector(raw, EXE + 2), 0x6a, 2048);
 	memcpy(sector(raw, EXE + 2), message, sizeof(message));
+	memcpy(sector(raw, EXE + 2) + 0x80, "cdrom:\\BIN\\SECOND.EXE;1", 24);
+	memcpy(sector(raw, EXE + 2) + 0xc0, "cdrom:\\MISSING.EXE;1", 21);
+	p = sector(raw, 30); memcpy(p, "PS-X EXE", 8);
+	put32(p + 0x10, 0x80020000u); put32(p + 0x18, 0x80020000u); put32(p + 0x1c, 2048);
+	put32(sector(raw, 31), 0x241255aau); put32(sector(raw, 31) + 4, 0x1000ffffu);
 }
 static void persist(fat_vol *vol, uint8_t *raw, fat_file *file)
 {
@@ -168,6 +190,7 @@ static void parser_tests(fat_vol *vol, uint8_t *raw, uint8_t *ram)
 	fixture(raw); raw[(EXE + 2) * PS1_DISC_SECTOR_BYTES + 15] = 1;
 	rejected_boot(vol, raw, ram, PS1_ISO_FORMAT, 1); /* error after the first payload block */
 	fixture(raw); persist(vol, raw, &file); assert(!mount_file(&file, &iso));
+	memset(sector(raw, SUBDIR) + 112, 0, 2048 - 112);
 	entry(sector(raw, SUBDIR) + 112, "LOOP", 4, SUBDIR, 2048, 1); persist(vol, raw, &file);
 	assert(!mount_file(&file, &iso));
 	assert(ps1_iso_find(&iso, "BIN/LOOP/LOOP/LOOP/LOOP/LOOP/LOOP/LOOP/BOOT.EXE", &extent) == PS1_ISO_ARGUMENT);
@@ -180,7 +203,11 @@ static void parser_tests(fat_vol *vol, uint8_t *raw, uint8_t *ram)
 	puts("PS1 ISO primary tree/CNF/extent/EXE bounds, fallback and partial-read rejection passed");
 }
 static void video(void *ctx, const struct pcsx_pico_frame *frame)
-{ (void)ctx; (void)frame; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT); }
+{
+	EXE_HEADER head;
+	(void)ctx; (void)frame; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
+	assert(LoadCdromFile("BIN/SECOND.EXE;1", 1, &head, NULL) < 0);
+}
 static void audio(void *ctx, const int16_t *samples, unsigned frames)
 { (void)ctx; (void)samples; (void)frames; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT); }
 static void machine(fat_vol *vol, uint8_t *raw, unsigned region)
@@ -199,6 +226,7 @@ static void machine(fat_vol *vol, uint8_t *raw, unsigned region)
 	assert(!pcsx_pico_cd_open(&file));
 	assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT); /* HLE is not READY */
 	assert(!pcsx_pico_bios_boot_state());
+	Config.HLE = 0; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT); Config.HLE = 1;
 	u32 cycle = psxRegs.cycle, interrupts = psxRegs.interrupt;
 	assert(!pcsx_pico_cd_load_boot());
 	assert(Config.HLE && Config.PsxType == region && Config.FractionalFramerate == (int)region);
@@ -207,9 +235,31 @@ static void machine(fat_vol *vol, uint8_t *raw, unsigned region)
 	assert(psxRegs.GPR.n.sp == 0x801f0000u && psxRegs.GPR.n.fp == psxRegs.GPR.n.sp);
 	assert(psxRegs.GPR.n.t0 == psxRegs.GPR.n.sp && psxRegs.GPR.n.t3 == psxRegs.pc);
 	assert(psxMu32(0xa0) >> 26 == 0x3b); /* actual HLE trampolines survived */
-	for (unsigned i = 0; i < 64 && psxRegs.GPR.r[17] != 0xbeef; i++)
+	memset(psxRegs.ptrs.psxM + 0x20000, 0xcc, 2048);
+	psxRegs.ptrs.psxM[0x1ffffe] = 'A'; psxRegs.ptrs.psxM[0x1fffff] = 'B';
+	pcsx_probe_allow_frames(1);
+	char path[128], saved[128]; memset(path, 0x5c, sizeof(path)); memcpy(saved, path, sizeof(path));
+	assert(pcsx_pico_cd_guest_path(0x801ffffeu, 0x80013000u, 60, "", 1, path, sizeof(path)) < 0);
+	assert(!memcmp(path, saved, sizeof(path)));
+	memcpy(psxRegs.ptrs.psxM + 0x12000, "SECOND.EXE;1", 13);
+	assert(!pcsx_pico_cd_guest_path(0xa0012000u, 0xa0013000u, 60, "BIN", 4, path, sizeof(path)));
+	assert(!strcmp(path, "BIN/SECOND.EXE;1"));
+	assert(!pcsx_pico_cd_guest_path(0x80012000u, 0x80013000u, 60, "BIN\\", 5, path, sizeof(path)));
+	assert(!strcmp(path, "BIN/SECOND.EXE;1"));
+	EXE_HEADER header, old_header; u8 time[3] = {0x5c,0x5c,0x5c};
+	memset(&header, 0x5c, sizeof(header)); old_header = header;
+	assert(LoadCdromFile("MISSING.EXE;1", 1, &header, time) < 0 && !memcmp(&header, &old_header, sizeof(header)));
+	assert(time[0] == 0x5c && time[1] == 0x5c && time[2] == 0x5c);
+	for (unsigned i = 0; i < 1024 && psxRegs.GPR.r[17] != 0xbeef; i++)
 		psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
 	assert(psxRegs.GPR.r[17] == 0xbeef && psxMu32(LOAD + 0x900) == sizeof(message) - 1);
+	assert(psxMu32(LOAD + 0x904) == 1 && psxMu32(LOAD + 0x908) == 0xccccccccu);
+	assert(psxMu32(LOAD + 0x90c) == 1 && !psxMu32(LOAD + 0x910));
+	assert(!psxMu32(LOAD + 0x914) && !psxMu32(LOAD + 0x918));
+	assert(psxMu32(0x20000) == 0x241255aau && psxMu32(0x13000) == 0x80020000u);
+	assert(!LoadCdromFile("BIN/SECOND.EXE;1", 0, &header, time));
+	assert(time[0] == 0 && time[1] == 2 && time[2] == 0x31);
+	assert(!LoadCdromFile("BIN/SECOND.EXE;1", 1, &header, time) && time[2] == 0x32);
 	assert(!pcsx_pico_gpu_present());
 	assert(!pcsx_pico_cd_close()); assert(!pcsx_pico_gpu_close()); assert(!pcsx_pico_spu_close());
 	assert(!pcsx_pico_bios_close());
@@ -221,9 +271,15 @@ static void machine(fat_vol *vol, uint8_t *raw, unsigned region)
 	psxRegisters old = psxRegs;
 	assert(pcsx_pico_cd_load_boot() == PS1_ISO_FORMAT && !memcmp(&old, &psxRegs, sizeof(old)));
 	for (unsigned i = 0; i < TEXT; i++) assert(!psxRegs.ptrs.psxM[LOAD + i]);
+	memset(psxRegs.ptrs.psxM + LOAD, 0xcc, TEXT);
+	memset(&header, 0x5c, sizeof(header)); old_header = header; memset(time, 0x5c, sizeof(time));
+	assert(LoadCdromFile("BIN/BOOT.EXE;1", 1, &header, time) < 0);
+	assert(!memcmp(&old, &psxRegs, sizeof(old)) && !memcmp(&header, &old_header, sizeof(header)));
+	assert(time[0] == 0x5c && time[1] == 0x5c && time[2] == 0x5c);
+	for (unsigned i = 0; i < TEXT; i++) assert(!psxRegs.ptrs.psxM[LOAD + i]);
 	assert(!pcsx_pico_cd_close()); assert(!pcsx_pico_gpu_close()); assert(!pcsx_pico_spu_close());
 	assert(!pcsx_pico_bios_close());
-	printf("PCSX real MIPS ISO/CNF CD boot and HLE strlen passed: region=%u\n", region);
+	printf("PCSX real MIPS ISO/CNF boot and HLE CD Load/LoadHeader/strlen passed: region=%u\n", region);
 	free(hraw); free(sraw); free(graw);
 }
 void pcsx_probe_iso_test(fat_vol *vol)

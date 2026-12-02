@@ -45,8 +45,10 @@ python3 cores/pcsx-rearmed-pico/prepare_cdrom.py "$src/libpcsxcore/cdrom.c" "$ou
 objects+=("$out/cdrom.o" "$out/decode_xa.o")
 # Actual BIOS services and generated RAM/ROM trampolines, with bounded font
 # inflation through our bridge. No commercial BIOS image or OS ZIP provider.
+python3 cores/pcsx-rearmed-pico/prepare_bios.py "$src/libpcsxcore/psxbios.c" "$out/psxbios_native.c"
 "$compiler" "${arch[@]}" "${common[@]}" -Duncompress=pcsx_pico_hle_uncompress \
-  -c "$src/libpcsxcore/psxbios.c" -o "$out/psxbios.o"
+  -include "$root/cores/pcsx-rearmed-pico/pcsx_cd.h" \
+  -c "$out/psxbios_native.c" -o "$out/psxbios.o"
 objects+=("$out/psxbios.o")
 # Isolate LK zlib headers from LK's unrelated libc headers on host/ARM Linux.
 mkdir -p "$out/zheaders/lib"

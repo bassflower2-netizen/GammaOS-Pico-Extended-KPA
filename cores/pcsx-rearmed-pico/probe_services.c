@@ -35,8 +35,6 @@ int BiosBootBypass(void) { unavailable(); return 0; }
 void MiscShutdown(void) { unavailable(); }
 int CheckCdrom(void) { unavailable(); return -1; }
 int LoadCdromMainExe(const char *path) { (void)path; unavailable(); return -1; }
-int LoadCdromFile(const char *path, int full, EXE_HEADER *head, u8 *time)
-{ (void)path; (void)full; (void)head; (void)time; unavailable(); return -1; }
 struct pcsx_probe_frames pcsx_probe_frame_counts;
 static int frames_allowed;
 void pcsx_probe_allow_frames(int allow)

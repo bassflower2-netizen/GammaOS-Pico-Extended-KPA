@@ -40,7 +40,7 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "SPU_playADPCMchannel", "SPU_playCDDAchannel", "SPU_setCDvol", "xa_decode_sector",
             "pcsx_backend_SPUplayADPCMchannel", "pcsx_backend_SPUplayCDDAchannel", "pcsx_backend_SPUsetCDvol",
             "ps1_iso_mount", "ps1_iso_find", "ps1_iso_read", "ps1_iso_load_boot", "pcsx_pico_cd_load_boot",
-            "psxBiosCnfLoaded"}
+            "psxBiosCnfLoaded", "LoadCdromFile", "pcsx_pico_cd_guest_path"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
@@ -80,6 +80,8 @@ bios_imports = {line.split()[-1] for line in (out / "bios-imports.txt").read_tex
                 if line.strip() and not line.endswith(":")}
 if "pcsx_pico_hle_uncompress" not in bios_imports or "uncompress" in bios_imports:
     raise SystemExit("Actual HLE fonts do not use the bounded inflate bridge")
+if "pcsx_pico_cd_guest_path" not in bios_imports:
+    raise SystemExit("Actual HLE Load services bypass bounded guest path/EXEC preparation")
 resolved_io = {"sioRead8", "sioWrite8", "sioWriteMode16", "sioWriteCtrl16", "sioInterrupt", "sioReset",
                "PAD1_readPort", "PAD2_readPort", "PAD1_startPoll", "PAD1_poll", "PAD2_startPoll", "PAD2_poll",
                "padReset", "Mcd1Data", "Mcd2Data", "McdDisable", "McdFlag", "SaveMcd", "LoadMcd", "CreateMcd"}
@@ -101,7 +103,8 @@ resolved_cd = {"cdrReset", "cdrInterrupt", "cdrPlayReadInterrupt", "cdrLidSeekIn
                "cdrRead0", "cdrRead1", "cdrRead2", "cdrRead3", "cdrWrite0", "cdrWrite1", "cdrWrite2", "cdrWrite3",
                "cdrFreeze", "psxDma3", "cdra_getTN", "cdra_getTD", "cdra_getStatus", "cdra_readTrack",
                "cdra_readSub", "cdra_readCDDA", "cdra_prefetch", "cdra_getBuffer", "ps1_disc_read", "xa_decode_sector",
-               "ps1_iso_mount", "ps1_iso_find", "ps1_iso_read", "ps1_iso_load_boot", "psxBiosCnfLoaded"}
+               "ps1_iso_mount", "ps1_iso_find", "ps1_iso_read", "ps1_iso_load_boot", "psxBiosCnfLoaded",
+               "LoadCdromFile", "pcsx_pico_cd_guest_path"}
 if resolved_cd.intersection(imports):
     raise SystemExit(f"CD controller/sector providers remain unresolved: {sorted(resolved_cd.intersection(imports))}")
 cd_imports = {line.split()[-1] for line in (out / "cd-imports.txt").read_text().splitlines()

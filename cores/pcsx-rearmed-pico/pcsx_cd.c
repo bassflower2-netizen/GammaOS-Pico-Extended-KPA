@@ -64,7 +64,7 @@ int pcsx_pico_cd_load_boot(void)
 	struct ps1_iso iso;
 	ps1_exe_info info;
 	int rc;
-	if (busy || transition() || !live || psxCpu != &psxInt || !psxRegs.ptrs.psxM ||
+	if (busy || transition() || !live || !Config.HLE || psxCpu != &psxInt || !psxRegs.ptrs.psxM ||
 		pcsx_pico_bios_state() != PCSX_BIOS_READY ||
 		pcsx_pico_gpu_state() != PCSX_GPU_OPEN || pcsx_pico_spu_state() != PCSX_SPU_OPEN)
 		return PS1_ISO_ARGUMENT;
@@ -83,6 +83,86 @@ int pcsx_pico_cd_load_boot(void)
 	}
 	busy = 0;
 	return rc;
+}
+static int ram_range(unsigned address, unsigned bytes, unsigned *offset)
+{
+	unsigned segment = address & 0xe0000000u, physical = address & 0x1fffffffu;
+	if ((segment != 0 && segment != 0x80000000u && segment != 0xa0000000u) ||
+		physical >= PS1_RAM_BYTES || bytes > PS1_RAM_BYTES - physical) return 0;
+	*offset = physical; return 1;
+}
+int pcsx_pico_cd_guest_path(unsigned address, unsigned exec_address, unsigned exec_bytes,
+	const char *directory, unsigned directory_bytes, char *out, unsigned capacity)
+{
+	char input[PS1_ISO_PATH_BYTES + 6u], result[PS1_ISO_PATH_BYTES];
+	unsigned offset, unused, length = 0, at = 0, n = 0;
+	int absolute = 0;
+	if (!psxRegs.ptrs.psxM || !out || !directory || !directory_bytes || !exec_bytes ||
+		(exec_address & 3u) || !ram_range(exec_address, exec_bytes, &unused) ||
+		!ram_range(address, 1, &offset)) return -1;
+	while (length < sizeof(input) && length < PS1_RAM_BYTES - offset && psxRegs.ptrs.psxM[offset + length]) {
+		input[length] = psxRegs.ptrs.psxM[offset + length]; length++;
+	}
+	if (length == sizeof(input) || length == PS1_RAM_BYTES - offset || !length) return -1;
+	input[length] = 0;
+	if (length >= 6 && (input[0] == 'c' || input[0] == 'C') &&
+		(input[1] == 'd' || input[1] == 'D') && (input[2] == 'r' || input[2] == 'R') &&
+		(input[3] == 'o' || input[3] == 'O') && (input[4] == 'm' || input[4] == 'M') && input[5] == ':') {
+		at = 6; absolute = 1;
+	}
+	if (input[at] == '/' || input[at] == '\\') { at++; absolute = 1; }
+	if (!absolute) {
+		while (n < directory_bytes && n < sizeof(result) - 1 && directory[n]) {
+			result[n] = directory[n]; n++;
+		}
+		if (n == directory_bytes || (n == sizeof(result) - 1 && directory[n])) return -1;
+		while (n && (result[n - 1] == '/' || result[n - 1] == '\\')) n--;
+		if (n) { if (n >= sizeof(result) - 1) return -1; result[n++] = '/'; }
+	}
+	if (at == length || length - at >= sizeof(result) - n) return -1;
+	memcpy(result + n, input + at, length - at + 1); n += length - at;
+	if (capacity <= n) return -1;
+	memcpy(out, result, n + 1); return 0;
+}
+/* Actual HLE provider: the pinned A0 service supplies a bounded host path and
+ * C-owned EXE_HEADER/time storage. No PC/GP/SP or host file operations here. */
+int LoadCdromFile(const char *path, int full, EXE_HEADER *head, u8 *time)
+{
+	struct ps1_iso iso;
+	struct ps1_iso_extent file;
+	ps1_exe_info info;
+	u8 header[PS1_EXE_HEADER_BYTES], next[3];
+	unsigned length = 0;
+	uint32_t done = 0, absolute;
+	int rc;
+	if (busy || transition() || !live || !Config.HLE || psxCpu != &psxInt || !psxRegs.ptrs.psxM ||
+		pcsx_pico_bios_state() != PCSX_BIOS_READY || !path || !head || (full != 0 && full != 1)) return -1;
+	while (length < PS1_ISO_PATH_BYTES && path[length]) length++;
+	if (!length || length == PS1_ISO_PATH_BYTES) return -1;
+	busy = 1;
+	rc = ps1_iso_mount(&image, &iso);
+	if (!rc) rc = ps1_iso_find(&iso, path, &file);
+	if (!rc && file.bytes < sizeof(header)) rc = PS1_ISO_EXE;
+	if (!rc) rc = ps1_iso_read(&iso, &file, 0, header, sizeof(header));
+	if (!rc) rc = ps1_exe_inspect(header, file.bytes, &info);
+	if (!rc && full && info.ram_offset < 0x10000u) rc = PS1_ISO_EXE;
+	if (rc) { busy = 0; return -1; }
+	absolute = file.lba + 1u + (full ? info.load_size / 2048u + !!(info.load_size % 2048u) : 0u) + 150u;
+	next[0] = (u8)((absolute / 4500u / 10u) * 16u + absolute / 4500u % 10u);
+	next[1] = (u8)((absolute / 75u % 60u / 10u) * 16u + absolute / 75u % 60u % 10u);
+	next[2] = (u8)((absolute % 75u / 10u) * 16u + absolute % 75u % 10u);
+	while (full && done < info.load_size) {
+		uint32_t n = info.load_size - done;
+		if (n > 2048u) n = 2048u;
+		if (ps1_iso_read(&iso, &file, PS1_EXE_HEADER_BYTES + done, psxRegs.ptrs.psxM + info.ram_offset + done, n)) {
+			memset(psxRegs.ptrs.psxM + info.ram_offset, 0, info.load_size); busy = 0; return -1;
+		}
+		done += n;
+	}
+	if (full) psxCpu->Clear(info.load_address, info.load_size / 4u);
+	memcpy(head, header, sizeof(*head));
+	if (time) memcpy(time, next, sizeof(next));
+	busy = 0; return 0;
 }
 static int lba_from_msf(const unsigned char *time, uint32_t *lba)
 {

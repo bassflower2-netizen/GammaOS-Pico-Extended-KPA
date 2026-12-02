@@ -15,4 +15,9 @@ int pcsx_pico_cd_close(void);
  * default CNF state. Returns PS1_ISO_*; failure does not publish registers.
  * A body failure destroys the load range: discard, do not resume old RAM. */
 int pcsx_pico_cd_load_boot(void);
+/* Bounded preparation for the pinned HLE A0 Load/LoadHeader services. Both
+ * guest path and complete EXEC output must fit the first 2 MiB RAM window.
+ * Copies a canonical, bounded path; no SD I/O or guest mutation here. */
+int pcsx_pico_cd_guest_path(unsigned address, unsigned exec_address, unsigned exec_bytes,
+	const char *directory, unsigned directory_bytes, char *out, unsigned capacity);
 #endif

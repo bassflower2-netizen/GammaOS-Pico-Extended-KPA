@@ -69,7 +69,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 148 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/ISO/inflater/CRC exports,
+packaging. The inventory now requires 150 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -293,7 +293,7 @@ publishing a cache entry. The cdra boundary uses binary MSF; guest commands
 still use the actual controller's BCD validation. Prefetch is a synchronous
 cache hint. This does not yet supply CUE, mixed/audio tracks or media/region
 identification. The explicit ISO boot API below now loads an executable, but
-`CheckCdrom`, `CdromId` and the upstream HLE CD file-loading callbacks remain
+`CheckCdrom`, `CdromId` and the upstream main-EXE bootstrap callback remain
 explicit native providers, rather than fabricated game identifiers.
 
 The real SPU CD/XA/volume callbacks are now bound with the same busy/cycle guards
@@ -368,7 +368,7 @@ does it call real `psxBiosCnfLoaded` with validated defaults, clear the actual
 instruction cache and publish PC/GP/SP/FP plus the pinned boot T0/T3 values.
 It preserves the prepared HLE, GPU/SPU, clock and event context. The mounted
 FAT volume stays alive until CD close. This is not yet a KPA launcher entry or
-a replacement for upstream `LoadCdromFile`/`LoadCdromMainExe` HLE callbacks.
+a replacement for the upstream `LoadCdromMainExe` bootstrap callback.
 
 The new original fixture generates all raw sectors, a two-block root directory,
 one nested directory, CNF and a PS-X EXE in C on real FAT16/32. The actual MIPS
@@ -385,21 +385,65 @@ generated from this test source only. Local strict host, loader/private-header,
 source-pin, production-link/import, workflow syntax and file-mode checks pass;
 ARM QEMU, native ARM inventory and full KPA/SD results follow the push workflow.
 
+## HLE CD executable file services
+
+`LoadCdromFile` is now a production binding to the owned, mounted data CD and
+the checked primary ISO tree. The actual A0 `LoadHeader` (41h) and `Load` (42h)
+services call it, with no test replacement or desktop file provider. Header
+reads use the existing strict PS-X EXE inspection. Full loads require a text
+range above the 64 KiB HLE kernel area, copy exact bounded payload bytes and
+clear the actual instruction cache only after success. Header-only reads do
+not write text RAM. Successful calls return the original EXE header plus the
+BCD position immediately after the header/payload, as expected by the actual
+HLE controller seek sequence. Metadata and PC/GP/SP remain unpublished on
+failure; a body error clears the entire load range for discard. HLE-ready
+state, interpreter ownership, live CD and output/transition reentry guards
+apply. Explicit CD boot also now verifies that HLE remains enabled.
+
+`prepare_bios.py` verifies the unchanged pinned HLE source hash and exact
+adaptation anchors. It retains the actual A0 service, EXEC-header copy, cache
+flush and controller mode/seek/IRQ flow. It replaces unbounded guest string
+handling with `pcsx_pico_cd_guest_path`, checking RAM aliases, NUL termination
+before RAM end, the complete aligned EXEC output, current-directory size and
+127-byte canonical path. Device-prefixed/root paths resolve from the ISO root;
+relative paths use the HLE current directory. Invalid/missing-file failure
+returns before attempting a seek with an undefined location. This bounds these
+two HLE services; it is not general hardening of every other BIOS string/file
+service or external state parser.
+
+The original MIPS ISO fixture now calls A0 LoadHeader, observes untouched text
+RAM, then calls A0 Load and verifies both payload and returned EXEC fields.
+Missing files, unterminated RAM-end paths and truncated EXEC buffers return
+failure through the actual BIOS trampoline. Direct checks cover relative
+paths, uncached RAM aliases, BCD header/full positions, callback reentry and
+partial-read range clearing without header/time/register publication. NTSC and
+PAL/fractional timing pass on real FAT16/32 alongside the complete earlier
+machine suite. Native inventory requires both actual providers and the real
+HLE object's bounded-path import, rejecting a bypass. Local strict host,
+production-only link/import, source-adaptation, syntax and mode checks pass.
+
+The parent `53317459aa2b1189bee25059876b14f0c05b57e9` passed host, ARM QEMU,
+native inventory and Geolith in
+[run 46947078622](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46947078622).
+Its full firmware was still running when this independent follow-up was
+prepared. The fully green firmware/SD fallback remains `71c3900` above.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
 separate data/BSS sizes are rejected. Raw Mode-2/Form-1 and a bounded primary
 ISO executable boot now work, but there is no CUE/multitrack/CDDA support,
-upstream HLE CD file-loading binding or general game/homebrew compatibility
+upstream main-EXE bootstrap/disc-identification binding or general game/homebrew compatibility
 claim. State replay here uses only state just
 produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: bind the actual HLE CD file/main-EXE callbacks and disc identification to
-this mounted ISO tree, with bounded guest paths, EXE header/payload handling,
-real disc-derived identity/region and original MIPS service-call regressions.
+Next: bind `CheckCdrom`, real disc-derived identity/region and the actual
+main-EXE bootstrap callback to this mounted ISO tree. Preserve the explicit
+boot and now-bound A0 file-loading paths, and add original MIPS regressions
+for identification/bootstrap before claiming general disc compatibility.
 Then add CUE/other required track formats and supported CNF thread/event
 configuration. Replace the
 remaining CPU mapper/stdio allocation/file imports and link the complete
