@@ -17,6 +17,7 @@ int pcsx_pico_spu_state(void);
 int pcsx_pico_spu_overlaps(const void *ptr, size_t bytes);
 int pcsx_pico_spu_open(void *arena, size_t bytes, pcsx_pico_pcm_fn sink, void *ctx);
 int pcsx_pico_spu_flush(uint32_t cycle);
+/* CD must be closed before its sound device; active callbacks also reject. */
 int pcsx_pico_spu_close(void);
 
 #endif

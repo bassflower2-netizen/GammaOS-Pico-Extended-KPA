@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef PICO_PS1_DISC_H
+#define PICO_PS1_DISC_H
+#include <stddef.h>
+#include "../gba/fat_ro.h"
+#define PS1_DISC_SECTOR_BYTES 2352u
+#define PS1_DISC_MAX_SECTORS 449849u /* lead-out fits binary MSF 99:59:74 */
+enum { PS1_DISC_OK = 0, PS1_DISC_ARGUMENT = -1, PS1_DISC_FORMAT = -2, PS1_DISC_IO = -3 };
+struct ps1_disc { fat_file file; uint32_t sectors; };
+/* Single raw Mode-2/Form-1 data track only. Caller keeps FAT volume/card alive.
+ * No allocation, stdio, CUE/ISO parser, writable disc or audio-track support. */
+int ps1_disc_open(const fat_file *file, struct ps1_disc *out);
+/* Read an exact raw sector into disjoint caller storage. Reject bad headers,
+ * audio/Form-2 sectors and short reads; clear output on any read/format error. */
+int ps1_disc_read(const struct ps1_disc *disc, uint32_t lba, void *dst, size_t bytes);
+#endif

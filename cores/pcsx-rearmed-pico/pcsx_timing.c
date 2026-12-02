@@ -3,6 +3,7 @@
 #include "pcsx_spu.h"
 #include "pcsx_gpu.h"
 #include "pcsx_io.h"
+#include "pcsx_cd.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxcounters.h"
@@ -18,7 +19,7 @@ static int ready(void)
 int pcsx_pico_timing_reset(unsigned region, unsigned fractional)
 {
 	unsigned i;
-	if (!ready() || pcsx_pico_io_live() || region > PSX_TYPE_PAL || fractional > 1u ||
+	if (!ready() || pcsx_pico_io_live() || pcsx_pico_cd_live() || region > PSX_TYPE_PAL || fractional > 1u ||
 		pcsx_pico_spu_state() != PCSX_SPU_CLOSED || pcsx_pico_gpu_state() != PCSX_GPU_CLOSED) return -1;
 	Config.PsxType = (u8)region;
 	Config.FractionalFramerate = (s8)fractional;

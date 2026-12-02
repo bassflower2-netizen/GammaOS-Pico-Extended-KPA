@@ -31,14 +31,22 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_io_open", "pcsx_pico_io_live", "pcsx_pico_pad_set", "pcsx_pico_card_dirty",
             "pcsx_pico_card_copy", "pcsx_pico_card_ack", "pcsx_pico_io_close", "ps1_card_sd_read", "ps1_card_sd_write",
             "mdecInit", "mdecRead0", "mdecRead1", "mdecWrite0", "mdecWrite1", "psxDma0", "psxDma1",
-            "mdec0Interrupt", "mdec1Interrupt", "mdecFreeze"}
+            "mdec0Interrupt", "mdec1Interrupt", "mdecFreeze",
+            "cdrReset", "cdrInterrupt", "cdrPlayReadInterrupt", "cdrLidSeekInterrupt", "cdrDmaInterrupt",
+            "cdrRead0", "cdrRead1", "cdrRead2", "cdrRead3", "cdrWrite0", "cdrWrite1", "cdrWrite2", "cdrWrite3",
+            "cdrFreeze", "psxDma3", "cdra_getTN", "cdra_getTD", "cdra_getStatus", "cdra_readTrack",
+            "cdra_readSub", "cdra_readCDDA", "cdra_prefetch", "cdra_getBuffer", "pcsx_pico_cd_open",
+            "pcsx_pico_cd_live", "pcsx_pico_cd_close", "ps1_disc_open", "ps1_disc_read", "calcCrc",
+            "SPU_playADPCMchannel", "SPU_playCDDAchannel", "SPU_setCDvol", "xa_decode_sector",
+            "pcsx_backend_SPUplayADPCMchannel", "pcsx_backend_SPUplayCDDAchannel", "pcsx_backend_SPUsetCDvol"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
     raise SystemExit("Test-only device providers leaked into the native object")
 resolved_spu = {"SPU_async", "SPU_readRegister", "SPU_writeRegister", "SPU_readDMAMem",
                 "SPU_writeDMAMem", "SPU_freeze", "SPUirq", "spuUpdate", "spuDelayedIrq",
-                "SetupSound", "out_current", "psxDma4", "psxDma6", "spuInterrupt"}
+                "SetupSound", "out_current", "psxDma4", "psxDma6", "spuInterrupt",
+                "SPU_playADPCMchannel", "SPU_playCDDAchannel", "SPU_setCDvol"}
 if resolved_spu.intersection(imports):
     raise SystemExit(f"SPU/DMA providers remain unresolved: {sorted(resolved_spu.intersection(imports))}")
 spu_imports = {line.split()[-1] for line in (out / "spu-imports.txt").read_text().splitlines()
@@ -87,6 +95,16 @@ mdec_imports = {line.split()[-1] for line in (out / "mdec-imports.txt").read_tex
                 if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fseek", "fclose", "mmap", "munmap"}.intersection(mdec_imports):
     raise SystemExit("MDEC bypasses its bounded emulated RAM/fixed scratch storage")
+resolved_cd = {"cdrReset", "cdrInterrupt", "cdrPlayReadInterrupt", "cdrLidSeekInterrupt", "cdrDmaInterrupt",
+               "cdrRead0", "cdrRead1", "cdrRead2", "cdrRead3", "cdrWrite0", "cdrWrite1", "cdrWrite2", "cdrWrite3",
+               "cdrFreeze", "psxDma3", "cdra_getTN", "cdra_getTD", "cdra_getStatus", "cdra_readTrack",
+               "cdra_readSub", "cdra_readCDDA", "cdra_prefetch", "cdra_getBuffer", "ps1_disc_read", "xa_decode_sector"}
+if resolved_cd.intersection(imports):
+    raise SystemExit(f"CD controller/sector providers remain unresolved: {sorted(resolved_cd.intersection(imports))}")
+cd_imports = {line.split()[-1] for line in (out / "cd-imports.txt").read_text().splitlines()
+              if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fseek", "fclose", "mmap", "munmap", "pthread_create"}.intersection(cd_imports):
+    raise SystemExit("CD path bypasses synchronous bounded FAT sector access")
 for symbol in imports:
     if re.match(r"(?:mmap|munmap|mprotect|dlopen|dlsym|pthread_.*|lightrec_.*|psxRec)$", symbol):
         raise SystemExit(f"Unexpected OS/dynarec dependency: {symbol}")
@@ -105,12 +123,13 @@ providers = {
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/digital pads/raw FAT cards/MDEC; no CD or runnable overlay",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD Mode-2 data; ISO boot/state/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
     "gpu_allocation": "caller-owned VRAM plus guard region; no backend libc heap/OS map imports",
     "bios_allocation": "64 KiB caller-owned font-only scratch, released after cold prepare; no BIOS file",
     "io_allocation": "two actual fixed 128 KiB card arrays; caller-owned snapshots and versioned save acknowledgement; no desktop card I/O",
     "mdec_allocation": "bounded CPU RAM streams, fixed 768-byte partial-output buffer and stack transform blocks; no heap or OS mapping",
+    "cd_allocation": "one fixed 2352-byte raw sector cache and actual controller FIFOs; no CD I/O thread/heap or desktop file imports",
 }, indent=2) + "\n")
 print(f"PCSX native inventory: {len(required)} required exports, {len(imports)} explicit pending imports")

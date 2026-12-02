@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   ps1:
-    name: PS1 CPU, GPU, SPU, HLE, SIO and MDEC (${{ matrix.mode }})
+    name: PS1 CPU, GPU, SPU, HLE, SIO, MDEC and CD (${{ matrix.mode }})
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     strategy:
@@ -52,11 +52,11 @@ jobs:
           test -x cores/pcsx-rearmed-pico/test_loader.sh
           test -x cores/pcsx-rearmed-pico/build_probe.sh
           bash -n cores/pcsx-rearmed-pico/test_loader.sh cores/pcsx-rearmed-pico/build_probe.sh
-          python3 -m py_compile cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_mdec.py
+          python3 -m py_compile cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_mdec.py cores/pcsx-rearmed-pico/prepare_cdrom.py
       - name: Test loader and rejection paths on FAT16 and FAT32
         if: matrix.mode == 'host'
         run: bash cores/pcsx-rearmed-pico/test_loader.sh "$RUNNER_TEMP/ps1-loader"
-      - name: Build pinned CPU, GPU, SPU, HLE, SIO and MDEC and execute original MIPS fixtures
+      - name: Build pinned PS1 devices including CD and execute original MIPS fixtures
         env:
           PROBE_MODE: ${{ matrix.mode }}
         run: bash cores/pcsx-rearmed-pico/build_probe.sh pcsx-upstream "$RUNNER_TEMP/ps1-probe" "$PROBE_MODE"
@@ -73,6 +73,7 @@ jobs:
             ${{ runner.temp }}/ps1-probe/bios-imports.txt
             ${{ runner.temp }}/ps1-probe/io-imports.txt
             ${{ runner.temp }}/ps1-probe/mdec-imports.txt
+            ${{ runner.temp }}/ps1-probe/cd-imports.txt
             ${{ runner.temp }}/ps1-probe/exports.txt
             ${{ runner.temp }}/ps1-probe/elf.txt
             ${{ runner.temp }}/ps1-probe/providers.json
@@ -181,6 +182,7 @@ jobs:
           test -s build-k85v1_64_kpa/emu/neo/geo_state_menu.o
           test -s build-k85v1_64_kpa/emu/ps1/ps1_exe.o
           test -s build-k85v1_64_kpa/emu/ps1/ps1_cards.o
+          test -s build-k85v1_64_kpa/emu/ps1/ps1_disc.o
           test -s build-k85v1_64_kpa/cores/geolith-pico/sd_save.o
           test -s build-k85v1_64_kpa/emu/neo/geo_kpa_owner.o
           test -s build-k85v1_64_kpa/emu/neo/geo_lk_host.o

@@ -5,6 +5,7 @@
 #include "pcsx_gpu.h"
 #include "pcsx_bios.h"
 #include "pcsx_io.h"
+#include "pcsx_cd.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include "psxmem.h"
@@ -40,7 +41,7 @@ int pcsx_pico_boot_exe(fat_file *file, unsigned region, unsigned fractional)
 		pcsx_pico_spu_state() != PCSX_SPU_CLOSED ||
 		pcsx_pico_gpu_state() != PCSX_GPU_CLOSED ||
 		pcsx_pico_bios_state() != PCSX_BIOS_CLOSED ||
-		pcsx_pico_io_live() ||
+		pcsx_pico_io_live() || pcsx_pico_cd_live() ||
 		region > PSX_TYPE_PAL || fractional > 1u)
 		return PS1_EXE_ARGUMENT;
 	rc = ps1_exe_load(file, psxRegs.ptrs.psxM, PS1_RAM_BYTES, &info);

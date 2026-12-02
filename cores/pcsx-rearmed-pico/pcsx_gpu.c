@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
+#include "pcsx_cd.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxhw.h"
@@ -164,7 +165,7 @@ int pcsx_pico_gpu_present(void)
 
 int pcsx_pico_gpu_close(void)
 {
-	if (busy || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION) return PCSX_GPU_BUSY;
+	if (busy || pcsx_pico_cd_live() || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION) return PCSX_GPU_BUSY;
 	if (!live) return PCSX_GPU_OK;
 	busy = 1; live = 0;
 	psxRegs.interrupt &= ~(1u << PSXINT_GPUDMA);

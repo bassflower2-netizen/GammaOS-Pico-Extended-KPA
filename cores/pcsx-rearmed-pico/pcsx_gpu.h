@@ -22,5 +22,6 @@ int pcsx_pico_gpu_state(void);
 int pcsx_pico_gpu_overlaps(const void *ptr, size_t bytes);
 int pcsx_pico_gpu_open(void *arena, size_t bytes, pcsx_pico_video_fn sink, void *ctx);
 int pcsx_pico_gpu_present(void);
+/* CD must be closed before its video device; active callbacks also reject. */
 int pcsx_pico_gpu_close(void);
 #endif

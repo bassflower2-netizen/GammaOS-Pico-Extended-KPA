@@ -10,7 +10,7 @@ cd "$root"
 mkdir -p "$out/lk-headers"
 cp include/stdint.h "$out/lk-headers/"
 "${CC:-gcc}" -std=gnu99 -Wall -Wextra -Werror -ffreestanding \
-  -I"$out/lk-headers" -fsyntax-only emu/ps1/ps1_exe.c emu/ps1/ps1_cards.c
+  -I"$out/lk-headers" -fsyntax-only emu/ps1/ps1_exe.c emu/ps1/ps1_cards.c emu/ps1/ps1_disc.c
 "${CC:-gcc}" -std=gnu99 -O2 -Wall -Wextra -Werror -DFAT_WR_LINUX_TEST -pthread \
   cores/pcsx-rearmed-pico/exe_test.c emu/ps1/ps1_exe.c \
   emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c -o "$out/exe-test"

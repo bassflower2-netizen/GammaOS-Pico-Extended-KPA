@@ -1,7 +1,7 @@
-# PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards and MDEC
+# PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC and data CD
 
-The checked green fallback is `36ecdfcbbcb37e1d7505091981b6c1706867c050`.
-[Extended run 46898907761](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46898907761)
+The checked green fallback is `dcfc6159a3e833c4d33185b10749cb8be1bc2dee`.
+[Extended run 46927801255](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46927801255)
 passed host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
@@ -10,8 +10,8 @@ it until this change's complete CI passes. Hardware tests remain pending.
 
 The engine remains [libretro/pcsx_rearmed](https://github.com/libretro/pcsx_rearmed/tree/921faa093e588c892d702b96419af2196f3d08dc)
 revision `921faa093e588c892d702b96419af2196f3d08dc`, with its GPL-2.0-or-later
-license and per-file notices. `upstream.json` now verifies 78 source/header/license
-files, preserving all previous 77 hashes. The actual gpulib command/VRAM/output
+license and per-file notices. `upstream.json` now verifies 83 source/header/license
+files, preserving all previous 78 hashes. The actual gpulib command/VRAM/output
 implementation, P.E.Op.S. software rasterizer and core GPU timing glue join the
 existing real CPU/GTE/MMIO/timer/IRQ/DMA/SPU. The actual pinned `psxbios.c` and its
 Shinonome font now supply BIOS HLE services, generated kernel trampolines and
@@ -19,8 +19,9 @@ boot defaults. GPU, SPU and BIOS services have no test backend replacements.
 The actual pinned `pad.c` and adapted `sio.c` now supply digital controller
 serial transport, timed IRQs and two raw memory cards. The pinned MDEC decoder
 now supplies actual IDCT, YUV/RGB conversion, MMIO and DMA0/1. Only the frontend
-frame notice and unbound CD providers remain test-only services; reaching an
-unbound device aborts the runtime probe.
+frame notice and unbound BIOS/ISO-executable identification/loading providers
+remain test-only services; reaching one aborts the runtime probe. The actual
+CD controller, FIFO, timed IRQs and DMA3 now use synchronous FAT sector access.
 
 `pcsx_pico_gpu_open` binds real command FIFO, VRAM read/write, DMA-chain,
 status, VBlank and freeze callbacks to a caller-owned VRAM workspace. The pinned
@@ -68,13 +69,14 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 106 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/inflater/CRC exports,
+packaging. The inventory now requires 142 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
 Separate `bios-imports.txt`, `font-imports.txt`, `io-imports.txt` and
-`mdec-imports.txt` require the real HLE font, SIO/card and decoder bindings and
-reject font/card/MDEC heap, OS mapping and desktop file bypasses. The artifact is still a
+`mdec-imports.txt` and `cd-imports.txt` require the real HLE font, SIO/card,
+decoder and CD bindings and reject heap, OS mapping and desktop file bypasses
+in those paths. The artifact is still a
 relocatable inventory, not a runnable/flashable overlay.
 
 All original MIPS arithmetic/load/store/branch-delay, timer exception, FAT16/32
@@ -265,25 +267,81 @@ probe, while downloading the unnecessary 347 MB
 installs only each mode's required C toolchain, headers and QEMU, with
 `--no-install-recommends` and bounded apt retries. All three matrix modes,
 checks, the 15-minute job timeout and the firmware dependency remain enabled.
-The complete green fallback remains `36ecdfc` until the new full run passes.
+The MDEC follow-up passed all modes, existing core builds and full KPA/SD
+packaging in the green run linked at the top. That commit is now the fallback.
 
 Local strict host decoder/device tests pass on FAT16 and FAT32, along with
 standalone loader/LK-header checks and a production-only symbol/import link.
 Actual ARM QEMU, bare-metal inventory and full firmware results for this
 change are enforced by its push workflow.
 
+## Read-only data CD and DMA3 integration
+
+The actual pinned `cdrom.c`, command definitions, CD backend header, PPF/SBI
+interface header and `decode_xa.c` join the source closure. `pcsx_cd.c` binds
+the actual command/FIFO/IRQ/DMA3 controller to `emu/ps1/ps1_disc.c`, using a
+fixed 2352-byte raw sector cache and synchronous FAT reads. No desktop file
+API, I/O thread or disc allocation is introduced. Optional external PPF/SBI
+patches and subchannel files are disabled; the controller generates its real
+TOC-derived sub-Q. The CRC-16/CCITT helper matches the pinned CRC convention.
+
+This first media interface accepts one raw Mode-2/Form-1 data track only. It
+checks exact file/sector size, lead-out range, raw sync, requested MSF header,
+mode and duplicated data subheader. It rejects Form-2/audio, malformed headers,
+short reads and out-of-range sectors, and clears failed sector output before
+publishing a cache entry. The cdra boundary uses binary MSF; guest commands
+still use the actual controller's BCD validation. Prefetch is a synchronous
+cache hint. This does not yet supply CUE, ISO9660 boot, mixed/audio tracks or
+media/region identification; `CheckCdrom`, `CdromId` and HLE executable loading
+remain explicit native providers, rather than fabricated game identifiers.
+
+The real SPU CD/XA/volume callbacks are now bound with the same busy/cycle guards
+as the existing device callbacks. The current media interface does not expose
+audio tracks; unsupported CDDA reads fail with cleared audio output. Compiling
+the real XA decoder and bindings prepares the next formats without claiming
+audio-track support in this stage.
+
+Startup is: initialize CPU/HLE; open GPU and SPU; open the data CD on a parked,
+exclusively owned interpreter; then execute. CD open validates its first sector
+before publication. The FAT volume and read-only disc file must remain alive
+until close. Close CD before sound/video or cold CPU/clock/HLE reset. Closing
+resets the actual controller, detaches its cache, cancels CD events and DMA3,
+acknowledges its CD IRQ and preserves unrelated DMA/IRQ flags.
+
+`prepare_cdrom.py` pins and checks its one adaptation anchor: the full DMA3
+copy AND filler must fit mapped RAM before any output write. The original
+controller's remaining command/FIFO/seek/IRQ behavior is retained. The FAT
+sector helper is also compiled into KPA firmware and checked against LK's
+private integer header; the PS1 launcher/overlay caller follows later.
+
+The original generated `CDREAD.EXE` performs real MIPS Nop/GetTN/Setmode/Setloc/
+ReadN commands, waits for actual command/data IRQs and transfers a sector via
+FIFO/DMA3. Idle polling advances the real device event dispatcher, including
+GPU/SPU timing. Tests verify exact original sector bytes at LBA 1 and the last
+sector, malformed media, SD read failure producing DiskError without stale
+DMA data, near-RAM-end DMA rejection, guards, clean reopen, clock/device close
+protection and cancellation that preserves unrelated flags. Both FAT16 and
+FAT32 run the same suite, alongside all prior core/device tests. No real disc,
+ROM, BIOS, patch or subchannel asset is included.
+
+Local strict host runtime, production-only link/import inventory, source pins,
+loader/private-header and workflow/mode checks pass. The push workflow still
+requires ARM Linux QEMU, native ARM soft-float inventory and full KPA/SD output.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
-separate data/BSS sizes are rejected. There is no CD/CUE/BIN loader or general
+separate data/BSS sizes are rejected. Raw Mode-2/Form-1 sector access now works,
+but there is no CUE/multitrack/CDDA/ISO9660 executable loader or general
 game/homebrew compatibility claim. State replay here uses only state just
 produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: bind the pinned CD controller to an explicitly bounded raw-sector SD
-interface, using an original synthetic disc/command/DMA3 fixture. Replace the
+Next: bind ISO9660/SYSTEM.CNF inspection and PS-X EXE loading from the mounted
+data track, with original synthetic directories and MIPS executables. Then
+add CUE/other required track formats. Replace the
 remaining CPU mapper/stdio allocation/file imports and link the complete
 machine behind a native overlay ABI. Supply a bounded SaveFuncs serializer
 and validate full-machine state round-trips, including serial transport and

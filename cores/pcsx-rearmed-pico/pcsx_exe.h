@@ -9,6 +9,6 @@ int pcsx_pico_load_exe(fat_file *file);
 
 /* Cold CPU/clock boot for the direct EXE path. On header/read failure no
  * register or clock context is published. Requires allocated interpreter
- * memory and closed GPU/SPU/SIO/HLE lifecycles; startup remains separate. */
+ * memory and closed GPU/SPU/SIO/CD/HLE lifecycles; startup remains separate. */
 int pcsx_pico_boot_exe(fat_file *file, unsigned region, unsigned fractional);
 #endif

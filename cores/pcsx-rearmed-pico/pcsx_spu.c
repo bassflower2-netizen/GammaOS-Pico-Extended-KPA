@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pcsx_spu.h"
 #include "pcsx_gpu.h"
+#include "pcsx_cd.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxevents.h"
 #include "psxhw.h"
 #include "spu.h"
+#include "plugins.h"
 #include "plugins/dfsound/externals.h"
 #include "plugins/dfsound/spu_config.h"
 #include "plugins/dfsound/out.h"
@@ -54,6 +56,9 @@ SPUwriteRegister SPU_writeRegister;
 SPUreadDMAMem SPU_readDMAMem;
 SPUwriteDMAMem SPU_writeDMAMem;
 SPUfreeze SPU_freeze;
+SPUplayADPCMchannel SPU_playADPCMchannel;
+SPUplayCDDAchannel SPU_playCDDAchannel;
+SPUsetCDvol SPU_setCDvol;
 int pcsx_pico_spu_state(void)
 {
 	return busy ? PCSX_SPU_TRANSITION : live ? PCSX_SPU_OPEN : PCSX_SPU_CLOSED;
@@ -126,6 +131,30 @@ static void audio_async(unsigned cycle, unsigned flags)
 	busy = 0;
 }
 
+static int cd_ready(unsigned cycle)
+{
+	if (!live || busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return 0;
+	if (!cycle_valid(cycle)) { fault = 1; return 0; }
+	return 1;
+}
+static void cd_xa(xa_decode_t *decoded, unsigned cycle, int start)
+{
+	if (!decoded || !cd_ready(cycle)) return;
+	busy = 1; pcsx_backend_SPUplayADPCMchannel(decoded, cycle, start); busy = 0;
+}
+static int cd_pcm(short *samples, int bytes, unsigned cycle, int unused)
+{
+	int rc;
+	if (!samples || bytes <= 0 || bytes > 2352 || (bytes & 3) || !cd_ready(cycle)) return -1;
+	busy = 1; rc = pcsx_backend_SPUplayCDDAchannel(samples, bytes, cycle, unused); busy = 0;
+	return rc;
+}
+static void cd_volume(unsigned char ll, unsigned char lr, unsigned char rl, unsigned char rr, unsigned cycle)
+{
+	if (!cd_ready(cycle)) return;
+	busy = 1; pcsx_backend_SPUsetCDvol(ll, lr, rl, rr, cycle); busy = 0;
+}
+
 int pcsx_pico_spu_open(void *arena, size_t bytes, pcsx_pico_pcm_fn sink, void *ctx)
 {
 	size_t required = pcsx_pico_spu_bytes(), offset = 0;
@@ -163,6 +192,7 @@ int pcsx_pico_spu_open(void *arena, size_t bytes, pcsx_pico_pcm_fn sink, void *c
 	SPU_writeDMAMem = pcsx_backend_SPUwriteDMAMem;
 	SPU_freeze = pcsx_backend_SPUfreeze;
 	SPU_async = audio_async;
+	SPU_playADPCMchannel = cd_xa; SPU_playCDDAchannel = cd_pcm; SPU_setCDvol = cd_volume;
 	live = 1; busy = 0;
 	return PCSX_SPU_OK;
 }
@@ -177,7 +207,7 @@ int pcsx_pico_spu_flush(uint32_t cycle)
 
 int pcsx_pico_spu_close(void)
 {
-	if (busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return PCSX_SPU_BUSY;
+	if (busy || pcsx_pico_cd_live() || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return PCSX_SPU_BUSY;
 	if (!live) return PCSX_SPU_OK;
 	busy = 1; live = 0;
 	psxRegs.interrupt &= ~((1u << PSXINT_SPUDMA) | (1u << PSXINT_SPU_IRQ) | (1u << PSXINT_SPU_UPDATE));
@@ -188,6 +218,7 @@ int pcsx_pico_spu_close(void)
 	assert(freed == 0x7f);
 	SPU_async = NULL; SPU_readRegister = NULL; SPU_writeRegister = NULL;
 	SPU_readDMAMem = SPU_writeDMAMem = NULL; SPU_freeze = NULL;
+	SPU_playADPCMchannel = NULL; SPU_playCDDAchannel = NULL; SPU_setCDvol = NULL;
 	output = NULL; output_ctx = NULL; out_current = NULL;
 	schedule_timeslice(&psxRegs);
 	busy = 0;
