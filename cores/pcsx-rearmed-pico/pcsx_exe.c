@@ -3,8 +3,10 @@
 #include "pcsx_timing.h"
 #include "pcsx_spu.h"
 #include "pcsx_gpu.h"
+#include "pcsx_bios.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
+#include "psxmem.h"
 #include <stddef.h>
 
 static void apply_exe(const ps1_exe_info *info)
@@ -36,6 +38,7 @@ int pcsx_pico_boot_exe(fat_file *file, unsigned region, unsigned fractional)
 		!psxRegs.ptrs.psxR || !psxRegs.ptrs.memRLUT || !psxRegs.ptrs.memWLUT ||
 		pcsx_pico_spu_state() != PCSX_SPU_CLOSED ||
 		pcsx_pico_gpu_state() != PCSX_GPU_CLOSED ||
+		pcsx_pico_bios_state() != PCSX_BIOS_CLOSED ||
 		region > PSX_TYPE_PAL || fractional > 1u)
 		return PS1_EXE_ARGUMENT;
 	rc = ps1_exe_load(file, psxRegs.ptrs.psxM, PS1_RAM_BYTES, &info);
@@ -50,6 +53,7 @@ int pcsx_pico_boot_exe(fat_file *file, unsigned region, unsigned fractional)
 	psxRegs.biosBranchCheck = 0xffffffffu;
 	psxCpu->Reset();
 	psxCpu->ApplyConfig();
+	psxMemOnIsolate(0);
 	/* Preconditions above make reset infallible; no callbacks run in it. */
 	if (pcsx_pico_timing_reset(region, fractional)) return PS1_EXE_ARGUMENT;
 	apply_exe(&info);

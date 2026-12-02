@@ -1,7 +1,7 @@
-# PCSX-ReARMed PS1 port: CPU, DMA, GPU and SPU
+# PCSX-ReARMed PS1 port: CPU, DMA, GPU, SPU and BIOS HLE
 
-The checked green fallback is `dfa5545b45df4fbc8c5224f1555a3d20626b1b46`.
-[Extended run 46877003211](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46877003211)
+The checked green fallback is `9aa10b3e022900f86fdec87bb72c1f2b84a4d3c8`.
+[Extended run 46887230238](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46887230238)
 passed host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
@@ -10,12 +10,14 @@ it until this change's complete CI passes. Hardware tests remain pending.
 
 The engine remains [libretro/pcsx_rearmed](https://github.com/libretro/pcsx_rearmed/tree/921faa093e588c892d702b96419af2196f3d08dc)
 revision `921faa093e588c892d702b96419af2196f3d08dc`, with its GPL-2.0-or-later
-license and per-file notices. `upstream.json` now verifies 73 source/header/license
-files, preserving the previous 62 hashes. The actual gpulib command/VRAM/output
+license and per-file notices. `upstream.json` now verifies 75 source/header/license
+files, preserving all previous 73 hashes. The actual gpulib command/VRAM/output
 implementation, P.E.Op.S. software rasterizer and core GPU timing glue join the
-existing real CPU/GTE/MMIO/timer/IRQ/DMA/SPU. There are no GPU or SPU test backend
-replacements. The frontend frame notice and unbound CD/controller/MDEC/BIOS
-providers remain test-only services.
+existing real CPU/GTE/MMIO/timer/IRQ/DMA/SPU. The actual pinned `psxbios.c` and its
+Shinonome font now supply BIOS HLE services, generated kernel trampolines and
+boot defaults. GPU, SPU and BIOS services have no test backend replacements.
+The frontend frame notice and unbound CD/controller/MDEC/card providers remain
+test-only services; reaching an unbound device aborts the runtime probe.
 
 `pcsx_pico_gpu_open` binds real command FIFO, VRAM read/write, DMA-chain,
 status, VBlank and freeze callbacks to a caller-owned VRAM workspace. The pinned
@@ -63,11 +65,13 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 48 actual CPU/GPU/SPU/DMA/timer exports,
+packaging. The inventory now requires 66 actual CPU/GPU/SPU/DMA/timer/HLE/inflater exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
-The artifact is still a relocatable inventory, not a runnable/flashable overlay.
+Separate `bios-imports.txt` and `font-imports.txt` also require the real HLE
+font bridge and reject font heap/OS/file bypasses. The artifact is still a
+relocatable inventory, not a runnable/flashable overlay.
 
 All original MIPS arithmetic/load/store/branch-delay, timer exception, FAT16/32
 loader bounds, short-read, private LK integer-header and mode tests are retained.
@@ -99,6 +103,53 @@ probe providers or device heap/OS-map bypasses. Source hashes, shell/Python/
 workflow syntax and file modes are checked. Actual ARM/native/full firmware
 results for this change are pending its push; the full green fallback is above.
 
+## BIOS HLE cold lifecycle
+
+`pcsx_pico_bios_prepare` now cold-resets the parked interpreter, RAM/ROM and
+clock domain, rebuilds previously isolated RAM write mappings, selects HLE explicitly and calls the real `psxBiosInit`. It
+requires closed GPU/SPU and a disjoint, 16-byte aligned 64 KiB scratch arena.
+Short, misaligned, wrapping, invalid-region and CPU/mapper-overlapping scratch
+is rejected before mutation. The actual HLE fills RAM dispatch/trap tables and
+generates its emulated ROM metadata in memory; no BIOS file is opened.
+
+Only the pinned HLE source redirects `uncompress` to the new font-only bridge.
+It uses the repository's existing zlib 1.2.3 inflater with `MY_ZCALLOC`, supplies
+a bounded bump allocator and checks stream completion, checksum, consumed
+input and the two exact ROM output ranges. There is no font heap fallback.
+Preparation succeeds only after both fonts inflate; all paths release the
+scratch lease. The scratch can subsequently become a device workspace. This
+is an immutable-font decoder, not a newly exposed media/archive parser. The
+source closure and native artifact preserve the Shinonome 14-dot font notice
+(Yasuyuki Furukawa public-domain original, /efont/ maintenance, Wei Mingzhi
+conversion), upstream PCSX license and repository zlib license. These fonts
+are free source assets, not extracted commercial BIOS data.
+
+Startup order is now: allocate CPU memory; prepare HLE; open actual SPU and
+GPU; call `pcsx_pico_bios_boot_state`; load the selected EXE with
+`pcsx_pico_load_exe`; then run the interpreter. Boot-state setup uses the
+actual GPU/SPU callbacks. Loading the EXE afterward preserves HLE RAM tables
+and gives the EXE its own PC/GP/SP. Cold `pcsx_pico_boot_exe` remains available
+for BIOS-free programs when the HLE lifecycle is closed. To close HLE, park
+the CPU and close GPU/SPU first; repeated startup and output reentry reject.
+The API requires one owner and makes no concurrent/thread-safety claim.
+
+A cold prepare is destructive. Invalid arguments preserve machine state,
+but an engine failure requires a new cold prepare, not continuation of old
+RAM. The existing EXE loader's body-read failure contract is unchanged.
+
+The original generated `HLE.EXE` executes real MIPS JAL calls through A0/B0
+trampolines, not direct test calls to C service functions. It verifies
+`strlen`, `memcpy`, emulated `InitHeap`/`malloc`/`free` reuse, `memset`, event
+open/enable/deliver/test/consume/close and GPU status/command services. Tests
+run for NTSC and PAL/fractional timing on FAT16 and FAT32, with cache on/off.
+They verify generated font/ROM data, scratch guards and release, invalid
+workspace rejection, restoration of an isolated write LUT, startup ordering,
+close and repeat initialization. The BIOS-free cold entry also restores the
+write LUT after a successful EXE read. All
+previous real CPU/timer/GPU/SPU/state replay fixtures remain in the same suite.
+Local strict host execution passes; actual ARM QEMU/native/full firmware
+results for this change are established by the push workflow.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -109,10 +160,12 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: bind the pinned BIOS HLE and real CD/controller/MDEC providers, supply
-bounded allocation/file callbacks and link a complete machine behind a native
-overlay ABI. Extend the original EXE probe to exercise BIOS services and a full
-machine state round-trip with the actual pixels/samples on ARM. Then connect
+Next: bind the pinned real SIO/controller and memory-card providers to bounded
+input/card callbacks; extend the MIPS fixture to poll a controller and persist
+original card data through FAT16/32. Then bind CD/MDEC, replace the remaining
+CPU mapper/stdio allocation/file imports and link a complete machine behind a
+native overlay ABI. Add full-machine state round-trips with actual pixels and
+samples on ARM. Then connect
 KPA memory ownership and its reusable worker, CD I/O, input, memory cards,
 manual/suspend states and both menu themes. Preserve common emulator admission
 and all existing cores. Saturn follows PS1; then deliver the consolidated

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CPU/memory/GTE/MMIO/timing/DMA/SPU/GPU, not a loadable or flashable image.
+# CPU/memory/GTE/MMIO/timing/DMA/SPU/GPU/BIOS HLE, not a loadable image.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 src=${1:?usage: build_probe.sh UPSTREAM OUTPUT_DIRECTORY host|arm-linux|native}
@@ -26,9 +26,26 @@ common=(-std=gnu99 -O2 -g -Wall -ffreestanding -fno-builtin
 objects=()
 spu_objects=()
 gpu_objects=()
+font_objects=()
 for unit in r3000a psxmem psxinterpreter gte gte_nf gte_divider psxhw psxcounters psxevents psxdma spu gpu; do
   "$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/$unit.c" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
+done
+# Actual BIOS services and generated RAM/ROM trampolines, with bounded font
+# inflation through our bridge. No commercial BIOS image or OS ZIP provider.
+"$compiler" "${arch[@]}" "${common[@]}" -Duncompress=pcsx_pico_hle_uncompress \
+  -c "$src/libpcsxcore/psxbios.c" -o "$out/psxbios.o"
+objects+=("$out/psxbios.o")
+# Isolate LK zlib headers from LK's unrelated libc headers on host/ARM Linux.
+mkdir -p "$out/zheaders/lib"
+for header in zlib zconf zutil crc inffast inffixed inflate inftrees; do
+  cp "$root/include/lib/$header.h" "$out/zheaders/lib/"
+done
+for unit in adler32 crc32 inffast inflate inftrees zutil; do
+  "$compiler" "${arch[@]}" -std=gnu99 -O2 -g -Wall -ffreestanding -fno-builtin \
+    -ffunction-sections -fdata-sections -DMY_ZCALLOC -I"$out/zheaders" \
+    -c "$root/lib/zlib/$unit.c" -o "$out/z_$unit.o"
+  objects+=("$out/z_$unit.o"); font_objects+=("$out/z_$unit.o")
 done
 for unit in gpu vout_pl prim; do
   "$compiler" "${arch[@]}" "${common[@]}" -DGPULIB_USE_MMAP=1 -DGPU_PEOPS \
@@ -62,27 +79,34 @@ fi
 own=(-std=gnu99 -O2 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections
   -DDRC_DISABLE -isystem "$src" -isystem "$src/include" -isystem "$src/libpcsxcore")
 for path in cores/pcsx-rearmed-pico/pcsx_exe.c cores/pcsx-rearmed-pico/pcsx_timing.c \
-  cores/pcsx-rearmed-pico/pcsx_spu.c cores/pcsx-rearmed-pico/pcsx_gpu.c emu/ps1/ps1_exe.c; do
+  cores/pcsx-rearmed-pico/pcsx_spu.c cores/pcsx-rearmed-pico/pcsx_gpu.c \
+  cores/pcsx-rearmed-pico/pcsx_bios.c emu/ps1/ps1_exe.c; do
   unit=$(basename "$path" .c)
   "$compiler" "${arch[@]}" "${own[@]}" -ffreestanding -fno-builtin -c "$path" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
 done
+font_objects+=("$out/pcsx_bios.o")
 if [[ "$mode" == native ]]; then
   "${prefix}ld" -r "${objects[@]}" -o "$out/pcsx-cpu-NOT-FOR-FLASHING.o"
   "${prefix}nm" -u "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/imports.txt"
   "${prefix}nm" -u "${spu_objects[@]}" > "$out/spu-imports.txt"
   "${prefix}nm" -u "${gpu_objects[@]}" > "$out/gpu-imports.txt"
+  "${prefix}nm" -u "${font_objects[@]}" > "$out/font-imports.txt"
+  "${prefix}nm" -u "$out/psxbios.o" > "$out/bios-imports.txt"
   "${prefix}nm" --defined-only "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/exports.txt"
   "${prefix}readelf" -h -A "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/elf.txt"
   python3 cores/pcsx-rearmed-pico/check_inventory.py "$out"
   cp cores/pcsx-rearmed-pico/upstream.json "$src/COPYING" "$out/"
-  echo 'PCSX ARM freestanding CPU/MMIO/timer/IRQ/DMA/SPU/GPU inventory passed'
+  cp "$src/libpcsxcore/sjisfont.h" "$out/Shinonome-font-source-and-notice.h"
+  cp "$root/include/lib/zlib.h" "$out/zlib-license-and-api.h"
+  echo 'PCSX ARM freestanding CPU/MMIO/timer/IRQ/DMA/SPU/GPU/BIOS-HLE inventory passed'
   exit 0
 fi
 for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe_test.c \
   cores/pcsx-rearmed-pico/timing_test.c \
   cores/pcsx-rearmed-pico/spu_test.c \
   cores/pcsx-rearmed-pico/gpu_test.c \
+  cores/pcsx-rearmed-pico/bios_test.c \
   emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c; do
   unit=$(basename "$path" .c)
   "$compiler" "${arch[@]}" "${own[@]}" -DFAT_WR_LINUX_TEST -DPCSX_INTERPRETER_TEST -pthread \

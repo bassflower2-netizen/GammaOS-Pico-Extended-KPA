@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   ps1:
-    name: PS1 CPU, GPU and SPU (${{ matrix.mode }})
+    name: PS1 CPU, GPU, SPU and BIOS HLE (${{ matrix.mode }})
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     strategy:
@@ -46,7 +46,7 @@ jobs:
       - name: Test loader and rejection paths on FAT16 and FAT32
         if: matrix.mode == 'host'
         run: bash cores/pcsx-rearmed-pico/test_loader.sh "$RUNNER_TEMP/ps1-loader"
-      - name: Build pinned CPU, GPU and SPU and execute original BIOS-free fixtures
+      - name: Build pinned CPU, GPU, SPU and HLE and execute original MIPS fixtures
         env:
           PROBE_MODE: ${{ matrix.mode }}
         run: bash cores/pcsx-rearmed-pico/build_probe.sh pcsx-upstream "$RUNNER_TEMP/ps1-probe" "$PROBE_MODE"
@@ -59,11 +59,15 @@ jobs:
             ${{ runner.temp }}/ps1-probe/imports.txt
             ${{ runner.temp }}/ps1-probe/spu-imports.txt
             ${{ runner.temp }}/ps1-probe/gpu-imports.txt
+            ${{ runner.temp }}/ps1-probe/font-imports.txt
+            ${{ runner.temp }}/ps1-probe/bios-imports.txt
             ${{ runner.temp }}/ps1-probe/exports.txt
             ${{ runner.temp }}/ps1-probe/elf.txt
             ${{ runner.temp }}/ps1-probe/providers.json
             ${{ runner.temp }}/ps1-probe/upstream.json
             ${{ runner.temp }}/ps1-probe/COPYING
+            ${{ runner.temp }}/ps1-probe/Shinonome-font-source-and-notice.h
+            ${{ runner.temp }}/ps1-probe/zlib-license-and-api.h
           if-no-files-found: error
   geolith:
     uses: ./.github/workflows/geolith-pico.yml

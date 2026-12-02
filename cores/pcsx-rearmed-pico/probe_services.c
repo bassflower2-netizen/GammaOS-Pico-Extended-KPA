@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Probe-only unbound CD/controller/MDEC/BIOS providers. CPU/MMIO/timers/IRQs,
- * GPU and SPU use the actual engine. EmuUpdate counts frontend frame notices. */
+ * Probe-only unbound CD/controller/MDEC/card providers. CPU/MMIO/timers/IRQs,
+ * GPU, SPU and BIOS HLE use the actual engine. EmuUpdate counts frame notices. */
 #include "r3000a.h"
 #include "psxhw.h"
 #include "psxbios.h"
@@ -19,14 +19,9 @@ PcsxConfig Config;
 
 static void unavailable(void)
 {
-	fputs("Unbound PS1 CD/controller/MDEC/BIOS provider in machine probe\n", stderr);
+	fputs("Unbound PS1 CD/controller/MDEC/card provider in machine probe\n", stderr);
 	abort();
 }
-void (*biosA0[256])() = {[0 ... 255] = unavailable};
-static void (*bios_other[256])() = {[0 ... 255] = unavailable};
-void (**biosB0)() = bios_other;
-void (*biosC0[256 + 128])() = {[0 ... 383] = unavailable};
-void (* const psxHLEt[hleop_count_])() = {[0 ... hleop_count_ - 1] = unavailable};
 
 void SysPrintf(const char *fmt, ...)
 {
@@ -36,13 +31,25 @@ void SysMessage(const char *fmt, ...)
 {
 	va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
 }
-void psxBiosCheckBranch(void) { unavailable(); }
-void psxBiosInit(void) { unavailable(); }
-void psxBiosShutdown(void) { unavailable(); }
-void psxBiosSetupBootState(void) { unavailable(); }
 int BiosBootBypass(void) { unavailable(); return 0; }
 void padReset(void) { unavailable(); }
 void MiscShutdown(void) { unavailable(); }
+int CheckCdrom(void) { unavailable(); return -1; }
+int LoadCdromMainExe(const char *path) { (void)path; unavailable(); return -1; }
+int LoadCdromFile(const char *path, int full, EXE_HEADER *head, u8 *time)
+{ (void)path; (void)full; (void)head; (void)time; unavailable(); return -1; }
+char Mcd1Data[MCD_SIZE], Mcd2Data[MCD_SIZE];
+unsigned char McdDisable[2], McdFlag[2];
+void LoadMcd(int card, char *path) { (void)card; (void)path; unavailable(); }
+void SaveMcd(char *path, char *data, uint32_t adr, int size)
+{ (void)path; (void)data; (void)adr; (void)size; unavailable(); }
+void CreateMcd(char *path) { (void)path; unavailable(); }
+unsigned char PAD1_startPoll(void) { unavailable(); return 0; }
+unsigned char PAD2_startPoll(void) { unavailable(); return 0; }
+unsigned char PAD1_poll(unsigned char value, int *more)
+{ (void)value; (void)more; unavailable(); return 0; }
+unsigned char PAD2_poll(unsigned char value, int *more)
+{ (void)value; (void)more; unavailable(); return 0; }
 
 struct pcsx_probe_frames pcsx_probe_frame_counts;
 static int frames_allowed;

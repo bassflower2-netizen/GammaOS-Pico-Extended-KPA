@@ -20,7 +20,11 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_gpu_bytes", "pcsx_pico_gpu_state", "pcsx_pico_gpu_overlaps",
             "pcsx_pico_gpu_open", "pcsx_pico_gpu_present", "pcsx_pico_gpu_close",
             "pcsx_backend_GPUinit", "pcsx_backend_GPUdmaChain", "pcsx_backend_GPUfreeze",
-            "pcsx_backend_GPUvBlank", "renderer_do_cmd_list", "gpu_state_change", "GPU_vBlank"}
+            "pcsx_backend_GPUvBlank", "renderer_do_cmd_list", "gpu_state_change", "GPU_vBlank",
+            "pcsx_pico_bios_bytes", "pcsx_pico_bios_state", "pcsx_pico_bios_prepare",
+            "pcsx_pico_bios_boot_state", "pcsx_pico_bios_close", "pcsx_pico_hle_uncompress",
+            "psxBiosInit", "psxBiosShutdown", "psxBiosSetupBootState", "psxHLEt", "biosA0", "biosB0", "biosC0",
+            "inflateInit_", "inflate", "inflateEnd", "zcalloc", "zcfree"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
@@ -45,6 +49,20 @@ gpu_imports = {line.split()[-1] for line in (out / "gpu-imports.txt").read_text(
                if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "mmap", "munmap"}.intersection(gpu_imports):
     raise SystemExit("GPU bypasses its caller-owned VRAM mapping callbacks")
+resolved_bios = {"psxBiosInit", "psxBiosShutdown", "psxBiosSetupBootState", "psxHLEt", "biosA0", "biosB0", "biosC0",
+                 "psxBiosCheckBranch", "pcsx_pico_hle_uncompress", "inflateInit_", "inflate", "inflateEnd", "zcalloc", "zcfree"}
+if resolved_bios.intersection(imports) or "uncompress" in imports:
+    raise SystemExit("BIOS HLE or bounded font-inflate providers remain unresolved")
+font_imports = {line.split()[-1] for line in (out / "font-imports.txt").read_text().splitlines()
+                if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "mmap", "munmap", "fopen", "fread", "fclose"}.intersection(font_imports):
+    raise SystemExit("Font initialization bypasses its caller-owned scratch arena")
+if not {"zcalloc", "zcfree"}.issubset(font_imports):
+    raise SystemExit("Missing actual inflater arena allocator bindings")
+bios_imports = {line.split()[-1] for line in (out / "bios-imports.txt").read_text().splitlines()
+                if line.strip() and not line.endswith(":")}
+if "pcsx_pico_hle_uncompress" not in bios_imports or "uncompress" in bios_imports:
+    raise SystemExit("Actual HLE fonts do not use the bounded inflate bridge")
 for symbol in imports:
     if re.match(r"(?:mmap|munmap|mprotect|dlopen|dlsym|pthread_.*|lightrec_.*|psxRec)$", symbol):
         raise SystemExit(f"Unexpected OS/dynarec dependency: {symbol}")
@@ -57,15 +75,16 @@ providers = {
     "fat": [s for s in imports if s == "fat_read"],
     "runtime": [s for s in imports if s.startswith("__") or s in {
         "calloc", "malloc", "free", "memset", "memcpy", "memmove", "strcmp", "strcpy", "abs", "snprintf", "crc32"}],
-    "file_io": [s for s in imports if s in {"fopen", "fread", "fclose"}],
+    "file_io": [s for s in imports if s in {"fopen", "fread", "fclose", "getc", "stdin", "printf"}],
     "machine_frontend": [],
 }
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU; no CD/BIOS backend or runnable overlay",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE; no CD/controller/card/MDEC backend or runnable overlay",
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
     "gpu_allocation": "caller-owned VRAM plus guard region; no backend libc heap/OS map imports",
+    "bios_allocation": "64 KiB caller-owned font-only scratch, released after cold prepare; no BIOS file",
 }, indent=2) + "\n")
 print(f"PCSX native inventory: {len(required)} required exports, {len(imports)} explicit pending imports")

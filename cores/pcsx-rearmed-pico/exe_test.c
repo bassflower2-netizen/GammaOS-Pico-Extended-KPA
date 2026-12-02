@@ -16,6 +16,7 @@
 void pcsx_probe_timing_test(fat_vol *vol);
 void pcsx_probe_spu_test(fat_vol *vol);
 void pcsx_probe_gpu_test(fat_vol *vol);
+void pcsx_probe_bios_test(fat_vol *vol);
 #endif
 
 #define TEXT_BYTES (65536u + 4096u)
@@ -137,6 +138,7 @@ static void interpreter_test(fat_file *file, uint32_t base, unsigned variant)
 {
 	Config.PreciseExceptions = variant & 1u;
 	Config.icache_emulation = variant == 1;
+	psxMemOnIsolate(1); /* cold CPU boot must restore the prior write LUT */
 	assert(!pcsx_pico_boot_exe(file, variant & 1u, 0));
 	assert(psxRegs.pc == base && psxRegs.GPR.n.gp == 0x80018000u);
 	assert(psxRegs.GPR.n.sp == 0x801ff100u && psxRegs.GPR.n.fp == 0x801ff100u);
@@ -188,6 +190,7 @@ int main(int argc, char **argv)
 	pcsx_probe_timing_test(&vol);
 	pcsx_probe_spu_test(&vol);
 	pcsx_probe_gpu_test(&vol);
+	pcsx_probe_bios_test(&vol);
 	{
 		psxRegisters saved = psxRegs;
 		PcsxConfig config = Config;
