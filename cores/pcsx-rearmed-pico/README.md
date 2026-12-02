@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `8ba09f584f8242bb1e8ade46274de43cd5944f05`.
-[Extended run 46967257948](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46967257948)
-passed ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `7b35df4c65c9c0924dc1b5f9de49a51ebe80839e`.
+[Extended run 46979619643](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46979619643)
+passed CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -69,7 +69,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 166 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
+packaging. The inventory now requires 167 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -285,7 +285,7 @@ API, I/O thread or disc allocation is introduced. Optional external PPF/SBI
 patches and subchannel files are disabled; the controller generates its real
 TOC-derived sub-Q. The CRC-16/CCITT helper matches the pinned CRC convention.
 
-This first media interface accepts one raw Mode-2/Form-1 data track only. It
+The original file-only media interface accepts one raw Mode-2/Form-1 data track. It
 checks exact file/sector size, lead-out range, raw sync, requested MSF header,
 mode and duplicated data subheader. It rejects Form-2/audio, malformed headers,
 short reads and out-of-range sectors, and clears failed sector output before
@@ -428,7 +428,8 @@ native inventory and Geolith in
 Its full firmware was still running when that independent follow-up was
 prepared. The HLE CD follow-up and complete firmware/SD are now fully green
 at `cd706f3`; the disc-identity follow-up `1a543bb` and managed ROM bootstrap
-`8ba09f5` subsequently passed complete CI. The latter is the fallback above.
+`8ba09f5` subsequently passed complete CI. CUE follow-up `7b35df4` is now the
+fully green fallback above.
 
 ## Disc preflight, identity and actual controller GetID
 
@@ -539,7 +540,8 @@ workflow. All earlier core/device regressions remain mandatory.
 
 `emu/ps1/ps1_media.c` now opens canonical absolute FAT `.cue` or `.bin` paths.
 Its CUE subset accepts at most 4096 bytes, 384 bytes per line and one relative
-`FILE ... BINARY` with `TRACK 01 MODE2/2352` and a mandatory `INDEX 01 mm:ss:ff`.
+`FILE ... BINARY` with `TRACK 01 MODE1/2352` or `MODE2/2352` and a mandatory
+`INDEX 01 mm:ss:ff`.
 Quoted filenames, spaces, relative subdirectories, CR/LF, tabs, UTF-8 BOM,
 case-insensitive keywords and REM/TITLE/PERFORMER metadata are covered. Paths
 are bounded to 255 bytes, normalize CUE backslashes and stay beneath the CUE
@@ -557,7 +559,7 @@ before cold machine preparation.
 
 Only `PREGAP 00:00:00` is accepted. `INDEX 00` and a nonzero declared PREGAP
 shift TOC geometry in the pinned engine and explicitly reject in this subset.
-Multiple files/tracks, audio/CDDA, MODE1, cooked 2048-byte ISO and other sector
+Multiple files/tracks, audio/CDDA, cooked 2048-byte ISO and other sector
 formats also reject. This is normalized single-data-track CUE support, not a
 general CUE reader or game compatibility claim. The upstream desktop CUE
 parser is not linked: the new implementation uses bounded stack storage and
@@ -583,11 +585,57 @@ and private-LK-header tests pass; production-only link/import, source-pin,
 syntax and mode checks pass. Actual ARM QEMU, native ARM and full firmware/SD
 validation follow this push. No real ROM, BIOS or disc content is included.
 
+## Explicit raw Mode-1 track, ISO and controller integration
+
+`ps1_disc_open_track` adds an explicit raw Mode-1/2352 track beside the existing
+Mode-2/Form-1 path. CUE parsing retains the declared mode in the selected disc.
+Mode is checked for every sector together with sync, normalized logical MSF,
+file-slice bounds and exact read size. A mismatched mode fails and clears the
+read buffer; invalid track arguments preserve the previous output descriptor.
+The legacy file-only open and slice APIs remain Mode-2, with no format guessing.
+Use a `MODE1/2352` CUE to select a Mode-1 BIN. Nothing synthesizes a sector or
+changes its raw header, payload or trailer. EDC/ECC validation, cooked-sector
+reconstruction and mixed-mode tracks remain outside this contract.
+
+The bounded ISO reader now extracts Mode-1 data at raw byte 16, while Mode-2
+data stays at byte 24. Identity, region selection, CNF/EXE, A0 Load/LoadHeader
+and managed ROM bootstrap all use that same reader. `cdra_getStatus` publishes
+the selected mode to the actual controller, including its GetID disc-type byte.
+The existing serial/region checks and absence of an invented identity remain.
+
+`prepare_cdrom.py` checks the same pinned upstream hash and three additional
+unique anchors. The adapted real controller skips its four-byte Mode-1 header
+or twelve-byte Mode-2 header for 2048-byte transfers. Full 2340-byte mode still
+returns the whole sector after sync, including the original trailer. Mode-1
+payload is never treated as an XA subheader by the filter. Trusted backend
+restore reconstructs the matching FIFO size, so an exhausted Mode-1 FIFO does
+not acquire eight phantom bytes. Existing IRQ/timing/DMA3 bounds, raw Mode-2
+behavior, close/reset guards and failure cancellation are retained. The raw
+layouts are described in [PSX-SPX CDROM format](https://psx-spx.consoledev.net/dev/ps1/cdr/cdromformat/).
+
+Original MIPS regressions exercise Mode-1 first/last sectors, 2048-byte DMA,
+mixed CPU FIFO reads and DMA, XA sound/filter flags with deliberately matching
+payload bits, and exact 2340-byte raw output for both modes. They check SD
+failure without stale DMA data, guards, clear/reopen and trusted FIFO state
+replay. Actual GetID runs for unknown, US, JP and EU fixtures in both modes;
+the Mode-1 type byte stays distinct. Mode-1 CUE fixtures retain a skipped
+150-sector prefix and boot the actual HLE ROM in NTSC/PAL, including partial
+body failure, stop/no-retry and cold recovery. All previous CPU/device/card/
+ISO/Mode-2 tests remain mandatory on FAT16 and FAT32. Fixtures contain only
+original generated data, not real discs or BIOS/ROM assets.
+
+Local strict host, standalone loader/private-LK-header, production-only link/
+import, source-pin/adaptation, syntax and mode checks pass. Native inventory
+requires the new actual track provider as export 167 and rejects a remaining
+unresolved track binding. Actual native ARM, ARM QEMU and full KPA/SD results
+are established by this push. PS1 still has no loadable hardware overlay or
+reusable KPA worker; these runtime probes do not claim hardware compatibility.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
-separate data/BSS sizes are rejected. Raw Mode-2/Form-1 and a bounded primary
+separate data/BSS sizes are rejected. Explicit raw Mode-1 and Mode-2/Form-1 and a bounded primary
 ISO executable boot, normalized single-track CUE selection and managed ROM
 bootstrap now work. Actual pregaps, multitrack/CDDA and other sector formats
 remain unsupported; general game/homebrew compatibility is unclaimed.
@@ -596,8 +644,10 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: extend the bounded media geometry to required MODE1/cooked-ISO formats
-and real multitrack/pregap/CDDA layouts, preserving the checked ISO, real
+Next: add explicit cooked-ISO sector input, preserving a documented raw-read
+contract rather than silently treating absent header/trailer bytes as valid.
+Then extend the bounded geometry to real multitrack/pregap/CDDA layouts,
+preserving the checked ISO, real
 controller and managed bootstrap lifecycle. Keep unsupported layouts explicit
 and cover TOC/seek boundaries and media failures with original generated tracks
 before claiming wider disc compatibility. Then add supported CNF thread/event

@@ -38,7 +38,7 @@ static int block(const struct ps1_disc *disc, uint32_t lba, uint8_t *dst)
 	uint8_t raw[PS1_DISC_SECTOR_BYTES];
 	int rc = ps1_disc_read(disc, lba, raw, sizeof(raw));
 	if (rc) return rc == PS1_DISC_IO ? PS1_ISO_IO : PS1_ISO_FORMAT;
-	memcpy(dst, raw + 24, PS1_ISO_BLOCK_BYTES);
+	memcpy(dst, raw + (raw[15] == PS1_DISC_MODE1 ? 16 : 24), PS1_ISO_BLOCK_BYTES);
 	return PS1_ISO_OK;
 }
 static int record(const uint8_t *p, unsigned available, uint32_t blocks,

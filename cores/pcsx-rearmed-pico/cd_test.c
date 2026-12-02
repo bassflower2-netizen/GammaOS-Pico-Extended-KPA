@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Original MIPS CD-command program and synthetic Mode-2/Form-1 sectors only. */
+ * Original MIPS CD-command program and synthetic raw Mode-1/2 data sectors. */
 #include "pcsx_cd.h"
 #include "pcsx_exe.h"
 #include "pcsx_timing.h"
@@ -20,7 +20,8 @@
 #define SECTORS 8u
 #define DEST 0x14000u
 static unsigned bcd(unsigned value) { return value / 10u * 16u + value % 10u; }
-static uint8_t sample(unsigned lba, unsigned i) { return (uint8_t)(lba * 29u + i * 7u + 3u); }
+static uint8_t sample(unsigned lba, unsigned i)
+{ return i == 2 ? 0x44 : (uint8_t)(lba * 29u + i * 7u + 3u); } /* payload must not be an XA filter */
 static void disc_fixture(fat_vol *vol, fat_file *file)
 {
 	uint8_t *data = calloc(SECTORS, PS1_DISC_SECTOR_BYTES);
@@ -30,11 +31,21 @@ static void disc_fixture(fat_vol *vol, fat_file *file)
 		memset(p + 1, 0xff, 10); p[12] = 0; p[13] = 2; p[14] = bcd(lba); p[15] = 2;
 		p[18] = p[22] = 8; /* duplicated data/Form-1 subheader */
 		for (unsigned i = 0; i < 2048; i++) p[24 + i] = sample(lba, i);
+		for (unsigned i = 2072; i < PS1_DISC_SECTOR_BYTES; i++) p[i] = sample(lba, i);
 	}
 	assert(!fat_wr_put(vol, "/roms/ps1", "DATA.BIN", data, SECTORS * PS1_DISC_SECTOR_BYTES));
 	assert(!fat_open(vol, "/roms/ps1/DATA.BIN", file));
-	data[15] = 1;
+	data[15] = 0;
 	assert(!fat_wr_put(vol, "/roms/ps1", "BADCD.BIN", data, SECTORS * PS1_DISC_SECTOR_BYTES));
+	data[15] = 2;
+	for (unsigned lba = 0; lba < SECTORS; lba++) {
+		uint8_t *p = data + lba * PS1_DISC_SECTOR_BYTES;
+		memmove(p + 16, p + 24, 2048); p[15] = 1;
+		memset(p + 2068, 0, 8); /* Mode-1 reserved bytes */
+	}
+	assert(!fat_wr_put(vol, "/roms/ps1", "DATA1.BIN", data, SECTORS * PS1_DISC_SECTOR_BYTES));
+	static const char cue[] = "FILE DATA1.BIN BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\n";
+	assert(!fat_wr_put(vol, "/roms/ps1", "DATA1.CUE", cue, sizeof(cue) - 1));
 	free(data);
 }
 static void put32(uint8_t *p, u32 v)
@@ -62,7 +73,7 @@ static void command(uint8_t *data, unsigned *n, unsigned cmd, unsigned offset)
 {
 	byte(data, n, 0x1801, cmd); irq(data, n, 3); response(data, n, offset); ack(data, n);
 }
-static void program(fat_vol *vol, fat_file *file, unsigned lba, int fail)
+static void program(fat_vol *vol, fat_file *file, unsigned lba, int fail, unsigned mode, unsigned pio)
 {
 	uint8_t data[PS1_EXE_HEADER_BYTES + 4096] = {0};
 	unsigned n = 0;
@@ -73,14 +84,18 @@ static void program(fat_vol *vol, fat_file *file, unsigned lba, int fail)
 	command(data, &n, 1, 0); /* Nop clears sticky shell status */
 	byte(data, &n, 0x1801, 19); irq(data, &n, 3); /* actual GetTN */
 	response(data, &n, 1); response(data, &n, 2); response(data, &n, 3); ack(data, &n);
-	byte(data, &n, 0x1802, 0); command(data, &n, 14, 4); /* 2048-byte mode */
+	byte(data, &n, 0x1802, mode); command(data, &n, 14, 4);
 	byte(data, &n, 0x1802, 0); byte(data, &n, 0x1802, 2); byte(data, &n, 0x1802, bcd(lba));
 	command(data, &n, 2, 5); command(data, &n, 6, 6); /* Setloc, ReadN acknowledgement */
 	irq(data, &n, fail ? 5 : 1); response(data, &n, 7); ack(data, &n); /* DiskError or DataReady */
 	if (!fail) {
 		byte(data, &n, 0x1803, 0x80); /* enable actual sector FIFO */
+		for (unsigned i = 0; i < pio; i++) {
+			emit(data, &n, 0x91091802u); emit(data, &n, 0); emit(data, &n, 0xa2091000u | i);
+		}
 		word(data, &n, 0x10f0, 0x8000); word(data, &n, 0x10f4, 0x7f880000u);
-		word(data, &n, 0x10b0, DEST); word(data, &n, 0x10b4, 512); word(data, &n, 0x10b8, 0x11000000u);
+		unsigned bytes = mode & 0x20 ? 2340u : 2048u;
+		word(data, &n, 0x10b0, DEST + pio); word(data, &n, 0x10b4, (bytes - pio) / 4u); word(data, &n, 0x10b8, 0x11000000u);
 		emit(data, &n, 0x8d0910b8u); emit(data, &n, 0); emit(data, &n, 0x3c0a0100u);
 		emit(data, &n, 0x012a4824u); emit(data, &n, 0x1520fffbu); emit(data, &n, 0);
 	}
@@ -100,25 +115,52 @@ static void video(void *ctx, const struct pcsx_pico_frame *frame)
 static void audio(void *ctx, const int16_t *samples, unsigned frames)
 { (void)ctx; (void)samples; (void)frames; assert(pcsx_pico_cd_close() == PCSX_CD_BUSY); }
 
-static void machine(fat_vol *vol, const fat_file *disc, unsigned lba, int fail)
+/* Probe-only transport of state just emitted by this backend. The native
+ * SaveFuncs provider and external-state validation remain later work. */
+struct cd_state { uint8_t bytes[65536]; unsigned pos, size; };
+static int state_read(void *file, void *dst, u32 bytes)
+{
+	struct cd_state *s = file; assert(s->pos <= s->size && bytes <= s->size - s->pos);
+	memcpy(dst, s->bytes + s->pos, bytes); s->pos += bytes; return (int)bytes;
+}
+static int state_write(void *file, const void *src, u32 bytes)
+{
+	struct cd_state *s = file; assert(s->pos <= sizeof(s->bytes) && bytes <= sizeof(s->bytes) - s->pos);
+	memcpy(s->bytes + s->pos, src, bytes); s->pos += bytes; s->size = s->pos; return (int)bytes;
+}
+static void exhausted_fifo_replay(void)
+{
+	struct cd_state *s = calloc(1, sizeof(*s)); assert(s);
+	struct PcsxSaveFuncs old = SaveFuncs;
+	SaveFuncs.read = state_read; SaveFuncs.write = state_write;
+	assert(!(cdrRead0() & 0x40)); assert(!cdrFreeze(s, 1));
+	cdrWrite0(0); cdrWrite3(0); s->pos = 0;
+	assert(!cdrFreeze(s, 0) && s->pos == s->size && !(cdrRead0() & 0x40));
+	SaveFuncs = old; free(s);
+}
+static void machine(fat_vol *vol, const fat_file *disc, unsigned lba, int fail,
+	unsigned format, unsigned mode, unsigned pio)
 {
 	size_t sb = pcsx_pico_spu_bytes(), gb = pcsx_pico_gpu_bytes();
 	uint8_t *sraw = malloc(sb + 32), *graw = malloc(gb + 128);
 	void *sound = (void *)(((uintptr_t)sraw + 31u) & ~(uintptr_t)15u);
 	void *graphics = (void *)(((uintptr_t)graw + 127u) & ~(uintptr_t)63u);
 	fat_file exe;
-	assert(sraw && graw); program(vol, &exe, lba, fail); assert(!pcsx_pico_boot_exe(&exe, 0, 0));
+	unsigned bytes = mode & 0x20 ? 2340u : 2048u;
+	assert(sraw && graw); program(vol, &exe, lba, fail, mode, pio); assert(!pcsx_pico_boot_exe(&exe, 0, 0));
 	assert(pcsx_pico_cd_open(disc) == PCSX_CD_ARGUMENT);
 	assert(!pcsx_pico_spu_open(sound, sb, audio, NULL)); assert(!pcsx_pico_gpu_open(graphics, gb, video, NULL));
 	fat_file malformed;
 	assert(!fat_open(vol, "/roms/ps1/BADCD.BIN", &malformed));
 	assert(pcsx_pico_cd_open(&malformed) == PCSX_CD_MEDIA && !pcsx_pico_cd_live());
-	assert(!pcsx_pico_cd_open(disc)); pcsx_probe_allow_frames(1);
+	assert(!(format == PS1_DISC_MODE1 ? pcsx_pico_cd_open_path(disc->v, "/roms/ps1/DATA1.CUE") : pcsx_pico_cd_open(disc)));
+	struct CdrStat status; assert(!cdra_getStatus(&status) && status.mode1 == (format == PS1_DISC_MODE1));
+	pcsx_probe_allow_frames(1);
 	assert(pcsx_pico_cd_open(disc) == PCSX_CD_BUSY);
 	assert(pcsx_pico_spu_close() == PCSX_SPU_BUSY && pcsx_pico_gpu_close() == PCSX_GPU_BUSY);
 	assert(pcsx_pico_boot_exe(&exe, 0, 0) == PS1_EXE_ARGUMENT && pcsx_pico_timing_reset(0, 0) < 0);
 	if (fail) ((struct fault *)disc->v->ctx)->fail = 1; /* fail only after first-sector validation */
-	memset(psxRegs.ptrs.psxM + DEST - 16, 0xcc, 2080);
+	memset(psxRegs.ptrs.psxM + DEST - 16, 0xcc, bytes + 32);
 	for (unsigned i = 0; i < 60000 && psxRegs.GPR.r[17] != 0xbeef; i++) {
 		psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
 		/* Idle polling advances to the real next device deadline, dispatching
@@ -130,18 +172,24 @@ static void machine(fat_vol *vol, const fat_file *disc, unsigned lba, int fail)
 	assert(psxHu32(0x1070) & 4); /* actual CD command/data IRQ */
 	if (fail) {
 		assert(psxMu8(0x13007) & 1); assert(!cdra_getBuffer());
-		for (unsigned i = 0; i < 2048; i++) assert(psxMu8(DEST + i) == 0xcc);
+		for (unsigned i = 0; i < bytes; i++) assert(psxMu8(DEST + i) == 0xcc);
 		((struct fault *)disc->v->ctx)->fail = 0;
 	} else {
 		assert(!(psxMu8(0x13007) & 1) && (psxMu8(0x13007) & 0x20));
-		for (unsigned i = 0; i < 2048; i++) assert(psxMu8(DEST + i) == sample(lba, i));
+		if (mode & 0x20) {
+			fat_file original; uint8_t raw[PS1_DISC_SECTOR_BYTES];
+			assert(!fat_open(disc->v, format == PS1_DISC_MODE1 ? "/roms/ps1/DATA1.BIN" : "/roms/ps1/DATA.BIN", &original));
+			assert(fat_read(&original, lba * sizeof(raw), raw, sizeof(raw)) == sizeof(raw));
+			assert(!memcmp(psxRegs.ptrs.psxM + DEST, raw + 12, bytes));
+		} else for (unsigned i = 0; i < bytes; i++) assert(psxMu8(DEST + i) == sample(lba, i));
+		exhausted_fifo_replay(); /* Mode-1 restore must not expose eight phantom bytes */
 		assert(!(psxHu32(0x10b8) & 0x01000000u) && (psxHu32(0x10f4) & (1u << 27)));
 		memset(psxRegs.ptrs.psxM + 0x1ffffc, 0x5c, 68);
 		psxMemWrite32(&psxRegs, 0x1f8010b0, 0x1ffffc); psxMemWrite32(&psxRegs, 0x1f8010b4, 2);
 		psxMemWrite32(&psxRegs, 0x1f8010b8, 0x11000000u);
 		for (unsigned i = 0; i < 68; i++) assert(psxRegs.ptrs.psxM[0x1ffffc + i] == 0x5c);
 	}
-	for (unsigned i = 0; i < 16; i++) assert(psxMu8(DEST - 16 + i) == 0xcc && psxMu8(DEST + 2048 + i) == 0xcc);
+	for (unsigned i = 0; i < 16; i++) assert(psxMu8(DEST - 16 + i) == 0xcc && psxMu8(DEST + bytes + i) == 0xcc);
 	assert(!pcsx_pico_spu_flush(psxRegs.cycle));
 	psxRegs.interrupt |= (1u << PSXINT_CDRDMA) | (1u << PSXINT_GPUDMA);
 	HW_DMA_ICR = SWAPu32((1u << 27) | (1u << 26)); psxHu32ref(0x1070) |= SWAPu32(0x14);
@@ -150,7 +198,8 @@ static void machine(fat_vol *vol, const fat_file *disc, unsigned lba, int fail)
 	assert((psxHu32(0x10f4) & ((1u << 27) | (1u << 26))) == (1u << 26));
 	assert((psxHu32(0x1070) & 0x14) == 0x10);
 	assert(!pcsx_pico_gpu_close()); assert(!pcsx_pico_spu_close());
-	printf("PCSX real MIPS CD commands/FIFO/IRQ/DMA3 passed: LBA=%u error=%d\n", lba, fail);
+	printf("PCSX real MIPS CD commands/FIFO/IRQ/DMA3 passed: LBA=%u error=%d format=%u mode=%02x bytes=%u PIO=%u\n",
+		lba, fail, format, mode, bytes, pio);
 	free(sraw); free(graw);
 }
 void pcsx_probe_cd_test(fat_vol *vol)
@@ -169,8 +218,26 @@ void pcsx_probe_cd_test(fat_vol *vol)
 	assert(!ps1_disc_open(&bad, &image) && ps1_disc_read(&image, 0, raw, sizeof(raw)) == PS1_DISC_FORMAT);
 	for (unsigned i = 0; i < sizeof(raw); i++) assert(!raw[i]);
 	assert(calcCrc((const u8 *)"123456789", 9) == 0xce3cu);
-	machine(vol, &file, 1, 0); machine(vol, &file, 7, 0); /* also clean reopen */
+	saved = image;
+	assert(ps1_disc_open_track(&file, 0, SECTORS, 0, &image) == PS1_DISC_ARGUMENT && !memcmp(&saved, &image, sizeof(image)));
+	assert(ps1_disc_open_track(&file, SECTORS, 1, PS1_DISC_MODE1, &image) == PS1_DISC_FORMAT && !memcmp(&saved, &image, sizeof(image)));
+	assert(ps1_disc_open_track(&file, 1, SECTORS, PS1_DISC_MODE1, &image) == PS1_DISC_FORMAT && !memcmp(&saved, &image, sizeof(image)));
+	assert(ps1_disc_open_track(&file, 0, 0, PS1_DISC_MODE1, &image) == PS1_DISC_FORMAT && !memcmp(&saved, &image, sizeof(image)));
+	assert(!ps1_disc_open_track(&file, 0, SECTORS, PS1_DISC_MODE1, &image));
+	assert(ps1_disc_read(&image, 0, raw, sizeof(raw)) == PS1_DISC_FORMAT);
+	for (unsigned i = 0; i < sizeof(raw); i++) assert(!raw[i]);
+	assert(!fat_open(vol, "/roms/ps1/DATA1.BIN", &bad));
+	assert(!ps1_disc_open_track(&bad, 0, SECTORS, PS1_DISC_MODE1, &image));
+	uint8_t original[PS1_DISC_SECTOR_BYTES];
+	assert(fat_read(&bad, (SECTORS - 1) * sizeof(original), original, sizeof(original)) == sizeof(original));
+	assert(!ps1_disc_read(&image, SECTORS - 1, raw, sizeof(raw)) && !memcmp(raw, original, sizeof(raw)));
+	machine(vol, &file, 1, 0, PS1_DISC_MODE2, 0, 0); machine(vol, &file, 7, 0, PS1_DISC_MODE2, 0, 0); /* clean reopen */
+	machine(vol, &file, 7, 0, PS1_DISC_MODE2, 0x20, 4); /* raw header/data/trailer retained */
+	machine(vol, &file, 0, 0, PS1_DISC_MODE1, 0, 0);
+	machine(vol, &file, 1, 0, PS1_DISC_MODE1, 0x48, 8); /* XA filter/sound must not consume Mode-1 payload */
+	machine(vol, &file, 7, 0, PS1_DISC_MODE1, 0x20, 4);
 	fat_vol broken = *vol; struct fault fault = {vol->rd, vol->ctx, 0, 0};
 	broken.rd = failing_read; broken.ctx = &fault; file.v = &broken;
-	machine(vol, &file, 1, 1); assert(fault.hits);
+	machine(vol, &file, 1, 1, PS1_DISC_MODE2, 0, 0); assert(fault.hits);
+	machine(vol, &file, 1, 1, PS1_DISC_MODE1, 0, 0); assert(fault.hits);
 }

@@ -14,7 +14,7 @@ enum { PCSX_CD_BOOT_IDLE = 0, PCSX_CD_BOOT_ARMED, PCSX_CD_BOOT_LOADING,
  * Close CD before sound/video or cold CPU/clock/HLE reset. */
 int pcsx_pico_cd_open(const fat_file *file);
 /* Selected .cue/.bin path on the same owned machine. Resolves the bounded
- * normalized MODE2 data-track subset and binds its slice to the real CD/ISO
+ * normalized raw MODE1/2352 or MODE2/2352 data track and binds its slice to the real CD/ISO
  * and ROM-bootstrap paths. No media/UI selection is performed in core code. */
 int pcsx_pico_cd_open_path(fat_vol *vol, const char *path);
 int pcsx_pico_cd_live(void);

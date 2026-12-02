@@ -93,8 +93,11 @@ int ps1_cue_parse(const char *text, size_t bytes, struct ps1_cue *out)
 			flags |= 1;
 		} else if (equal(&cmd, "TRACK")) {
 			if (count != 2 || !(flags & 1)) return PS1_ISO_FORMAT;
-			if ((flags & 2) || args[0].quoted || !equal(&args[0], "01") || args[1].quoted || !equal(&args[1], "MODE2/2352"))
+			if ((flags & 2) || args[0].quoted || !equal(&args[0], "01") || args[1].quoted)
 				return PS1_ISO_UNSUPPORTED;
+			if (equal(&args[1], "MODE1/2352")) cue.mode = PS1_DISC_MODE1;
+			else if (equal(&args[1], "MODE2/2352")) cue.mode = PS1_DISC_MODE2;
+			else return PS1_ISO_UNSUPPORTED;
 			flags |= 2;
 		} else if (equal(&cmd, "INDEX")) {
 			uint32_t frames;
@@ -148,7 +151,7 @@ int ps1_media_open(fat_vol *vol, const char *path, struct ps1_disc *out)
 		if (fat_open(vol, resolved, &track)) return PS1_ISO_IO;
 		uint32_t total = track.size / PS1_DISC_SECTOR_BYTES;
 		if (cue.index01 >= total) return PS1_ISO_FORMAT;
-		rc = ps1_disc_open_slice(&track, cue.index01, total - cue.index01, &disc);
+		rc = ps1_disc_open_track(&track, cue.index01, total - cue.index01, cue.mode, &disc);
 	} else rc = ps1_disc_open(&selected, &disc);
 	if (rc) return disc_result(rc);
 	rc = ps1_disc_read(&disc, 0, raw, sizeof(raw));

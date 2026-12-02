@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bound the pinned CD controller's DMA3 fill as well as its sector copy."""
+"""Bind raw Mode-1/2 FIFO geometry and bound the pinned controller's DMA3."""
 import hashlib
 import json
 from pathlib import Path
@@ -22,5 +22,20 @@ text = text.replace(old, old + """
 \t\t\t\treturn;
 \t\t\t}
 """)
+# The fixed desktop data offset assumes an XA subheader. Raw Mode-1 has no
+# subheader: retain its header/trailer for 2340-byte mode, skip only four
+# bytes after sync for 2048-byte mode, and do not filter arbitrary payload as XA.
+patches = [
+    ("\t\t\t\tcdr.FifoOffset = 12;\n\t\t\t\tcdr.FifoSize = 2048 + 12;",
+     "\t\t\t\tcdr.FifoOffset = cdr.Transfer[3] == 1 ? 4 : 12;\n\t\t\t\tcdr.FifoSize = 2048 + cdr.FifoOffset;"),
+    ("\t\tcdr.FifoSize = (cdr.Mode & MODE_SIZE_2340) ? 2340 : 2048 + 12;",
+     "\t\tcdr.FifoSize = (cdr.Mode & MODE_SIZE_2340) ? 2340 : 2048 + (cdr.Transfer[3] == 1 ? 4 : 12);"),
+    ("\tif ((cdr.Mode & MODE_SF) && (subhdr->mode & 0x44) == 0x44) // according to nocash",
+     "\tif ((cdr.Mode & MODE_SF) && buf[3] == 2 && (subhdr->mode & 0x44) == 0x44) // XA subheader only"),
+]
+for old, new in patches:
+    if text.count(old) != 1:
+        raise SystemExit("CD Mode-1 FIFO/filter adaptation anchor changed")
+    text = text.replace(old, new)
 out.write_text("/* Native adaptation; see prepare_cdrom.py and upstream.json. */\n" + text)
-print("Pinned CD controller command/FIFO/IRQ/DMA3 retained; copy and filler RAM bounds enforced")
+print("Pinned CD controller command/FIFO/IRQ/DMA3 retained; raw Mode-1 FIFO/filter and complete RAM bounds enforced")

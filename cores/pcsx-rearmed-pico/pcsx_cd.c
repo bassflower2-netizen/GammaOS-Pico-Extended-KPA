@@ -285,6 +285,7 @@ int cdra_getStatus(struct CdrStat *status)
 	status->Type = live ? CDRT_DATA : CDRT_UNKNOWN;
 	status->Status = live ? 0 : 0x10;
 	status->nodisk = !live;
+	status->mode1 = live && image.mode == PS1_DISC_MODE1;
 	return 0;
 }
 int cdra_readTrack(const unsigned char *time)
