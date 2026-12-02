@@ -24,6 +24,7 @@
 #include <kernel/thread.h>
 #include <kernel/event.h>
 #include "../gba/emu_stack.h"
+#include "../gba/emu_ownership.h"
 #include "../gba/rom_archive.h"   /* RA_ERR_START */
 
 /* ---- LK / driver primitives (externs; no LK headers here) ---- */
@@ -1238,7 +1239,7 @@ static int genesis_thread_fn(void *arg)
 
 /* Called from emu_thread's ROM-select dispatch. Runs the game on the genesis_emu thread and blocks
  * here until it returns to the selector (AYA). */
-void genesis_sd_session(fat_vol *vol, const gba_rom_entry *rom)
+static void genesis_sd_session_run(fat_vol *vol, const gba_rom_entry *rom)
 {
 	if (!s_gen_thread) {
 		event_init(&s_gen_kick, false, EVENT_FLAG_AUTOUNSIGNAL);
@@ -1257,7 +1258,7 @@ void genesis_sd_session(fat_vol *vol, const gba_rom_entry *rom)
 
 /* Headless benchmark of `rom` for `frames` uncapped frames on the genesis_emu thread (stack-safe).
  * Blocks until done; results land in the g_gen_dbg_bench_* globals (read via `oem gen-bench`). */
-void genesis_sd_bench(fat_vol *vol, const gba_rom_entry *rom, int frames)
+static void genesis_sd_bench_run(fat_vol *vol, const gba_rom_entry *rom, int frames)
 {
 	if (!s_gen_thread) {
 		event_init(&s_gen_kick, false, EVENT_FLAG_AUTOUNSIGNAL);
@@ -1272,4 +1273,26 @@ void genesis_sd_bench(fat_vol *vol, const gba_rom_entry *rom, int frames)
 	s_gen_rom = rom;
 	event_signal(&s_gen_kick, false);
 	event_wait(&s_gen_done);
+}
+
+/* Keep admission through creation failures, inline fallbacks and done. */
+void genesis_sd_session(fat_vol *volume, const gba_rom_entry *entry)
+{
+    if (!emu_core_acquire(EMU_CORE_GENESIS)) {
+        gba_rom_set_error(RA_ERR_START);
+        return;
+    }
+    genesis_sd_session_run(volume, entry);
+    emu_core_release(EMU_CORE_GENESIS);
+}
+
+/* Keep admission through creation failures, inline fallbacks and done. */
+void genesis_sd_bench(fat_vol *volume, const gba_rom_entry *entry, int frames)
+{
+    if (!emu_core_acquire(EMU_CORE_GENESIS)) {
+        gba_rom_set_error(RA_ERR_START);
+        return;
+    }
+    genesis_sd_bench_run(volume, entry, frames);
+    emu_core_release(EMU_CORE_GENESIS);
 }

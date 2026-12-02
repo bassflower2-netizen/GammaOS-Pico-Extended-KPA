@@ -14,6 +14,7 @@
 #include "../gba/card_writer.h"
 #include "../gba/pico_state_shot.h"
 #include "../gba/emu_stack.h"
+#include "../gba/emu_ownership.h"
 #include <kernel/event.h>
 
 #define ROM_BUF ((unsigned char *)0x52C00000u)
@@ -297,7 +298,7 @@ static int run(void *arg)
     for(;;) { event_wait(&kick); session_body(); event_signal(&done,false); }
     return 0;
 }
-void handy_sd_session(fat_vol *v,const gba_rom_entry *r)
+static void handy_sd_session_run(fat_vol *v,const gba_rom_entry *r)
 {
     if(!worker) {
         void *s=ayaneo_emu_stack(EMU_STACK_LYNX,262144);
@@ -311,4 +312,15 @@ void handy_sd_session(fat_vol *v,const gba_rom_entry *r)
     vol=v; rom=r;
     event_signal(&kick,false); event_wait(&done);
     vol=0; rom=0;
+}
+
+/* Keep admission through creation failures, inline fallbacks and done. */
+void handy_sd_session(fat_vol *volume, const gba_rom_entry *entry)
+{
+    if (!emu_core_acquire(EMU_CORE_LYNX)) {
+        gba_rom_set_error(RA_ERR_START);
+        return;
+    }
+    handy_sd_session_run(volume, entry);
+    emu_core_release(EMU_CORE_LYNX);
 }

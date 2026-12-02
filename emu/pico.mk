@@ -44,6 +44,10 @@ OBJS += emu/nes/nes_sd_run.o
 OBJS += emu/lynx/handy_core_loader.o emu/lynx/handy_sd_run.o
 OBJS += emu/pce/pce_core_loader.o emu/pce/pce_sd_run.o emu/pce/pce_sd_io.o
 OBJS += emu/neo/geo_core_loader.o emu/neo/geo_video.o emu/neo/geo_session.o emu/neo/geo_lk_host.o emu/neo/geo_cart_path.o
+ifeq ($(KONKR_KPA),yes)
+OBJS += emu/gba/emu_ownership.o emu/neo/geo_kpa_owner.o
+$(BUILDDIR)/emu/neo/geo_kpa_owner.o: CFLAGS += -Os
+endif
 $(BUILDDIR)/emu/neo/geo_lk_host.o: CFLAGS += -Os
 $(BUILDDIR)/emu/neo/geo_session.o: CFLAGS += -Os
 $(BUILDDIR)/emu/neo/geo_core_loader.o: CFLAGS += -Os

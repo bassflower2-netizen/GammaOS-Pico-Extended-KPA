@@ -30,6 +30,7 @@
 #include <kernel/thread.h>
 #include <kernel/event.h>
 #include "../gba/emu_stack.h"
+#include "../gba/emu_ownership.h"
 #include "../gba/rom_archive.h"   /* RA_ERR_START */
 
 /* ---- LK / driver primitives (externs; no LK headers here) ---- */
@@ -1569,7 +1570,7 @@ static int gbc_thread_fn(void *arg)
 
 /* Called from emu_thread's ROM-select dispatch. Runs the game on the gbc_emu thread
  * and blocks here until it returns to the selector (AYA). */
-void gbc_sd_session(fat_vol *vol, const gba_rom_entry *rom)
+static void gbc_sd_session_run(fat_vol *vol, const gba_rom_entry *rom)
 {
 	if (!s_gbc_thread) {
 		event_init(&s_gbc_kick, false, EVENT_FLAG_AUTOUNSIGNAL);
@@ -1583,4 +1584,15 @@ void gbc_sd_session(fat_vol *vol, const gba_rom_entry *rom)
 	s_gbc_rom = rom;
 	event_signal(&s_gbc_kick, false);   /* start the session on the emu thread */
 	event_wait(&s_gbc_done);            /* block until it returns to the selector */
+}
+
+/* Keep admission through creation failures, inline fallbacks and done. */
+void gbc_sd_session(fat_vol *volume, const gba_rom_entry *entry)
+{
+    if (!emu_core_acquire(EMU_CORE_GBC)) {
+        gba_rom_set_error(RA_ERR_START);
+        return;
+    }
+    gbc_sd_session_run(volume, entry);
+    emu_core_release(EMU_CORE_GBC);
 }

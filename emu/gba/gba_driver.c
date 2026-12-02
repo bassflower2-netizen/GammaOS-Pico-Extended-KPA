@@ -885,6 +885,7 @@ volatile unsigned int g_dbg_emu_frame_us;   /* last run_one_frame duration (us) 
 /* run exactly one frame: kick the CPU thread and block until it yields back */
 static void run_one_frame(void)
 {
+	if (!emu_core_acquire(EMU_CORE_GBA)) return;
 	static unsigned int win0, cnt;
 	unsigned int t0 = gpt4_get_current_tick(), t1;
 	if (s_gba_np)
@@ -893,6 +894,7 @@ static void run_one_frame(void)
 	event_signal(&ev_cpu, false);
 	event_wait(&ev_main);
 	gba_core_post_frame();		/* drain audio */
+	emu_core_release(EMU_CORE_GBA);
 	t1 = gpt4_get_current_tick();
 	g_dbg_emu_frame_us = (t1 - t0) / 13u;
 	g_dbg_emu_total++;
@@ -2305,6 +2307,7 @@ void ayaneo_gba_fault_screen(const char *msg, unsigned pc, unsigned addr, unsign
 #include "gba_sd_save.h"
 #include "pico_state_shot.h"   /* each state's picture and time, for the Suspend Point List */
 #include "core_file.h"
+#include "emu_ownership.h"
 extern const struct gba_core_exports *gba_core_load_file(fat_vol *v, const char *path);	/* gba_core_loader.c: from the card */
 extern volatile int g_gba_core_err;	/* gba_core_loader.c: why the last load failed (core_file.h) */
 /* SD flow state, shared between the boot gate and emu_thread. s_sd_mode=1 makes

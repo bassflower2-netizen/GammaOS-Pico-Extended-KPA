@@ -213,3 +213,9 @@ The Extended workflow now builds the native overlay at the firmware commit, runs
 When the card contains a valid Geolith blob, the SD frontend reserves a mapped 256 MiB prefix of the largest high-DRAM island before rewind exposes its buffers. The allocation lies above every fixed frontend window and outside the radio DMA region, with the same per-SKU preloader-map and 32-bit checks as rewind. It stays out of rewind's ring and destructive selftests throughout the boot. The remaining first island keeps at least 128 MiB. Cards without the blob, insufficient memory and late requests retain the ordinary rewind allocation.
 
 The regression compiles the real platform mapper and supplies synthetic preloader maps and MMU calls. It covers the radio hole, 4 GiB ceiling, missing capacity, mapping failure and late requests. The platform worker ownership handoff and menu dispatch are the next steps. Hardware verification remains pending.
+
+## KPA worker admission and Geolith owner
+
+All emulator sessions and the NES/Genesis benchmark entry points now hold one KPA admission through their worker's done event, including inline fallbacks and failed thread creation. GBA holds it around its frame handoff, so its CPU is parked at vblank before another session can claim the overlay. The KPA Geolith owner acquires that admission and passes the boot-reserved arena and still-live frontend/radio ranges to `geo_lk_begin_owned`. The bridge releases admission after close and output restoration, and also on failed launch.
+
+The owner regression drives the real callbacks and admission code with every competing core, missing reservation and failed launch. Existing LK bridge and native ARM runtime regressions continue to cover the actual session. The next step is a Neo Geo session worker and menu/scanner dispatch. Hardware verification remains pending.

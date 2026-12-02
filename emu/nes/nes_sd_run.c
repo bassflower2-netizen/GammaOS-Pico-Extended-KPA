@@ -25,6 +25,7 @@
 #include <kernel/thread.h>
 #include <kernel/event.h>
 #include "../gba/emu_stack.h"
+#include "../gba/emu_ownership.h"
 #include "../gba/rom_archive.h"   /* RA_ERR_START */
 
 /* ---- LK / driver primitives (externs; no LK headers here) ---- */
@@ -1253,7 +1254,7 @@ static int nes_thread_fn(void *arg)
 
 /* Called from emu_thread's ROM-select dispatch. Runs the game on the nes_emu thread and blocks
  * here until it returns to the selector (AYA). */
-void nes_sd_session(fat_vol *vol, const gba_rom_entry *rom)
+static void nes_sd_session_run(fat_vol *vol, const gba_rom_entry *rom)
 {
 	if (!s_nes_thread) {
 		event_init(&s_nes_kick, false, EVENT_FLAG_AUTOUNSIGNAL);
@@ -1272,7 +1273,7 @@ void nes_sd_session(fat_vol *vol, const gba_rom_entry *rom)
 
 /* Headless benchmark of `rom` for `frames` uncapped frames on the nes_emu thread (stack-safe).
  * Blocks until done; results land in the g_nes_dbg_bench_* globals. */
-void nes_sd_bench(fat_vol *vol, const gba_rom_entry *rom, int frames)
+static void nes_sd_bench_run(fat_vol *vol, const gba_rom_entry *rom, int frames)
 {
 	if (!s_nes_thread) {
 		event_init(&s_nes_kick, false, EVENT_FLAG_AUTOUNSIGNAL);
@@ -1287,4 +1288,26 @@ void nes_sd_bench(fat_vol *vol, const gba_rom_entry *rom, int frames)
 	s_nes_rom = rom;
 	event_signal(&s_nes_kick, false);
 	event_wait(&s_nes_done);
+}
+
+/* Keep admission through creation failures, inline fallbacks and done. */
+void nes_sd_session(fat_vol *volume, const gba_rom_entry *entry)
+{
+    if (!emu_core_acquire(EMU_CORE_NES)) {
+        gba_rom_set_error(RA_ERR_START);
+        return;
+    }
+    nes_sd_session_run(volume, entry);
+    emu_core_release(EMU_CORE_NES);
+}
+
+/* Keep admission through creation failures, inline fallbacks and done. */
+void nes_sd_bench(fat_vol *volume, const gba_rom_entry *entry, int frames)
+{
+    if (!emu_core_acquire(EMU_CORE_NES)) {
+        gba_rom_set_error(RA_ERR_START);
+        return;
+    }
+    nes_sd_bench_run(volume, entry, frames);
+    emu_core_release(EMU_CORE_NES);
 }

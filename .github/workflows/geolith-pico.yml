@@ -193,6 +193,8 @@ jobs:
         run: python3 cores/geolith-pico/native_objects.py geo-upstream "$RUNNER_TEMP/geolith-native" "$RUNNER_TEMP/zlib-native"
       - name: Test KPA boot arena reservation against the real mapper
         run: bash cores/geolith-pico/test_rewind_arena.sh
+      - name: Test KPA worker exclusion and reserved arena ownership
+        run: bash cores/geolith-pico/test_kpa_owner.sh
       - name: Test checked LK bridge with mocked hardware
         run: |
           gcc -std=c11 -Wall -Wextra -Werror -Wno-unused-parameter -ffunction-sections -fdata-sections -Icores/geolith-pico/test_include cores/geolith-pico/lk_host_test.c emu/neo/geo_lk_host.c -Wl,--gc-sections -o "$RUNNER_TEMP/geo-lk-host-test"

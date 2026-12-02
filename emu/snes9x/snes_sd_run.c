@@ -28,6 +28,7 @@
 #include <kernel/thread.h>
 #include <kernel/event.h>
 #include "../gba/emu_stack.h"
+#include "../gba/emu_ownership.h"
 #include "../gba/rom_archive.h"   /* RA_ERR_START */
 extern const char *ayaneo_strobe_name(int b);
 
@@ -1626,7 +1627,7 @@ static int snes_thread_fn(void *arg)
 	return 0;
 }
 
-void snes_sd_session(fat_vol *vol, const gba_rom_entry *rom)
+static void snes_sd_session_run(fat_vol *vol, const gba_rom_entry *rom)
 {
 	s_snes_vol = vol; s_snes_rom = rom;
 #if defined(KONKR_BLOCK)
@@ -1657,4 +1658,15 @@ void snes_sd_session(fat_vol *vol, const gba_rom_entry *rom)
 #endif
 
 	event_wait(&s_snes_done);
+}
+
+/* Keep admission through creation failures, inline fallbacks and done. */
+void snes_sd_session(fat_vol *volume, const gba_rom_entry *entry)
+{
+    if (!emu_core_acquire(EMU_CORE_SNES)) {
+        gba_rom_set_error(RA_ERR_START);
+        return;
+    }
+    snes_sd_session_run(volume, entry);
+    emu_core_release(EMU_CORE_SNES);
 }
