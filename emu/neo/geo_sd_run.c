@@ -167,8 +167,14 @@ static void session_body(void)
     {
         char extension[4];
         int resume=gba_launch_state(extension);
-        if(resume && !HELD(pico_input_raw(),PB_B) && !strcmp(extension,"sus"))
-            (void)geo_session_resume();
+        if(resume && !HELD(pico_input_raw(),PB_B)) {
+            if(!strcmp(extension,"sus")) (void)geo_session_resume();
+            else if(extension[0]=='s' && extension[1]=='t' &&
+                    extension[2]>='0' && extension[2]<='9' && !extension[3]) {
+                slot=extension[2]-'0';
+                (void)geo_session_load(slot);
+            }
+        }
     }
     while(!exit_game) {
         ayaneo_joypad_poll();

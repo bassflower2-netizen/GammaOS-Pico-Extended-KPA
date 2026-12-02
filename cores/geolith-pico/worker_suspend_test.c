@@ -5,6 +5,8 @@
 static char trace[128];
 static unsigned used,raw;
 static int pending,power_request,save_error,launches,manual_calls;
+static int loaded_slot;
+static const char *request_extension="sus";
 static void record(char c) { assert(used+1<sizeof trace);trace[used++]=c;trace[used]=0; }
 volatile int g_genesis_aspect,g_genesis_filter,g_dbg_igm_toggle,g_dbg_force_close;
 volatile unsigned g_genesis_aspect_x1000;
@@ -18,11 +20,11 @@ void geo_lk_end(void) { record('E'); }
 int geo_session_resume(void) { record('R');return -3; } /* missing: freshly opened game */
 int geo_session_suspend(void) { record('S');return save_error; }
 int geo_session_save(int32_t n) { (void)n;++manual_calls;return 0; }
-int geo_session_load(int32_t n) { (void)n;++manual_calls;return 0; }
+int geo_session_load(int32_t n) { loaded_slot=n;++manual_calls;record('L');return 0; }
 int geo_session_reset(void) { return 0; }
 int geo_session_frame(uint16_t a,uint16_t b) { assert(!a&&!b);record('V');return 0; }
 int geo_session_present(void) { return 0; }
-int gba_launch_state(char *ext) { ++launches;memcpy(ext,"sus",4);return pending; }
+int gba_launch_state(char *ext) { ++launches;memcpy(ext,request_extension,4);return pending; }
 void gba_rom_set_error(int error) { (void)error;assert(0); }
 unsigned pico_input_raw(void) { return raw; }
 unsigned pico_input_pad(void) { return 0; }
@@ -62,16 +64,22 @@ void card_writer_flush(void) {}
 int priamry_display_wait_for_vsync(void) { return 0; }
 void ayaneo_fps_tick(void) {}
 
-static void run_case(int resume,unsigned buttons,int power,int fail,const char *expected)
+static void run_request(int resume,unsigned buttons,int power,int fail,
+                        const char *extension,int expected_load,const char *expected)
 {
     used=0;trace[0]=0;launches=manual_calls=0;
+    request_extension=extension;loaded_slot=-1;
     pending=resume;raw=buttons;power_request=power;save_error=fail;
     vol=&card;rom=&game;launch_mode=1;
     session_body();
-    assert(launches==1&&!manual_calls);
+    assert(launches==1&&manual_calls==(expected_load>=0));
+    assert(loaded_slot==expected_load);
+    if(expected_load>=0) assert(slot==expected_load);
     if(strcmp(trace,expected))fprintf(stderr,"got %s expected %s\n",trace,expected);
     assert(!strcmp(trace,expected));
 }
+static void run_case(int resume,unsigned buttons,int power,int fail,const char *expected)
+{ run_request(resume,buttons,power,fail,"sus",-1,expected); }
 int main(void)
 {
     run_case(1,0,0,0,"BRSE");
@@ -79,6 +87,12 @@ int main(void)
     run_case(0,0,0,0,"BSE");
     run_case(1,0,1,0,"BRVSEMTFP");
     run_case(1,0,1,-1,"BRVSECTFP"); /* no boot resume mark after failed save */
+    run_request(1,0,0,0,"st0",0,"BLSE");
+    run_request(1,0,0,0,"st7",7,"BLSE");
+    run_request(1,0,0,0,"st9",9,"BLSE");
+    run_request(1,1u<<PB_B,0,0,"st7",-1,"BSE");
+    run_request(0,0,0,0,"st7",-1,"BSE");
+    run_request(1,0,0,0,"stx",-1,"BSE");
     puts("Neo Geo worker suspend/resume ordering and manual-slot isolation passed");
     return 0;
 }

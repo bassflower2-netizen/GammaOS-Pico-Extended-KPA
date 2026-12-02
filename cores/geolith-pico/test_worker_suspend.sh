@@ -3,7 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$work/include/kernel"
+mkdir -p "$work/include/kernel" "$work/include/platform"
+# Keep the production board API without adding LK's libc headers to a host
+# compiler's search path (LK stdio is not the host stdio used by this test).
+cp include/platform/ayaneo_volume_input.h "$work/include/platform/"
 cat > "$work/include/kernel/thread.h" <<'H'
 #include <stdbool.h>
 typedef struct thread thread_t;
@@ -23,6 +26,6 @@ void event_wait(event_t *);
 void event_signal(event_t *,bool);
 H
 "${CC:-cc}" -std=c99 -O2 -Wall -Wextra -Werror -DKONKR_KPA \
-    -ffunction-sections -fdata-sections -I"$work/include" -Iinclude \
+    -ffunction-sections -fdata-sections -I"$work/include" \
     cores/geolith-pico/worker_suspend_test.c -Wl,--gc-sections -o "$work/worker-test"
 "$work/worker-test"
