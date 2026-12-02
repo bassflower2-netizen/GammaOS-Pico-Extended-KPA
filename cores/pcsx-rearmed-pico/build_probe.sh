@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# CPU/memory/GTE port stage, not a loadable or flashable emulator image.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+src=${1:?usage: build_probe.sh UPSTREAM OUTPUT_DIRECTORY host|arm-linux|native}
+out=${2:?missing output directory}
+mode=${3:?missing mode}
+src=$(cd "$src" && pwd)
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+cd "$root"
+python3 cores/pcsx-rearmed-pico/verify_source.py "$src"
+arch=()
+case "$mode" in
+  host) prefix=; compiler=${CC:-gcc} ;;
+  arm-linux) prefix=${ARM_LINUX_PREFIX:-arm-linux-gnueabi-}; compiler=${prefix}gcc
+    arch=(-marm -march=armv7-a -mfloat-abi=soft) ;;
+  native) prefix=${CROSS_COMPILE:-arm-none-eabi-}; compiler=${prefix}gcc
+    arch=(-marm -march=armv7-a -mfloat-abi=soft) ;;
+  *) echo "Unknown mode: $mode" >&2; exit 2 ;;
+esac
+common=(-std=gnu99 -O2 -g -Wall -ffreestanding -fno-builtin
+  -ffunction-sections -fdata-sections -DDRC_DISABLE -DP_HAVE_MMAP=0
+  -DP_HAVE_POSIX_MEMALIGN=0 -I"$src/include" -I"$src/libpcsxcore"
+  -I"$root/include/lib")
+objects=()
+for unit in r3000a psxmem psxinterpreter gte gte_nf gte_divider; do
+  "$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/$unit.c" -o "$out/$unit.o"
+  objects+=("$out/$unit.o")
+done
+if [[ "$mode" != host ]]; then
+  for unit in gte_arm gte_nf_arm; do
+    "$compiler" "${arch[@]}" -I"$src/include" -c "$src/libpcsxcore/$unit.S" -o "$out/$unit.o"
+    objects+=("$out/$unit.o")
+  done
+fi
+# System-header treatment is limited to the unmodified upstream headers. Our
+# adapter, loader, harness and the real FAT implementation keep strict warnings.
+own=(-std=gnu99 -O2 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections
+  -DDRC_DISABLE -isystem "$src/include" -isystem "$src/libpcsxcore")
+for path in cores/pcsx-rearmed-pico/pcsx_exe.c emu/ps1/ps1_exe.c; do
+  unit=$(basename "$path" .c)
+  "$compiler" "${arch[@]}" "${own[@]}" -ffreestanding -fno-builtin -c "$path" -o "$out/$unit.o"
+  objects+=("$out/$unit.o")
+done
+if [[ "$mode" == native ]]; then
+  "${prefix}ld" -r "${objects[@]}" -o "$out/pcsx-cpu-NOT-FOR-FLASHING.o"
+  "${prefix}nm" -u "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/imports.txt"
+  "${prefix}nm" --defined-only "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/exports.txt"
+  "${prefix}readelf" -h -A "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/elf.txt"
+  python3 cores/pcsx-rearmed-pico/check_inventory.py "$out"
+  cp cores/pcsx-rearmed-pico/upstream.json "$src/COPYING" "$out/"
+  echo 'PCSX ARM freestanding CPU/memory/GTE and FAT EXE adapter inventory passed'
+  exit 0
+fi
+for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe_test.c \
+  emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c; do
+  unit=$(basename "$path" .c)
+  "$compiler" "${arch[@]}" "${own[@]}" -DFAT_WR_HOST_TEST -DPCSX_INTERPRETER_TEST -pthread \
+    -c "$path" -o "$out/$unit.o"
+  objects+=("$out/$unit.o")
+done
+link=()
+runner=()
+if [[ "$mode" == arm-linux ]]; then
+  link=(-static)
+  runner=(qemu-arm)
+fi
+"$compiler" "${arch[@]}" "${link[@]}" -pthread -Wl,--gc-sections \
+  "${objects[@]}" -o "$out/pcsx-exe-probe"
+for bits in 16 32; do
+  python3 cores/geolith-pico/frontend_fixture.py "$out/fat$bits.img" "$bits"
+  timeout 30 "${runner[@]}" "$out/pcsx-exe-probe" "$out/fat$bits.img"
+done

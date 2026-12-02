@@ -289,3 +289,19 @@ Classic's existing four-card Suspend Point List now resolves Neo Geo's hashed fi
 Validation: real FAT16/FAT32 storage/device tests pass with mode-separated index publication and malformed-record checks. Frontend tests exercise actual FAT identity resolution, native directory/key mapping, missing states, exact-size checks, thumbnail routing, archive rejection and retained non-KPA/other-core scanning. The production worker regression passes with thumbnail timing checks, including no image on a zero-frame exit and no image after a failed state save. C syntax and both workflow/shell files are checked locally. CI additionally remounts the real ARM overlay's output and verifies that the frontend can read the published key and state length; complete firmware/ARM-QEMU results for this commit are pending. No actual ROM/BIOS files or generated card images are included, and no device was flashed.
 
 Next executable step: after these complete builds pass, begin the PS1 port with a pinned ARM-capable engine and a freestanding object/import inventory wired into the Extended build. Establish a synthetic BIOS-free executable test before assigning its KPA memory/worker/launcher, then integrate CD I/O, input, saves and both menu themes. Saturn follows PS1. The consolidated download/recovery candidate and hardware verification remain pending.
+
+## Neo Geo index verified; PS1 integration started
+
+Both workflows at `7c29f6c7df6465bd3b17217742327103de5514b5` are green:
+[Extended firmware 46845356474](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46845356474)
+and [Geolith probes 46845356620](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46845356620).
+The actual ARM overlay publishes its index and survives the state/remount tests;
+the complete firmware and both resource packs build. This is the new fully green
+fallback. No hardware run is claimed.
+
+The next port now starts in [pcsx-rearmed-pico](../pcsx-rearmed-pico/README.md):
+a bounded production FAT PS-X EXE loader is connected to the pinned real PCSX
+interpreter, with host/ARM CPU execution and freestanding import inventory in
+the Extended CI. PS1 machine/video/audio, device worker and menus remain next;
+Saturn and the consolidated test candidate follow. Existing Neo Geo and other
+cores are retained. The new commit's ARM/full firmware CI is pending.

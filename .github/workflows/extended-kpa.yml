@@ -17,12 +17,58 @@ on:
 permissions:
   contents: read
 jobs:
+  ps1:
+    name: PS1 CPU and FAT EXE (${{ matrix.mode }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [host, arm-linux, native]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: libretro/pcsx_rearmed
+          ref: 921faa093e588c892d702b96419af2196f3d08dc
+          path: pcsx-upstream
+          persist-credentials: false
+      - name: Install CPU probe toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc make python3 gcc-arm-linux-gnueabi libc6-dev-armel-cross gcc-arm-none-eabi libnewlib-arm-none-eabi binutils-arm-none-eabi qemu-user
+      - name: Verify script modes and syntax
+        run: |
+          test -x cores/pcsx-rearmed-pico/test_loader.sh
+          test -x cores/pcsx-rearmed-pico/build_probe.sh
+          bash -n cores/pcsx-rearmed-pico/test_loader.sh cores/pcsx-rearmed-pico/build_probe.sh
+          python3 -m py_compile cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py
+      - name: Test loader and rejection paths on FAT16 and FAT32
+        if: matrix.mode == 'host'
+        run: bash cores/pcsx-rearmed-pico/test_loader.sh "$RUNNER_TEMP/ps1-loader"
+      - name: Build pinned CPU and execute the original BIOS-free fixture
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
+        run: bash cores/pcsx-rearmed-pico/build_probe.sh pcsx-upstream "$RUNNER_TEMP/ps1-probe" "$PROBE_MODE"
+      - uses: actions/upload-artifact@v4
+        if: matrix.mode == 'native'
+        with:
+          name: PCSX-native-CPU-inventory-NOT-FOR-FLASHING
+          path: |
+            ${{ runner.temp }}/ps1-probe/pcsx-cpu-NOT-FOR-FLASHING.o
+            ${{ runner.temp }}/ps1-probe/imports.txt
+            ${{ runner.temp }}/ps1-probe/exports.txt
+            ${{ runner.temp }}/ps1-probe/elf.txt
+            ${{ runner.temp }}/ps1-probe/providers.json
+            ${{ runner.temp }}/ps1-probe/upstream.json
+            ${{ runner.temp }}/ps1-probe/COPYING
+          if-no-files-found: error
   geolith:
     uses: ./.github/workflows/geolith-pico.yml
     with:
       package_core: true
   build:
-    needs: geolith
+    needs: [geolith, ps1]
     # Match the upstream core CI: GCC 10.3-2021.07 and newlib 3.3.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -115,6 +161,7 @@ jobs:
           test -s build-k85v1_64_kpa/emu/gba/emu_ownership.o
           test -s build-k85v1_64_kpa/emu/neo/geo_sd_run.o
           test -s build-k85v1_64_kpa/emu/neo/geo_state_menu.o
+          test -s build-k85v1_64_kpa/emu/ps1/ps1_exe.o
           test -s build-k85v1_64_kpa/cores/geolith-pico/sd_save.o
           test -s build-k85v1_64_kpa/emu/neo/geo_kpa_owner.o
           test -s build-k85v1_64_kpa/emu/neo/geo_lk_host.o
