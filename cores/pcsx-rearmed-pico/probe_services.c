@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Probe-only backend providers. CPU/MMIO/timers/IRQs use the actual engine.
- * Raster callback tests count notifications explicitly; other backend calls
- * fail instead of simulating a working GPU/CD/BIOS. SPU uses its real backend. */
+ * Probe-only unbound CD/controller/MDEC/BIOS providers. CPU/MMIO/timers/IRQs,
+ * GPU and SPU use the actual engine. EmuUpdate counts frontend frame notices. */
 #include "r3000a.h"
 #include "psxhw.h"
 #include "psxbios.h"
@@ -20,7 +19,7 @@ PcsxConfig Config;
 
 static void unavailable(void)
 {
-	fputs("Unbound PS1 GPU/CD/controller/BIOS provider in machine probe\n", stderr);
+	fputs("Unbound PS1 CD/controller/MDEC/BIOS provider in machine probe\n", stderr);
 	abort();
 }
 void (*biosA0[256])() = {[0 ... 255] = unavailable};
@@ -52,38 +51,11 @@ void pcsx_probe_allow_frames(int allow)
 	memset(&pcsx_probe_frame_counts, 0, sizeof(pcsx_probe_frame_counts));
 	frames_allowed = allow;
 }
-static void raster_event(int entering, int field)
-{
-	assert(frames_allowed && (entering == 0 || entering == 1));
-	assert(field == 0 || field == 1);
-	if (entering) pcsx_probe_frame_counts.start++;
-	else pcsx_probe_frame_counts.end++;
-	pcsx_probe_frame_counts.last_field = (unsigned)field;
-}
-static u32 raster_status(void)
-{
-	assert(frames_allowed);
-	return 0x10802000u;
-}
 void EmuUpdate(void)
 {
 	assert(frames_allowed);
 	pcsx_probe_frame_counts.updates++;
 }
-static void bad_gpu_write(u32 value) { (void)value; unavailable(); }
-static u32 bad_gpu_read(void) { unavailable(); return 0; }
-static void bad_gpu_mem(u32 *data, int count)
-{ (void)data; (void)count; unavailable(); }
-static long bad_gpu_chain(u32 *data, u32 addr, u32 *next, s32 *cycles)
-{ (void)data; (void)addr; (void)next; (void)cycles; unavailable(); return 0; }
-GPUreadStatus GPU_readStatus = raster_status;
-GPUreadData GPU_readData = bad_gpu_read;
-GPUwriteData GPU_writeData = bad_gpu_write;
-GPUwriteStatus GPU_writeStatus = bad_gpu_write;
-GPUvBlank GPU_vBlank = raster_event;
-GPUreadDataMem GPU_readDataMem = bad_gpu_mem;
-GPUwriteDataMem GPU_writeDataMem = bad_gpu_mem;
-GPUdmaChain GPU_dmaChain = bad_gpu_chain;
 
 #define FAIL_VOID(name) void name(void) { unavailable(); }
 FAIL_VOID(sioInterrupt)

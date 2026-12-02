@@ -16,7 +16,11 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_spu_open", "pcsx_pico_spu_close", "pcsx_pico_spu_flush", "pcsx_pico_spu_bytes",
             "pcsx_backend_SPUinit", "pcsx_backend_SPUasync", "pcsx_backend_SPUwriteDMAMem",
             "pcsx_backend_SPUfreeze", "psxDma4", "psxDma6", "SPUirq", "spuUpdate", "SPU_async",
-            "pcsx_pico_spu_state"}
+            "pcsx_pico_spu_state", "pcsx_pico_spu_overlaps",
+            "pcsx_pico_gpu_bytes", "pcsx_pico_gpu_state", "pcsx_pico_gpu_overlaps",
+            "pcsx_pico_gpu_open", "pcsx_pico_gpu_present", "pcsx_pico_gpu_close",
+            "pcsx_backend_GPUinit", "pcsx_backend_GPUdmaChain", "pcsx_backend_GPUfreeze",
+            "pcsx_backend_GPUvBlank", "renderer_do_cmd_list", "gpu_state_change", "GPU_vBlank"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
@@ -32,6 +36,15 @@ if {"malloc", "calloc", "free"}.intersection(spu_imports):
     raise SystemExit("SPU bypasses its preflighted caller-owned allocation plan")
 if not {"pcsx_spu_malloc", "pcsx_spu_calloc", "pcsx_spu_free"}.issubset(spu_imports):
     raise SystemExit("Missing actual SPU arena allocator bindings")
+resolved_gpu = {"GPU_readStatus", "GPU_readData", "GPU_writeData", "GPU_writeStatus",
+                "GPU_readDataMem", "GPU_writeDataMem", "GPU_dmaChain", "GPU_vBlank", "GPU_freeze",
+                "renderer_do_cmd_list", "gpu_state_change"}
+if resolved_gpu.intersection(imports):
+    raise SystemExit(f"GPU providers remain unresolved: {sorted(resolved_gpu.intersection(imports))}")
+gpu_imports = {line.split()[-1] for line in (out / "gpu-imports.txt").read_text().splitlines()
+               if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "mmap", "munmap"}.intersection(gpu_imports):
+    raise SystemExit("GPU bypasses its caller-owned VRAM mapping callbacks")
 for symbol in imports:
     if re.match(r"(?:mmap|munmap|mprotect|dlopen|dlsym|pthread_.*|lightrec_.*|psxRec)$", symbol):
         raise SystemExit(f"Unexpected OS/dynarec dependency: {symbol}")
@@ -43,15 +56,16 @@ if not re.search(r"Type:\s+REL\b", elf):
 providers = {
     "fat": [s for s in imports if s == "fat_read"],
     "runtime": [s for s in imports if s.startswith("__") or s in {
-        "calloc", "malloc", "free", "memset", "memcpy", "memmove", "strcmp", "strcpy", "snprintf", "crc32"}],
+        "calloc", "malloc", "free", "memset", "memcpy", "memmove", "strcmp", "strcpy", "abs", "snprintf", "crc32"}],
     "file_io": [s for s in imports if s in {"fopen", "fread", "fclose"}],
     "machine_frontend": [],
 }
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU; no GPU/CD/BIOS backend or runnable overlay",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU; no CD/BIOS backend or runnable overlay",
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
+    "gpu_allocation": "caller-owned VRAM plus guard region; no backend libc heap/OS map imports",
 }, indent=2) + "\n")
 print(f"PCSX native inventory: {len(required)} required exports, {len(imports)} explicit pending imports")

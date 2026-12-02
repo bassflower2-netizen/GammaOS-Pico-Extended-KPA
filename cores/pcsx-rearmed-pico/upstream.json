@@ -4,6 +4,7 @@
   "normalization": "UTF-8; CRLF to LF; trailing whitespace stripped; one final LF",
   "files": {
     "COPYING": "0efb4db8000c609bd2f06e61fcbc59af05519d122f5b3597b7c493224946c61d",
+    "frontend/plugin_lib.h": "20efc31a69e0c422b76671b8be390104e94b0b0eee4341cd99858b0a929ae299",
     "include/arm_features.h": "f8e3544eaede20da9f1aa6dd1134128954b8b2fb4d5b01a8a4eb7c0f64ab634e",
     "include/compiler_features.h": "f81f8866e41dc10b606557defcd667f3889d001eb647c6645c219ef5946b3328",
     "include/config.h": "3c83da736dd26643a8566faac9288594b4f46057c991961394d2982b20b6da69",
@@ -12,6 +13,7 @@
     "libpcsxcore/cdrom.h": "4b16c24a2816c28169c5a7a1b0cae1f63a81adf60c2557df9413cc3caf8b6581",
     "libpcsxcore/coff.h": "3816664e305c1d8dc1d9a26aeeb53b11ffc0df18d94c710b71e96affb3ef373a",
     "libpcsxcore/decode_xa.h": "618529a59edf1135a14ca81ea85b0c06bab254eceb0a46ccd3c9ef5ee70c8e90",
+    "libpcsxcore/gpu.c": "3b33ed3eb5b7e0e46de8588b8f36c6a15f2fdddeea3387ddb16cecd800a4e77a",
     "libpcsxcore/gpu.h": "6ba38c16fd19644170788a24fb956ce677efa5578fdad5208832677e9ecf1809",
     "libpcsxcore/gte.c": "62bb00484b82ae5cbe76ceb4897270d554f680439a275425ec2086e711d135e8",
     "libpcsxcore/gte.h": "c8c69ef9e6bd332410bbfb03bd02e0f9e8b3264769985b4223883d8f7e2a9475",
@@ -64,6 +66,15 @@
     "plugins/dfsound/spu.h": "48261f7c47824ad0b6d398d5a04f4670996ffe896152b30a149e7e054f32f5f1",
     "plugins/dfsound/spu_config.h": "38a33e2cfba3740c0c1e215fdc15192e3db2d00fb8077ecb4d653ad897ae896b",
     "plugins/dfsound/stdafx.h": "a21d62dc91d8f31e48e095c84c5a5dd598440d7dee4526105e0eda327bbb7adf",
-    "plugins/dfsound/xa.c": "a2dc8992b9f3a5cc532cd1002975bbd167827c62d74c5b0b20ef81ef16986c04"
+    "plugins/dfsound/xa.c": "a2dc8992b9f3a5cc532cd1002975bbd167827c62d74c5b0b20ef81ef16986c04",
+    "plugins/dfxvideo/gpulib_if.c": "a6e6f84aa7bb3d773a55bff76ae8e11bfd64c0ca58e61b8cbd68eb70f3a1412d",
+    "plugins/dfxvideo/prim.c": "9aebd15911749bb96eba0eecc6b172fb9335d3138ccb0137d8d42c196d23549f",
+    "plugins/dfxvideo/soft.c": "35c7387eb3345e9c39d823a20b4ec94a0d350b7801f767732fdbee49cf2473f5",
+    "plugins/gpulib/gpu.c": "5163c17f890a70c43bbd849fd338a72797ce72665cc22c6a83c620af00c81a71",
+    "plugins/gpulib/gpu.h": "3e71a5d2087529afce065fc6372d239e2d6e75c2c2d5ca0d8740493a64fff23a",
+    "plugins/gpulib/gpu_async.h": "24a9154e8a80ce0769904d085e603b65bbf553ebe2065cd151c571ba0e6da79c",
+    "plugins/gpulib/gpu_timing.h": "51a6005896a5c87b18f70c8c61bc83024db8f445b915536b1c97e911348019b2",
+    "plugins/gpulib/prim.c": "4fb67327d77940ae9d5cef89e599b4c6b8c9b5e623f0d9b3fb193ca652e851b4",
+    "plugins/gpulib/vout_pl.c": "d274fcea9ed85f488d505ffe0453a7fcfe9ce587f237bebb0576b9179371f57f"
   }
 }

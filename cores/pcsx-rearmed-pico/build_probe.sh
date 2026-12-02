@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CPU/memory/GTE/MMIO/timing/DMA/SPU stage, not a loadable or flashable image.
+# CPU/memory/GTE/MMIO/timing/DMA/SPU/GPU, not a loadable or flashable image.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 src=${1:?usage: build_probe.sh UPSTREAM OUTPUT_DIRECTORY host|arm-linux|native}
@@ -25,10 +25,22 @@ common=(-std=gnu99 -O2 -g -Wall -ffreestanding -fno-builtin
   -I"$root/include/lib")
 objects=()
 spu_objects=()
-for unit in r3000a psxmem psxinterpreter gte gte_nf gte_divider psxhw psxcounters psxevents psxdma spu; do
+gpu_objects=()
+for unit in r3000a psxmem psxinterpreter gte gte_nf gte_divider psxhw psxcounters psxevents psxdma spu gpu; do
   "$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/$unit.c" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
 done
+for unit in gpu vout_pl prim; do
+  "$compiler" "${arch[@]}" "${common[@]}" -DGPULIB_USE_MMAP=1 -DGPU_PEOPS \
+    -include "$root/cores/pcsx-rearmed-pico/gpu_backend_names.h" \
+    -c "$src/plugins/gpulib/$unit.c" -o "$out/gpulib_$unit.o"
+  objects+=("$out/gpulib_$unit.o"); gpu_objects+=("$out/gpulib_$unit.o")
+done
+# Upstream requires this aliasing rule for its P.E.Op.S. rasterizer.
+"$compiler" "${arch[@]}" "${common[@]}" -fno-strict-aliasing -DGPU_PEOPS \
+  -include "$root/cores/pcsx-rearmed-pico/gpu_backend_names.h" \
+  -c "$src/plugins/dfxvideo/gpulib_if.c" -o "$out/peops.o"
+objects+=("$out/peops.o"); gpu_objects+=("$out/peops.o")
 for unit in spu dma registers freeze; do
   "$compiler" "${arch[@]}" "${common[@]}" \
     -include "$root/cores/pcsx-rearmed-pico/spu_backend_names.h" \
@@ -50,7 +62,7 @@ fi
 own=(-std=gnu99 -O2 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections
   -DDRC_DISABLE -isystem "$src" -isystem "$src/include" -isystem "$src/libpcsxcore")
 for path in cores/pcsx-rearmed-pico/pcsx_exe.c cores/pcsx-rearmed-pico/pcsx_timing.c \
-  cores/pcsx-rearmed-pico/pcsx_spu.c emu/ps1/ps1_exe.c; do
+  cores/pcsx-rearmed-pico/pcsx_spu.c cores/pcsx-rearmed-pico/pcsx_gpu.c emu/ps1/ps1_exe.c; do
   unit=$(basename "$path" .c)
   "$compiler" "${arch[@]}" "${own[@]}" -ffreestanding -fno-builtin -c "$path" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
@@ -59,16 +71,18 @@ if [[ "$mode" == native ]]; then
   "${prefix}ld" -r "${objects[@]}" -o "$out/pcsx-cpu-NOT-FOR-FLASHING.o"
   "${prefix}nm" -u "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/imports.txt"
   "${prefix}nm" -u "${spu_objects[@]}" > "$out/spu-imports.txt"
+  "${prefix}nm" -u "${gpu_objects[@]}" > "$out/gpu-imports.txt"
   "${prefix}nm" --defined-only "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/exports.txt"
   "${prefix}readelf" -h -A "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/elf.txt"
   python3 cores/pcsx-rearmed-pico/check_inventory.py "$out"
   cp cores/pcsx-rearmed-pico/upstream.json "$src/COPYING" "$out/"
-  echo 'PCSX ARM freestanding CPU/MMIO/timer/IRQ/DMA/SPU inventory passed'
+  echo 'PCSX ARM freestanding CPU/MMIO/timer/IRQ/DMA/SPU/GPU inventory passed'
   exit 0
 fi
 for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe_test.c \
   cores/pcsx-rearmed-pico/timing_test.c \
   cores/pcsx-rearmed-pico/spu_test.c \
+  cores/pcsx-rearmed-pico/gpu_test.c \
   emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c; do
   unit=$(basename "$path" .c)
   "$compiler" "${arch[@]}" "${own[@]}" -DFAT_WR_LINUX_TEST -DPCSX_INTERPRETER_TEST -pthread \

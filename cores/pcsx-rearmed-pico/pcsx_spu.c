@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pcsx_spu.h"
+#include "pcsx_gpu.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxevents.h"
@@ -92,6 +93,10 @@ static int overlaps(uintptr_t lo, size_t bytes, const void *other, size_t length
 	uintptr_t hi = (uintptr_t)other;
 	return lo <= hi ? hi - lo < bytes : lo - hi < length;
 }
+int pcsx_pico_spu_overlaps(const void *ptr, size_t bytes)
+{
+	return (live || busy) && overlaps((uintptr_t)ptr, bytes, slots[0], pcsx_pico_spu_bytes());
+}
 
 static void feed(void *data, int bytes)
 {
@@ -114,7 +119,7 @@ static int cycle_valid(uint32_t cycle)
 }
 static void audio_async(unsigned cycle, unsigned flags)
 {
-	if (!live || busy) return;
+	if (!live || busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return;
 	if (!cycle_valid(cycle)) { fault = 1; return; }
 	busy = 1;
 	pcsx_backend_SPUasync(cycle, flags);
@@ -126,7 +131,7 @@ int pcsx_pico_spu_open(void *arena, size_t bytes, pcsx_pico_pcm_fn sink, void *c
 	size_t required = pcsx_pico_spu_bytes(), offset = 0;
 	size_t lut_bytes = (1u << (32 - PSXM_SHIFT)) * sizeof(uintptr_t);
 	uintptr_t start = (uintptr_t)arena;
-	if (live || busy) return PCSX_SPU_BUSY;
+	if (live || busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return PCSX_SPU_BUSY;
 	if (!arena || (start & 15u) || bytes < required || required > (uintptr_t)-1 - start || !sink ||
 		psxCpu != &psxInt || !psxRegs.ptrs.psxM || !psxRegs.ptrs.psxH || !psxRegs.ptrs.psxR ||
 		!psxRegs.ptrs.memRLUT || !psxRegs.ptrs.memWLUT)
@@ -135,7 +140,8 @@ int pcsx_pico_spu_open(void *arena, size_t bytes, pcsx_pico_pcm_fn sink, void *c
 		overlaps(start, required, psxRegs.ptrs.psxH, 0x10000) ||
 		overlaps(start, required, psxRegs.ptrs.psxR, 0x80000) ||
 		overlaps(start, required, psxRegs.ptrs.memRLUT, lut_bytes) ||
-		overlaps(start, required, psxRegs.ptrs.memWLUT, lut_bytes))
+		overlaps(start, required, psxRegs.ptrs.memWLUT, lut_bytes) ||
+		pcsx_pico_gpu_overlaps(arena, required))
 		return PCSX_SPU_ARGUMENT;
 	busy = 1; allocated = freed = 0; fault = 0;
 	for (unsigned i = 0; i < 7; i++) {
@@ -163,7 +169,7 @@ int pcsx_pico_spu_open(void *arena, size_t bytes, pcsx_pico_pcm_fn sink, void *c
 
 int pcsx_pico_spu_flush(uint32_t cycle)
 {
-	if (busy) return PCSX_SPU_BUSY;
+	if (busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return PCSX_SPU_BUSY;
 	if (!live || !cycle_valid(cycle)) return PCSX_SPU_ARGUMENT;
 	audio_async(cycle, 1);
 	return fault ? PCSX_SPU_ENGINE : PCSX_SPU_OK;
@@ -171,7 +177,7 @@ int pcsx_pico_spu_flush(uint32_t cycle)
 
 int pcsx_pico_spu_close(void)
 {
-	if (busy) return PCSX_SPU_BUSY;
+	if (busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return PCSX_SPU_BUSY;
 	if (!live) return PCSX_SPU_OK;
 	busy = 1; live = 0;
 	psxRegs.interrupt &= ~((1u << PSXINT_SPUDMA) | (1u << PSXINT_SPU_IRQ) | (1u << PSXINT_SPU_UPDATE));

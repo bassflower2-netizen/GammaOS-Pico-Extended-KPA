@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Original MIPS timer program; real CPU/MMIO/root counters/IRQ dispatcher.
- * GPU providers count callbacks; the actual SPU renders the silent samples. */
+ * Actual GPU/SPU callbacks deliver rendered frames and silent samples. */
 #include "pcsx_exe.h"
 #include "pcsx_timing.h"
 #include "pcsx_spu.h"
+#include "pcsx_gpu.h"
 #include "probe_services.h"
 #include "../../emu/gba/fat_wr.h"
 #include "r3000a.h"
@@ -167,6 +168,12 @@ static void one_shot_and_restore_test(void)
 }
 
 struct silent_pcm { unsigned calls, frames, cycle; };
+static void raster_output(void *ctx, const struct pcsx_pico_frame *frame)
+{
+	unsigned *calls = ctx;
+	assert(frame && frame->w && frame->h && frame->output_w <= 1024 && frame->output_h <= 512);
+	(*calls)++;
+}
 static void silent_output(void *ctx, const int16_t *data, unsigned frames)
 {
 	struct silent_pcm *p = ctx;
@@ -180,30 +187,37 @@ static void raster_clock_test(unsigned region, unsigned fractional)
 	size_t bytes = pcsx_pico_spu_bytes();
 	uint8_t *raw = malloc(bytes + 15u);
 	struct silent_pcm pcm = {0};
-	assert(raw);
+	size_t gpu_bytes = pcsx_pico_gpu_bytes();
+	uint8_t *gpu_raw = malloc(gpu_bytes + 63u);
+	unsigned video_calls = 0;
+	assert(raw && gpu_raw);
 	assert(!pcsx_pico_timing_reset(region, fractional));
 	assert(!pcsx_pico_spu_open((void *)(((uintptr_t)raw + 15u) & ~(uintptr_t)15u), bytes, silent_output, &pcm));
+	assert(!pcsx_pico_gpu_open((void *)(((uintptr_t)gpu_raw + 63u) & ~(uintptr_t)63u), gpu_bytes, raster_output, &video_calls));
+	GPU_writeStatus(0x03000000u);
+	GPU_writeData(0xe3000000u); GPU_writeData(0xe407ffffu);
 	pcsx_probe_allow_frames(1);
 	frame_cycles = (u32)(PSXCLK / psxGetFps());
 	if (fractional) assert(frame_cycles > PSXCLK / (region ? 50u : 60u));
 	else assert(frame_cycles == PSXCLK / (region ? 50u : 60u));
 	for (unsigned frame = 0; frame < 2; frame++) {
+		unsigned old_calls = video_calls;
+		GPU_writeData(0x020000ffu); GPU_writeData(0); GPU_writeData(0x00100010u);
 		start = rcnts[3].cycleStart;
 		psxRegs.cycle = start + rcnts[3].cycle;
 		gen_interupt(&psxRegs.CP0);
 		assert(hSyncCount == 240 && (psxMemRead32(&psxRegs, ISTAT) & 1));
-		assert(pcsx_probe_frame_counts.start == frame + 1);
+		assert(video_calls == old_calls + 1);
 		assert(pcm.calls == frame + 1 && pcm.cycle == psxRegs.cycle);
 		assert((s32)(pcm.frames * 768u - pcm.cycle) >= -768);
 		assert((s32)(pcm.frames * 768u - pcm.cycle) <= 768);
 		psxRegs.cycle = start + rcnts[3].cycle;
 		gen_interupt(&psxRegs.CP0);
 		assert(hSyncCount == 0 && frame_counter == frame + 1);
-		assert(pcsx_probe_frame_counts.end == frame + 1);
 		assert(pcsx_probe_frame_counts.updates == frame + 1);
 		assert(rcnts[3].cycleStart - start == frame_cycles);
 	}
-	assert(!pcsx_pico_spu_close()); free(raw);
+	assert(!pcsx_pico_gpu_close() && !pcsx_pico_spu_close()); free(gpu_raw); free(raw);
 	pcsx_probe_allow_frames(0);
 	printf("PCSX raster clock callback schedule passed (PAL=%u fractional=%u)\n", region, fractional);
 }

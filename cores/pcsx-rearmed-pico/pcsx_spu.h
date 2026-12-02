@@ -9,11 +9,12 @@ enum { PCSX_SPU_OK = 0, PCSX_SPU_ARGUMENT = -1, PCSX_SPU_BUSY = -2, PCSX_SPU_ENG
 enum { PCSX_SPU_CLOSED = 0, PCSX_SPU_OPEN = 1, PCSX_SPU_TRANSITION = 2 };
 
 /* Caller-owned 16-byte aligned workspace, distinct from all CPU mapper/LUT
- * allocations. Calls require an initialized, exclusively owned parked CPU.
+ * allocations and GPU workspace. Calls require an initialized, owned parked CPU.
  * Output is synchronous signed stereo at 44100 Hz; consume it before return.
  * No native sound thread or OS audio driver is created. */
 size_t pcsx_pico_spu_bytes(void);
 int pcsx_pico_spu_state(void);
+int pcsx_pico_spu_overlaps(const void *ptr, size_t bytes);
 int pcsx_pico_spu_open(void *arena, size_t bytes, pcsx_pico_pcm_fn sink, void *ctx);
 int pcsx_pico_spu_flush(uint32_t cycle);
 int pcsx_pico_spu_close(void);

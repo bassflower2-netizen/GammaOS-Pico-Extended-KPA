@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pcsx_timing.h"
 #include "pcsx_spu.h"
+#include "pcsx_gpu.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxcounters.h"
@@ -16,7 +17,7 @@ int pcsx_pico_timing_reset(unsigned region, unsigned fractional)
 {
 	unsigned i;
 	if (!ready() || region > PSX_TYPE_PAL || fractional > 1u ||
-		pcsx_pico_spu_state() != PCSX_SPU_CLOSED) return -1;
+		pcsx_pico_spu_state() != PCSX_SPU_CLOSED || pcsx_pico_gpu_state() != PCSX_GPU_CLOSED) return -1;
 	Config.PsxType = (u8)region;
 	Config.FractionalFramerate = (s8)fractional;
 	psxRegs.cycle = psxRegs.subCycle = 0;
@@ -40,7 +41,7 @@ int pcsx_pico_timing_restore(void)
 {
 	unsigned i;
 	if (!ready() || Config.PsxType > PSX_TYPE_PAL ||
-		pcsx_pico_spu_state() == PCSX_SPU_TRANSITION) return -1;
+		pcsx_pico_spu_state() == PCSX_SPU_TRANSITION || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return -1;
 	events_restore();
 	schedule_timeslice(&psxRegs);
 	for (i = 0; i < PSXINT_COUNT; i++) {

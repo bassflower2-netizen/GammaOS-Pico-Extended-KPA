@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef PICO_PCSX_GPU_H
+#define PICO_PCSX_GPU_H
+#include <stddef.h>
+#include <stdint.h>
+
+enum { PCSX_GPU_OK = 0, PCSX_GPU_ARGUMENT = -1, PCSX_GPU_BUSY = -2, PCSX_GPU_ENGINE = -3 };
+enum { PCSX_GPU_CLOSED = 0, PCSX_GPU_OPEN = 1, PCSX_GPU_TRANSITION = 2 };
+struct pcsx_pico_frame {
+	const uint8_t *pixels; /* NULL for blanking; otherwise native PS1 pixels */
+	size_t available;
+	unsigned stride_bytes, bgr24;
+	unsigned x, y, w, h, output_w, output_h;
+};
+typedef void (*pcsx_pico_video_fn)(void *ctx, const struct pcsx_pico_frame *frame);
+
+/* Caller-owned 64-byte aligned VRAM/guard workspace. Output is synchronous;
+ * copy/consume the checked 16/24-bit view before returning. A parked, owned
+ * interpreter and disjoint CPU/SPU storage are required. No render thread. */
+size_t pcsx_pico_gpu_bytes(void);
+int pcsx_pico_gpu_state(void);
+int pcsx_pico_gpu_overlaps(const void *ptr, size_t bytes);
+int pcsx_pico_gpu_open(void *arena, size_t bytes, pcsx_pico_video_fn sink, void *ctx);
+int pcsx_pico_gpu_present(void);
+int pcsx_pico_gpu_close(void);
+#endif

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Original 16-byte looping ADPCM block; no ROM, BIOS or recorded audio. */
 #include "pcsx_spu.h"
+#include "pcsx_gpu.h"
 #include "pcsx_timing.h"
 #include "pcsx_exe.h"
 #include "r3000a.h"
@@ -34,8 +35,9 @@ static void capture(void *ctx, const int16_t *samples, unsigned frames)
 		assert(pcsx_pico_spu_open(p->arena, p->bytes, capture, p) == PCSX_SPU_BUSY);
 		assert(pcsx_pico_timing_reset(0, 0) < 0 && pcsx_pico_timing_restore() < 0);
 		assert(pcsx_pico_boot_exe(p->file, 0, 0) == PS1_EXE_ARGUMENT);
+		assert(pcsx_pico_gpu_close() == PCSX_GPU_BUSY && pcsx_pico_gpu_present() == PCSX_GPU_BUSY);
 		assert(!memcmp(&old, &psxRegs, sizeof(old)) && !memcmp(&config, &Config, sizeof(config)));
-		p->rejected += 6;
+		p->rejected += 8;
 	}
 }
 static void reg16(u32 reg, u16 value) { psxMemWrite16(&psxRegs, reg, value); }
@@ -121,7 +123,7 @@ void pcsx_probe_spu_test(fat_vol *vol)
 	reg16(0x1f801daa, 0xc000); reg16(0x1f801d88, 1);
 	psxRegs.cycle += 256u * 768u;
 	assert(!pcsx_pico_spu_flush(psxRegs.cycle));
-	assert(pcm->calls == 1 && pcm->frames >= 254 && pcm->frames <= 258 && pcm->rejected == 6);
+	assert(pcm->calls == 1 && pcm->frames >= 254 && pcm->frames <= 258 && pcm->rejected == 8);
 	for (unsigned i = 0; i < pcm->frames; i++) {
 		int l = pcm->samples[i * 2], r = pcm->samples[i * 2 + 1];
 		nonzero += l != 0 || r != 0;

@@ -2,6 +2,7 @@
 #include "pcsx_exe.h"
 #include "pcsx_timing.h"
 #include "pcsx_spu.h"
+#include "pcsx_gpu.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include <stddef.h>
@@ -34,6 +35,7 @@ int pcsx_pico_boot_exe(fat_file *file, unsigned region, unsigned fractional)
 	if (psxCpu != &psxInt || !psxRegs.ptrs.psxM || !psxRegs.ptrs.psxH ||
 		!psxRegs.ptrs.psxR || !psxRegs.ptrs.memRLUT || !psxRegs.ptrs.memWLUT ||
 		pcsx_pico_spu_state() != PCSX_SPU_CLOSED ||
+		pcsx_pico_gpu_state() != PCSX_GPU_CLOSED ||
 		region > PSX_TYPE_PAL || fractional > 1u)
 		return PS1_EXE_ARGUMENT;
 	rc = ps1_exe_load(file, psxRegs.ptrs.psxM, PS1_RAM_BYTES, &info);
