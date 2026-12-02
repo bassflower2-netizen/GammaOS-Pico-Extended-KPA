@@ -214,6 +214,9 @@ int main(int argc,char **argv)
     assert(!geo_session_timing(&fps,&rate)&&fps==59599&&rate==55943);
     for(unsigned k=0;k<8;k++)assert(!geo_session_frame(0,0));
     assert(present_count==8&&submitted>0&&submitted_rate==rate);
+    unsigned paused_audio=submitted, paused_video=present_count;
+    assert(!geo_session_present()&&present_count==paused_video+1);
+    assert(submitted==paused_audio);
     assert(geo_session_save(-1)==-1&&geo_session_save(0)==-1);
     assert(geo_session_load(0)==-3);
     assert(!write_requests&&!sector_writes);

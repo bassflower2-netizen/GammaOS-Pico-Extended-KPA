@@ -150,11 +150,17 @@ int geo_session_begin_selected(fat_vol *v,const char *dir,
     return geo_session_begin_selected_checked(v,dir,first_clus,size,ex_nofat,mode,
                                               arena,bytes,0,0,host,o);
 }
+int geo_session_present(void)
+{
+    if(!active||bad||!width||!height)return -1;
+    out.present(mem.video,width,height);
+    return 0;
+}
 int geo_session_frame(uint16_t a,uint16_t b)
 {
     if(!active||bad)return -1;
     if(api->frame(a,b)||bad)return -2;
-    if(width&&height)out.present(mem.video,width,height);
+    (void)geo_session_present();
     return 0;
 }
 int geo_session_reset(void){return active&&!bad?api->reset():-1;}

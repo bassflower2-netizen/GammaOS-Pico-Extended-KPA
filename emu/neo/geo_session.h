@@ -52,6 +52,8 @@ int geo_session_begin_selected_checked(fat_vol *v,const char *dir,
                                const struct geo_session_range *live,uint32_t count,
                                const struct geo_blob_host *host,
                                const struct geo_session_output *o);
+/* Present the cached frame while the in-game menu pauses emulation. */
+int geo_session_present(void);
 int geo_session_frame(uint16_t,uint16_t);
 int geo_session_reset(void);
 int geo_session_save(int32_t);
