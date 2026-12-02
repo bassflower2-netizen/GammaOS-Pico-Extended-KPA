@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `71c3900df9ea8ead7b2fa9c21e24040a3cd51098`.
-[Extended run 46934861215](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46934861215)
-passed CD command/FIFO/IRQ/DMA3 host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `cd706f39f84fcda42b62209d671bcf0b1d2c8c45`.
+[Extended run 46950221490](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46950221490)
+passed ISO boot and real HLE CD Load/LoadHeader host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -19,7 +19,7 @@ boot defaults. GPU, SPU and BIOS services have no test backend replacements.
 The actual pinned `pad.c` and adapted `sio.c` now supply digital controller
 serial transport, timed IRQs and two raw memory cards. The pinned MDEC decoder
 now supplies actual IDCT, YUV/RGB conversion, MMIO and DMA0/1. Only the frontend
-frame notice and unbound BIOS/ISO-executable identification/loading providers
+frame notice and unbound BIOS/main-EXE bootstrap/cleanup providers
 remain test-only services; reaching one aborts the runtime probe. The actual
 CD controller, FIFO, timed IRQs and DMA3 now use synchronous FAT sector access.
 
@@ -69,7 +69,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 150 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/ISO/inflater/CRC exports,
+packaging. The inventory now requires 156 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -293,8 +293,8 @@ publishing a cache entry. The cdra boundary uses binary MSF; guest commands
 still use the actual controller's BCD validation. Prefetch is a synchronous
 cache hint. This does not yet supply CUE, mixed/audio tracks or media/region
 identification. The explicit ISO boot API below now loads an executable, but
-`CheckCdrom`, `CdromId` and the upstream main-EXE bootstrap callback remain
-explicit native providers, rather than fabricated game identifiers.
+`CheckCdrom` and the disc identity globals now use the checked preflight below.
+The upstream main-EXE bootstrap callback remains an explicit native provider.
 
 The real SPU CD/XA/volume callbacks are now bound with the same busy/cycle guards
 as the existing device callbacks. The current media interface does not expose
@@ -425,8 +425,59 @@ production-only link/import, source-adaptation, syntax and mode checks pass.
 The parent `53317459aa2b1189bee25059876b14f0c05b57e9` passed host, ARM QEMU,
 native inventory and Geolith in
 [run 46947078622](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46947078622).
-Its full firmware was still running when this independent follow-up was
-prepared. The fully green firmware/SD fallback remains `71c3900` above.
+Its full firmware was still running when that independent follow-up was
+prepared. The HLE CD follow-up and complete firmware/SD are now fully green
+at the `cd706f3` fallback above.
+
+## Disc preflight, identity and actual controller GetID
+
+`ps1_iso_boot_inspect` uses the same bounded CNF resolution and strict EXE
+header checks as the boot loader. It returns the selected extent, entry/stack
+metadata, path, trimmed primary volume label, canonical basename serial and
+region hint without loading payload or touching CPU/clock/device state.
+`ps1_iso_probe` opens/mounts a FAT-backed raw track for that read-only preflight,
+so a future KPA owner can choose PAL/NTSC before HLE or device initialization.
+Both output structures publish only after all checks succeed.
+
+The mount now records the actual primary-descriptor LBA; labels are not assumed
+to live at sector 16 when a boot descriptor precedes it. Labels are bounded to
+32 printable ASCII bytes with space/NUL padding. Serial extraction uses the
+EXE basename alone, accepts formatted `SLES_000.00;1` and plain nine-character
+forms, and normalizes case. This first subset recognizes SxE/SxP/SxU families
+with the supported SL/SC/SI prefixes and five numeric serial digits. Sector-4
+region markers match the pinned engine's short US/JP/EU markers. Known hints
+that disagree reject. These are emulation metadata hints, not an authenticity
+or hardware-license check. Other serial families remain unrecognized rather
+than receiving the upstream desktop fallback `SLUS99999`; neither missing CNF
+nor an unknown homebrew name invents a game serial. CUE and other media layouts
+remain outside this raw single-data-track interface.
+
+The actual native `CheckCdrom` callback now publishes that checked label/serial
+to `CdromLabel`/`CdromId` and a known region to `Config.PsxRegion`. Unknown region
+keeps the owner's selected region. `CdromFrontendId` remains explicitly zero;
+no opaque desktop identity is fabricated. This resolves the actual CD
+controller's serial import and disc-rescan callback, without a test replacement.
+Open and close clear all identity fields, preventing inheritance on reuse.
+Read/format failure preserves the current medium's previously published identity.
+The callback requires the owned HLE machine and rejects output/transition
+reentry. With auto-region enabled, a known region that disagrees with the
+already initialized PAL/NTSC clock rejects; it never retimes open GPU/SPU.
+The owner must preflight and select the cold timing first. An explicit manual
+timing override remains possible with auto-region disabled.
+
+Original MIPS fixtures issue the real controller Nop/GetID commands, wait for
+both timed IRQ phases and consume the actual eight-byte FIFO response. Tests
+cover US, Japan and Europe serial/region results, plus the real unrecognized
+disc error with an empty serial for homebrew. No game/BIOS/real disc data is
+included: test identifiers, minimal marker bytes and all raw sectors are
+generated in C. Other regressions cover basename/case extraction, absent-CNF
+fallback without a fake ID, conflicting hints, bad label/sector headers, SD
+failure preserving output/identity/registers, a non-first primary descriptor,
+auto-clock mismatch, callback reentry and clear identity on close/reopen.
+All prior HLE/CPU/timing/GPU/SPU/SIO/card/MDEC/CD/ISO tests still run on FAT16/32.
+Local strict host, LK-header, production-only link/import, source-pin, syntax
+and mode checks pass. The push workflow retains mandatory ARM QEMU, native ARM
+inventory, Geolith and full KPA/SD validation.
 
 ## Remaining integration and next executable step
 
@@ -434,16 +485,17 @@ The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
 separate data/BSS sizes are rejected. Raw Mode-2/Form-1 and a bounded primary
 ISO executable boot now work, but there is no CUE/multitrack/CDDA support,
-upstream main-EXE bootstrap/disc-identification binding or general game/homebrew compatibility
+upstream main-EXE bootstrap binding or general game/homebrew compatibility
 claim. State replay here uses only state just
 produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: bind `CheckCdrom`, real disc-derived identity/region and the actual
-main-EXE bootstrap callback to this mounted ISO tree. Preserve the explicit
-boot and now-bound A0 file-loading paths, and add original MIPS regressions
-for identification/bootstrap before claiming general disc compatibility.
+Next: bind the actual `LoadCdromMainExe`/HLE bootstrap callback to this mounted
+ISO tree, with a checked failure/status contract that cannot continue a partial
+boot. Reuse the now-bound `CheckCdrom`, explicit boot and A0 file-loading paths;
+exercise the actual bootstrap trap and failure handling with original MIPS
+fixtures before claiming general disc compatibility.
 Then add CUE/other required track formats and supported CNF thread/event
 configuration. Replace the
 remaining CPU mapper/stdio allocation/file imports and link the complete

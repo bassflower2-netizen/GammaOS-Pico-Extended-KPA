@@ -14,8 +14,15 @@ enum {
 struct ps1_iso_extent { uint32_t lba, bytes; };
 struct ps1_iso {
 	struct ps1_disc disc;
-	uint32_t blocks;
+	uint32_t blocks, pvd_lba;
 	struct ps1_iso_extent root;
+};
+enum { PS1_ISO_REGION_UNKNOWN = 0, PS1_ISO_REGION_US, PS1_ISO_REGION_JP, PS1_ISO_REGION_EU };
+struct ps1_iso_boot {
+	struct ps1_iso_extent file;
+	ps1_exe_info exe;
+	char path[PS1_ISO_PATH_BYTES], label[33], id[10];
+	unsigned region;
 };
 /* Single-volume ISO9660 primary tree, 2048-byte blocks, contiguous extents.
  * No allocation, stdio, recursion, Joliet, multi-extent or interleaved files.
@@ -35,4 +42,11 @@ int ps1_iso_read(const struct ps1_iso *iso, const struct ps1_iso_extent *file,
  * load range; discard that incomplete image. Does not publish CPU registers. */
 int ps1_iso_load_boot(const struct ps1_iso *iso, void *ram, uint32_t ram_bytes,
 	ps1_exe_info *out);
+/* Read-only boot/identity preflight: same CNF/EXE validation, primary volume
+ * label, canonical EXE-basename serial and pinned sector-4 region markers.
+ * Unknown serial/region stays empty/UNKNOWN; never invents a game ID. Conflicting
+ * known region hints reject. No CPU/clock mutation; outputs publish on success.
+ * The file convenience entry permits region selection before HLE/device init. */
+int ps1_iso_boot_inspect(const struct ps1_iso *iso, struct ps1_iso_boot *out);
+int ps1_iso_probe(const fat_file *file, struct ps1_iso_boot *out);
 #endif

@@ -7,6 +7,7 @@
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxinterpreter.h"
+#include "psxevents.h"
 #include "misc.h"
 #include "probe_services.h"
 #include "../../emu/gba/fat_wr.h"
@@ -207,6 +208,7 @@ static void video(void *ctx, const struct pcsx_pico_frame *frame)
 	EXE_HEADER head;
 	(void)ctx; (void)frame; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
 	assert(LoadCdromFile("BIN/SECOND.EXE;1", 1, &head, NULL) < 0);
+	assert(CheckCdrom() < 0);
 }
 static void audio(void *ctx, const int16_t *samples, unsigned frames)
 { (void)ctx; (void)samples; (void)frames; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT); }
@@ -282,10 +284,134 @@ static void machine(fat_vol *vol, uint8_t *raw, unsigned region)
 	printf("PCSX real MIPS ISO/CNF boot and HLE CD Load/LoadHeader/strlen passed: region=%u\n", region);
 	free(hraw); free(sraw); free(graw);
 }
+static void id_emit(uint8_t *raw, unsigned *n, u32 op)
+{ assert(*n < 512); put32(sector(raw, EXE + 1) + (*n)++ * 4, op); }
+static void id_byte(uint8_t *raw, unsigned *n, unsigned reg, unsigned value)
+{ id_emit(raw, n, 0x34090000u | value); id_emit(raw, n, 0xa1090000u | reg); }
+static void id_irq(uint8_t *raw, unsigned *n, unsigned wanted)
+{
+	id_byte(raw, n, 0x1800, 1);
+	id_emit(raw, n, 0x91091803u); id_emit(raw, n, 0); id_emit(raw, n, 0x31290007u);
+	id_emit(raw, n, 0x240a0000u | wanted); id_emit(raw, n, 0x152afffbu); id_emit(raw, n, 0);
+}
+static void id_response(uint8_t *raw, unsigned *n, unsigned offset)
+{ id_emit(raw, n, 0x91091801u); id_emit(raw, n, 0); id_emit(raw, n, 0xa2090000u | offset); }
+static void id_ack(uint8_t *raw, unsigned *n)
+{ id_byte(raw, n, 0x1803, 0x1f); id_byte(raw, n, 0x1800, 0); }
+static void identity_fixture(uint8_t *raw, const char *name, const char *marker, int known)
+{
+	char cnf_text[256], filename[32];
+	unsigned n = 0;
+	fixture(raw);
+	assert(snprintf(cnf_text, sizeof(cnf_text), "BOOT=cdrom:\\BIN\\%s;1\n", name) < (int)sizeof(cnf_text));
+	assert(snprintf(filename, sizeof(filename), "%s;1", name) < (int)sizeof(filename));
+	memset(sector(raw, SUBDIR), 0, 2048);
+	n += entry(sector(raw, SUBDIR), "\0", 1, SUBDIR, 2048, 1);
+	n += entry(sector(raw, SUBDIR) + n, "\1", 1, ROOT, 4096, 1);
+	entry(sector(raw, SUBDIR) + n, filename, strlen(filename), EXE, 2048 + TEXT, 0);
+	memset(sector(raw, CNF), 0, 2048); memcpy(sector(raw, CNF), cnf_text, strlen(cnf_text));
+	dual(sector(raw, ROOT + 1) + 10, strlen(cnf_text), 4);
+	memset(sector(raw, 16) + 40, ' ', 32); memcpy(sector(raw, 16) + 40, "ORIGINAL_DISC_FIXTURE", 21);
+	if (marker) memcpy(sector(raw, 4) + 60, marker, strlen(marker));
+	memset(sector(raw, EXE + 1), 0, 2048); memset(sector(raw, EXE + 2), 0, 2048); n = 0;
+	id_emit(raw, &n, 0x3c081f80u); id_emit(raw, &n, 0x3c108001u); id_emit(raw, &n, 0x36103000u);
+	id_byte(raw, &n, 0x1800, 1); id_byte(raw, &n, 0x1802, 0x1f); id_byte(raw, &n, 0x1800, 0);
+	id_byte(raw, &n, 0x1801, 1); id_irq(raw, &n, 3); id_response(raw, &n, 8); id_ack(raw, &n);
+	id_byte(raw, &n, 0x1801, 0x1a); id_irq(raw, &n, 3); id_response(raw, &n, 8); id_ack(raw, &n);
+	id_irq(raw, &n, known ? 2 : 5);
+	for (unsigned i = 0; i < 8; i++) id_response(raw, &n, i);
+	id_ack(raw, &n); id_emit(raw, &n, 0x3411beefu); id_emit(raw, &n, 0x1000ffffu); id_emit(raw, &n, 0);
+}
+static void identity_rejections(fat_vol *vol, uint8_t *raw)
+{
+	fat_file file;
+	struct ps1_iso_boot boot, old;
+	identity_fixture(raw, "SLUS_000.00", "Inc.", 1); persist(vol, raw, &file);
+	memset(&boot, 0x5c, sizeof(boot)); old = boot;
+	assert(ps1_iso_probe(&file, &boot) == PS1_ISO_FORMAT && !memcmp(&boot, &old, sizeof(boot)));
+	identity_fixture(raw, "SLES_000.00", "Euro pe", 1); sector(raw, 16)[40] = 0x1f;
+	persist(vol, raw, &file); assert(ps1_iso_probe(&file, &boot) == PS1_ISO_FORMAT && !memcmp(&boot, &old, sizeof(boot)));
+	identity_fixture(raw, "SLPS_000.00", "Inc.", 1); raw[4 * PS1_DISC_SECTOR_BYTES + 15] = 1;
+	persist(vol, raw, &file); assert(ps1_iso_probe(&file, &boot) == PS1_ISO_FORMAT && !memcmp(&boot, &old, sizeof(boot)));
+	fixture(raw); sector(raw, ROOT + 1)[33] = 'X'; persist(vol, raw, &file);
+	assert(!ps1_iso_probe(&file, &boot) && !boot.id[0] && boot.region == PS1_ISO_REGION_UNKNOWN);
+	/* The primary descriptor may follow a boot descriptor: label is not fixed at 16. */
+	identity_fixture(raw, "SLES_000.00", "Euro pe", 1);
+	memcpy(sector(raw, 18), sector(raw, 17), 2048); memcpy(sector(raw, 17), sector(raw, 16), 2048);
+	memset(sector(raw, 16), 0, 2048); memcpy(sector(raw, 16) + 1, "CD001", 5); sector(raw, 16)[6] = 1;
+	persist(vol, raw, &file); assert(!ps1_iso_probe(&file, &boot));
+	assert(!strcmp(boot.label, "ORIGINAL_DISC_FIXTURE") && !strcmp(boot.id, "SLES00000"));
+	identity_fixture(raw, "TEST_000.00", NULL, 0); persist(vol, raw, &file);
+	assert(!ps1_iso_probe(&file, &boot) && !boot.id[0] && !boot.region);
+	identity_fixture(raw, "sles_000.00", "Euro pe", 1); persist(vol, raw, &file);
+	assert(!ps1_iso_probe(&file, &boot) && !strcmp(boot.id, "SLES00000") && boot.region == PS1_ISO_REGION_EU);
+	struct fault fault = {vol->rd, vol->ctx, 0}; fat_vol broken = *vol;
+	broken.rd = failed; broken.ctx = &fault; file.v = &broken; old = boot;
+	assert(ps1_iso_probe(&file, &boot) == PS1_ISO_IO && fault.hits && !memcmp(&boot, &old, sizeof(boot)));
+	puts("PS1 disc preflight rejected conflicting hints, bad label/sector and invented fallback identity; non-first PVD passed");
+}
+static void identity_machine(fat_vol *vol, uint8_t *raw, unsigned region)
+{
+	static const char *const names[] = {"BOOT.EXE", "SLUS_000.00", "SLPS_000.00", "SLES_000.00"};
+	static const char *const markers[] = {NULL, "of America", "Inc.", "Euro pe"};
+	static const char *const ids[] = {"", "SLUS00000", "SLPS00000", "SLES00000"};
+	size_t hb = pcsx_pico_bios_bytes(), sb = pcsx_pico_spu_bytes(), gb = pcsx_pico_gpu_bytes();
+	uint8_t *hraw = malloc(hb + 32), *sraw = malloc(sb + 32), *graw = malloc(gb + 128);
+	assert(hraw && sraw && graw);
+	void *scratch = (void *)(((uintptr_t)hraw + 31u) & ~(uintptr_t)15u);
+	void *sound = (void *)(((uintptr_t)sraw + 31u) & ~(uintptr_t)15u);
+	void *graphics = (void *)(((uintptr_t)graw + 127u) & ~(uintptr_t)63u);
+	fat_file file;
+	struct ps1_iso_boot boot;
+	identity_fixture(raw, names[region], markers[region], region != 0); persist(vol, raw, &file);
+	psxRegisters before = psxRegs; PcsxConfig config_before = Config;
+	assert(!ps1_iso_probe(&file, &boot) && boot.region == region && !strcmp(boot.id, ids[region]));
+	assert(!memcmp(&before, &psxRegs, sizeof(before)) && !memcmp(&config_before, &Config, sizeof(Config)));
+	assert(boot.exe.pc == 0x80010000u && boot.file.lba == EXE && !strcmp(boot.label, "ORIGINAL_DISC_FIXTURE"));
+	unsigned pal = boot.region == PS1_ISO_REGION_EU;
+	assert(!pcsx_pico_bios_prepare(scratch, hb, pal, 0));
+	assert(!pcsx_pico_spu_open(sound, sb, audio, NULL)); assert(!pcsx_pico_gpu_open(graphics, gb, video, NULL));
+	assert(!pcsx_pico_bios_boot_state()); assert(!pcsx_pico_cd_open(&file));
+	Config.PsxAuto = 1; Config.PsxRegion = PSX_REGION_US;
+	assert(!CdromId[0] && !CdromLabel[0]);
+	before = psxRegs;
+	if (region) {
+		Config.PsxType = !pal;
+		assert(CheckCdrom() < 0 && !CdromId[0] && !CdromLabel[0] && Config.PsxType == !pal);
+		assert(!memcmp(&before, &psxRegs, sizeof(before))); Config.PsxType = pal;
+	}
+	assert(!CheckCdrom() && !strcmp(CdromId, ids[region]) && !strcmp(CdromLabel, boot.label));
+	assert(!memcmp(&before, &psxRegs, sizeof(before)) && Config.PsxType == pal && !CdromFrontendId);
+	assert(Config.PsxRegion == (region == PS1_ISO_REGION_JP ? PSX_REGION_JP : region == PS1_ISO_REGION_EU ? PSX_REGION_EU : PSX_REGION_US));
+	struct fault fault = {vol->rd, vol->ctx, 0};
+	vol->rd = failed; vol->ctx = &fault;
+	assert(CheckCdrom() < 0 && fault.hits && !strcmp(CdromId, ids[region]) && !strcmp(CdromLabel, boot.label));
+	assert(!memcmp(&before, &psxRegs, sizeof(before)) && Config.PsxType == pal);
+	vol->rd = fault.rd; vol->ctx = fault.ctx;
+	assert(!pcsx_pico_cd_load_boot()); pcsx_probe_allow_frames(1);
+	for (unsigned i = 0; i < 60000 && psxRegs.GPR.r[17] != 0xbeef; i++) {
+		psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
+		if ((s32)(psxRegs.next_interupt - psxRegs.cycle) > 0) psxRegs.cycle = psxRegs.next_interupt;
+		gen_interupt(&psxRegs.CP0);
+	}
+	assert(psxRegs.GPR.r[17] == 0xbeef);
+	assert(!!(psxMu8(0x13001) & 0x80) == !region && !!(psxMu8(0x13000) & 8) == !region);
+	assert(psxMu8(0x13002) == (region ? 0x20 : 0));
+	assert(psxMu8(0x13004) == 'S' && psxMu8(0x13005) == 'C' && psxMu8(0x13006) == 'E');
+	assert(psxMu8(0x13007) == (pal ? 'E' : region == PS1_ISO_REGION_JP ? 'I' : 'A'));
+	assert(!pcsx_pico_gpu_present());
+	assert(!pcsx_pico_cd_close() && !CdromId[0] && !CdromLabel[0]);
+	assert(!pcsx_pico_cd_open(&file) && !CdromId[0] && !CdromLabel[0]); assert(!pcsx_pico_cd_close());
+	assert(!pcsx_pico_gpu_close()); assert(!pcsx_pico_spu_close()); assert(!pcsx_pico_bios_close());
+	printf("PCSX real MIPS disc CheckCdrom/GetID passed: region=%u serial=%s\n", region, ids[region]);
+	free(hraw); free(sraw); free(graw);
+}
 void pcsx_probe_iso_test(fat_vol *vol)
 {
 	uint8_t *raw = malloc(RAW_BYTES), *ram = malloc(PS1_RAM_BYTES);
 	assert(raw && ram);
 	parser_tests(vol, raw, ram); machine(vol, raw, 0); machine(vol, raw, 1);
+	identity_rejections(vol, raw);
+	for (unsigned region = 0; region < 4; region++) identity_machine(vol, raw, region);
 	free(raw); free(ram);
 }

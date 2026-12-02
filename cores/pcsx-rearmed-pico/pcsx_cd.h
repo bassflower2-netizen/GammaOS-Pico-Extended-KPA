@@ -10,6 +10,10 @@ enum { PCSX_CD_OK = 0, PCSX_CD_ARGUMENT = -1, PCSX_CD_BUSY = -2, PCSX_CD_MEDIA =
 int pcsx_pico_cd_open(const fat_file *file);
 int pcsx_pico_cd_live(void);
 int pcsx_pico_cd_close(void);
+/* CheckCdrom (declared by the pinned misc.h) publishes checked ISO label/serial
+ * and region for the actual controller GetID path. Probe the FAT file before
+ * HLE prepare to select PAL/NTSC when auto-region is enabled; CheckCdrom never
+ * retimes an open machine. Close/reopen clears identity. Unknown stays empty. */
 /* Parked HLE-ready interpreter with CD/GPU/SPU open. Load SYSTEM.CNF's EXE
  * through the bounded primary ISO tree, then publish PC/GP/SP and real HLE
  * default CNF state. Returns PS1_ISO_*; failure does not publish registers.

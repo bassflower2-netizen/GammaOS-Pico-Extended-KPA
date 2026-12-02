@@ -29,6 +29,7 @@ static int valid(const struct ps1_iso *iso)
 {
 	return iso && iso->disc.file.v && iso->disc.file.v->mounted &&
 		iso->blocks >= 18 && iso->blocks <= iso->disc.sectors &&
+		iso->pvd_lba >= 16 && iso->pvd_lba < 48 && iso->pvd_lba < iso->blocks &&
 		iso->disc.sectors <= PS1_DISC_MAX_SECTORS &&
 		range(&iso->root, iso->blocks) && directory(&iso->root);
 }
@@ -74,6 +75,7 @@ int ps1_iso_mount(const struct ps1_disc *disc, struct ps1_iso *out)
 		}
 		if (data[0] > 3) return PS1_ISO_FORMAT;
 		if (data[0] != 1) continue; /* use only the primary tree */
+		candidate.pvd_lba = lba;
 		if (found || !dual(data + 80, 4, &candidate.blocks) ||
 			candidate.blocks <= lba || candidate.blocks > disc->sectors ||
 			!dual(data + 128, 2, &value) || value != PS1_ISO_BLOCK_BYTES ||
@@ -235,16 +237,12 @@ static int cnf(const uint8_t *p, unsigned n, char *path, uint32_t *stack)
 	}
 	return seen & 1u ? PS1_ISO_OK : PS1_ISO_FORMAT;
 }
-int ps1_iso_load_boot(const struct ps1_iso *iso, void *ram, uint32_t ram_bytes, ps1_exe_info *out)
+static int boot_file(const struct ps1_iso *iso, struct ps1_iso_extent *out,
+	char path[PS1_ISO_PATH_BYTES], uint32_t *stack)
 {
 	struct ps1_iso_extent file;
 	uint8_t data[PS1_ISO_BLOCK_BYTES];
-	char path[PS1_ISO_PATH_BYTES];
-	uint32_t stack = 0, done = 0;
-	ps1_exe_info info;
 	int rc;
-	if (!valid(iso) || !ram || ((uintptr_t)ram & 3u) || ram_bytes < PS1_RAM_BYTES || !out ||
-		(uintptr_t)ram > (uintptr_t)-1 - PS1_RAM_BYTES) return PS1_ISO_ARGUMENT;
 	rc = ps1_iso_find(iso, "SYSTEM.CNF;1", &file);
 	if (rc == PS1_ISO_NOT_FOUND) memcpy(path, "PSX.EXE;1", 10);
 	else {
@@ -252,20 +250,39 @@ int ps1_iso_load_boot(const struct ps1_iso *iso, void *ram, uint32_t ram_bytes, 
 		if (!file.bytes || file.bytes > sizeof(data)) return PS1_ISO_UNSUPPORTED;
 		rc = ps1_iso_read(iso, &file, 0, data, file.bytes);
 		if (rc) return rc;
-		rc = cnf(data, file.bytes, path, &stack);
+		rc = cnf(data, file.bytes, path, stack);
 		if (rc) return rc;
 	}
-	rc = ps1_iso_find(iso, path, &file);
+	return ps1_iso_find(iso, path, out);
+}
+static int boot_header(const struct ps1_iso *iso, const struct ps1_iso_extent *file,
+	uint32_t stack, ps1_exe_info *info)
+{
+	uint8_t data[PS1_ISO_BLOCK_BYTES];
+	int rc;
+	if (file->bytes < PS1_EXE_HEADER_BYTES) return PS1_ISO_EXE;
+	rc = ps1_iso_read(iso, file, 0, data, sizeof(data));
 	if (rc) return rc;
-	if (file.bytes < PS1_EXE_HEADER_BYTES) return PS1_ISO_EXE;
-	rc = ps1_iso_read(iso, &file, 0, data, sizeof(data));
+	if (ps1_exe_inspect(data, file->bytes, info) || info->ram_offset < 0x10000u) return PS1_ISO_EXE;
+	if (stack) info->sp = stack;
+	if ((info->sp & 0x1fffffffu) < 0x10000u) return PS1_ISO_EXE;
+	return PS1_ISO_OK;
+}
+int ps1_iso_load_boot(const struct ps1_iso *iso, void *ram, uint32_t ram_bytes, ps1_exe_info *out)
+{
+	struct ps1_iso_extent file;
+	char path[PS1_ISO_PATH_BYTES];
+	uint32_t stack = 0, done = 0;
+	ps1_exe_info info;
+	int rc;
+	if (!valid(iso) || !ram || ((uintptr_t)ram & 3u) || ram_bytes < PS1_RAM_BYTES || !out ||
+		(uintptr_t)ram > (uintptr_t)-1 - PS1_RAM_BYTES) return PS1_ISO_ARGUMENT;
+	rc = boot_file(iso, &file, path, &stack);
+	if (!rc) rc = boot_header(iso, &file, stack, &info);
 	if (rc) return rc;
-	if (ps1_exe_inspect(data, file.bytes, &info) || info.ram_offset < 0x10000u) return PS1_ISO_EXE;
-	if (stack) info.sp = stack;
-	if ((info.sp & 0x1fffffffu) < 0x10000u) return PS1_ISO_EXE;
 	while (done < info.load_size) {
 		uint32_t n = info.load_size - done;
-		if (n > sizeof(data)) n = sizeof(data);
+		if (n > PS1_ISO_BLOCK_BYTES) n = PS1_ISO_BLOCK_BYTES;
 		rc = ps1_iso_read(iso, &file, PS1_EXE_HEADER_BYTES + done,
 			(uint8_t *)ram + info.ram_offset + done, n);
 		if (rc) {
@@ -275,4 +292,73 @@ int ps1_iso_load_boot(const struct ps1_iso *iso, void *ram, uint32_t ram_bytes, 
 		done += n;
 	}
 	*out = info; return PS1_ISO_OK;
+}
+static int letter(unsigned c) { return upper(c) >= 'A' && upper(c) <= 'Z'; }
+static int digit(unsigned c) { return c >= '0' && c <= '9'; }
+static unsigned serial(const char *path, char id[10])
+{
+	const char *base = path;
+	unsigned n = 0, at;
+	for (at = 0; path[at]; at++) if (separator((uint8_t)path[at])) base = path + at + 1;
+	while (base[n] && base[n] != ';') n++;
+	if (base[n] && (base[n] != ';' || base[n + 1] != '1' || base[n + 2])) return PS1_ISO_REGION_UNKNOWN;
+	if (n != 9 && n != 11) return PS1_ISO_REGION_UNKNOWN;
+	for (at = 0; at < 4; at++) if (!letter((uint8_t)base[at])) return PS1_ISO_REGION_UNKNOWN;
+	if (n == 11 && (base[4] != '_' || base[8] != '.')) return PS1_ISO_REGION_UNKNOWN;
+	for (at = 0; at < 5; at++) {
+		unsigned pos = n == 9 ? at + 4 : at < 3 ? at + 5 : at + 6;
+		if (!digit((uint8_t)base[pos])) return PS1_ISO_REGION_UNKNOWN;
+	}
+	/* Only the supported SxE/SxP/SxU families populate controller identity.
+	 * Other canonical-looking homebrew names remain unrecognized. */
+	if (upper((uint8_t)base[0]) != 'S' ||
+		(upper((uint8_t)base[1]) != 'L' && upper((uint8_t)base[1]) != 'C' && upper((uint8_t)base[1]) != 'I') ||
+		(upper((uint8_t)base[2]) != 'E' && upper((uint8_t)base[2]) != 'P' && upper((uint8_t)base[2]) != 'U'))
+		return PS1_ISO_REGION_UNKNOWN;
+	for (at = 0; at < 4; at++) id[at] = upper((uint8_t)base[at]);
+	for (at = 0; at < 5; at++) id[at + 4] = base[n == 9 ? at + 4 : at < 3 ? at + 5 : at + 6];
+	id[9] = 0;
+	return id[2] == 'E' ? PS1_ISO_REGION_EU : id[2] == 'P' ? PS1_ISO_REGION_JP :
+		id[2] == 'U' ? PS1_ISO_REGION_US : PS1_ISO_REGION_UNKNOWN;
+}
+int ps1_iso_boot_inspect(const struct ps1_iso *iso, struct ps1_iso_boot *out)
+{
+	struct ps1_iso_boot boot;
+	uint8_t data[PS1_ISO_BLOCK_BYTES];
+	uint32_t stack = 0;
+	unsigned region, length = 0;
+	int rc;
+	if (!valid(iso) || !out) return PS1_ISO_ARGUMENT;
+	memset(&boot, 0, sizeof(boot));
+	rc = boot_file(iso, &boot.file, boot.path, &stack);
+	if (!rc) rc = boot_header(iso, &boot.file, stack, &boot.exe);
+	if (rc) return rc;
+	rc = block(&iso->disc, iso->pvd_lba, data);
+	if (rc) return rc;
+	for (; length < 32 && data[40 + length]; length++) {
+		if (data[40 + length] < 32 || data[40 + length] > 126) return PS1_ISO_FORMAT;
+		boot.label[length] = data[40 + length];
+	}
+	for (unsigned i = length; i < 32; i++) if (data[40 + i] && data[40 + i] != ' ') return PS1_ISO_FORMAT;
+	while (length && boot.label[length - 1] == ' ') boot.label[--length] = 0;
+	boot.region = serial(boot.path, boot.id);
+	rc = block(&iso->disc, 4, data);
+	if (rc) return rc;
+	region = !memcmp(data + 60, "Inc.", 4) ? PS1_ISO_REGION_JP :
+		(!memcmp(data + 60, "Amer  ica", 9) || !memcmp(data + 60, "of America", 10)) ? PS1_ISO_REGION_US :
+		!memcmp(data + 60, "Euro pe", 7) ? PS1_ISO_REGION_EU : PS1_ISO_REGION_UNKNOWN;
+	if (region && boot.region && region != boot.region) return PS1_ISO_FORMAT;
+	if (region) boot.region = region;
+	*out = boot; return PS1_ISO_OK;
+}
+int ps1_iso_probe(const fat_file *file, struct ps1_iso_boot *out)
+{
+	struct ps1_disc disc;
+	struct ps1_iso iso;
+	int rc;
+	if (!file || !out) return PS1_ISO_ARGUMENT;
+	rc = ps1_disc_open(file, &disc);
+	if (rc) return rc == PS1_DISC_ARGUMENT ? PS1_ISO_ARGUMENT : PS1_ISO_FORMAT;
+	rc = ps1_iso_mount(&disc, &iso);
+	return rc ? rc : ps1_iso_boot_inspect(&iso, out);
 }

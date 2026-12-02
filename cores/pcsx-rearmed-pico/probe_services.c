@@ -33,7 +33,6 @@ void SysMessage(const char *fmt, ...)
 }
 int BiosBootBypass(void) { unavailable(); return 0; }
 void MiscShutdown(void) { unavailable(); }
-int CheckCdrom(void) { unavailable(); return -1; }
 int LoadCdromMainExe(const char *path) { (void)path; unavailable(); return -1; }
 struct pcsx_probe_frames pcsx_probe_frame_counts;
 static int frames_allowed;
@@ -47,5 +46,3 @@ void EmuUpdate(void)
 	assert(frames_allowed);
 	pcsx_probe_frame_counts.updates++;
 }
-
-char CdromId[10]; /* ISO executable/region identification is a later binding. */

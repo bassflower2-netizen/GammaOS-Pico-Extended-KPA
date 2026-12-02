@@ -18,6 +18,14 @@ static uint32_t cached_lba;
 static int live, busy, cached;
 unsigned char *sbi_sectors; /* no optional external patches/subchannels loaded */
 int sbi_len;
+char CdromId[10], CdromLabel[33];
+int CdromFrontendId; /* no opaque desktop/frontend identity is assigned */
+
+static void clear_identity(void)
+{
+	memset(CdromId, 0, sizeof(CdromId)); memset(CdromLabel, 0, sizeof(CdromLabel));
+	CdromFrontendId = 0;
+}
 
 int pcsx_pico_cd_live(void) { return live || busy; }
 static int transition(void)
@@ -47,6 +55,7 @@ int pcsx_pico_cd_open(const fat_file *file)
 		busy = 0; return PCSX_CD_MEDIA;
 	}
 	image = candidate; cached = 1; cached_lba = 0; live = 1;
+	clear_identity();
 	cdrReset(); cancel(); busy = 0;
 	return PCSX_CD_OK;
 }
@@ -56,8 +65,33 @@ int pcsx_pico_cd_close(void)
 	if (!live) return PCSX_CD_OK;
 	busy = 1; live = cached = 0;
 	memset(sector, 0, sizeof(sector)); memset(&image, 0, sizeof(image));
+	clear_identity();
 	cdrReset(); cancel(); busy = 0;
 	return PCSX_CD_OK;
+}
+int CheckCdrom(void)
+{
+	struct ps1_iso iso;
+	struct ps1_iso_boot boot;
+	unsigned region;
+	int rc;
+	if (!live || busy || transition() || !Config.HLE || psxCpu != &psxInt ||
+		pcsx_pico_bios_state() == PCSX_BIOS_CLOSED) return -1;
+	busy = 1;
+	rc = ps1_iso_mount(&image, &iso);
+	if (!rc) rc = ps1_iso_boot_inspect(&iso, &boot);
+	if (!rc && boot.region && Config.PsxAuto &&
+		Config.PsxType != (boot.region == PS1_ISO_REGION_EU ? PSX_TYPE_PAL : PSX_TYPE_NTSC))
+		rc = PS1_ISO_UNSUPPORTED; /* preflight/select region before cold clock setup */
+	if (!rc) {
+		memcpy(CdromId, boot.id, sizeof(CdromId)); memcpy(CdromLabel, boot.label, sizeof(CdromLabel));
+		CdromFrontendId = 0;
+		region = boot.region;
+		if (region) Config.PsxRegion = region == PS1_ISO_REGION_EU ? PSX_REGION_EU :
+			region == PS1_ISO_REGION_JP ? PSX_REGION_JP : PSX_REGION_US;
+	}
+	busy = 0;
+	return rc ? -1 : 0;
 }
 int pcsx_pico_cd_load_boot(void)
 {
