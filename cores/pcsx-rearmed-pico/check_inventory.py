@@ -29,7 +29,9 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "PAD1_startPoll", "PAD1_poll", "PAD2_startPoll", "PAD2_poll", "padReset",
             "Mcd1Data", "Mcd2Data", "McdDisable", "McdFlag", "SaveMcd", "LoadMcd", "LoadMcds", "CreateMcd",
             "pcsx_pico_io_open", "pcsx_pico_io_live", "pcsx_pico_pad_set", "pcsx_pico_card_dirty",
-            "pcsx_pico_card_copy", "pcsx_pico_card_ack", "pcsx_pico_io_close", "ps1_card_sd_read", "ps1_card_sd_write"}
+            "pcsx_pico_card_copy", "pcsx_pico_card_ack", "pcsx_pico_io_close", "ps1_card_sd_read", "ps1_card_sd_write",
+            "mdecInit", "mdecRead0", "mdecRead1", "mdecWrite0", "mdecWrite1", "psxDma0", "psxDma1",
+            "mdec0Interrupt", "mdec1Interrupt", "mdecFreeze"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
@@ -77,6 +79,14 @@ io_imports = {line.split()[-1] for line in (out / "io-imports.txt").read_text().
               if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fseek", "fclose", "fputc", "stat", "unlink"}.intersection(io_imports):
     raise SystemExit("SIO/card transport bypasses bounded snapshots and FAT persistence")
+resolved_mdec = {"mdecInit", "mdecRead0", "mdecRead1", "mdecWrite0", "mdecWrite1", "psxDma0", "psxDma1",
+                 "mdec0Interrupt", "mdec1Interrupt", "mdecFreeze"}
+if resolved_mdec.intersection(imports):
+    raise SystemExit(f"MDEC/DMA providers remain unresolved: {sorted(resolved_mdec.intersection(imports))}")
+mdec_imports = {line.split()[-1] for line in (out / "mdec-imports.txt").read_text().splitlines()
+                if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fseek", "fclose", "mmap", "munmap"}.intersection(mdec_imports):
+    raise SystemExit("MDEC bypasses its bounded emulated RAM/fixed scratch storage")
 for symbol in imports:
     if re.match(r"(?:mmap|munmap|mprotect|dlopen|dlsym|pthread_.*|lightrec_.*|psxRec)$", symbol):
         raise SystemExit(f"Unexpected OS/dynarec dependency: {symbol}")
@@ -95,11 +105,12 @@ providers = {
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/digital pads/raw FAT cards; no CD/MDEC or runnable overlay",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/digital pads/raw FAT cards/MDEC; no CD or runnable overlay",
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
     "gpu_allocation": "caller-owned VRAM plus guard region; no backend libc heap/OS map imports",
     "bios_allocation": "64 KiB caller-owned font-only scratch, released after cold prepare; no BIOS file",
     "io_allocation": "two actual fixed 128 KiB card arrays; caller-owned snapshots and versioned save acknowledgement; no desktop card I/O",
+    "mdec_allocation": "bounded CPU RAM streams, fixed 768-byte partial-output buffer and stack transform blocks; no heap or OS mapping",
 }, indent=2) + "\n")
 print(f"PCSX native inventory: {len(required)} required exports, {len(imports)} explicit pending imports")

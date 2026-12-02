@@ -1,4 +1,4 @@
-# PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE and SIO/cards
+# PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards and MDEC
 
 The checked green fallback is `36ecdfcbbcb37e1d7505091981b6c1706867c050`.
 [Extended run 46898907761](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46898907761)
@@ -10,15 +10,16 @@ it until this change's complete CI passes. Hardware tests remain pending.
 
 The engine remains [libretro/pcsx_rearmed](https://github.com/libretro/pcsx_rearmed/tree/921faa093e588c892d702b96419af2196f3d08dc)
 revision `921faa093e588c892d702b96419af2196f3d08dc`, with its GPL-2.0-or-later
-license and per-file notices. `upstream.json` now verifies 77 source/header/license
-files, preserving all previous 75 hashes. The actual gpulib command/VRAM/output
+license and per-file notices. `upstream.json` now verifies 78 source/header/license
+files, preserving all previous 77 hashes. The actual gpulib command/VRAM/output
 implementation, P.E.Op.S. software rasterizer and core GPU timing glue join the
 existing real CPU/GTE/MMIO/timer/IRQ/DMA/SPU. The actual pinned `psxbios.c` and its
 Shinonome font now supply BIOS HLE services, generated kernel trampolines and
 boot defaults. GPU, SPU and BIOS services have no test backend replacements.
 The actual pinned `pad.c` and adapted `sio.c` now supply digital controller
-serial transport, timed IRQs and two raw memory cards. Only the frontend frame
-notice and unbound CD/MDEC providers remain test-only services; reaching an
+serial transport, timed IRQs and two raw memory cards. The pinned MDEC decoder
+now supplies actual IDCT, YUV/RGB conversion, MMIO and DMA0/1. Only the frontend
+frame notice and unbound CD providers remain test-only services; reaching an
 unbound device aborts the runtime probe.
 
 `pcsx_pico_gpu_open` binds real command FIFO, VRAM read/write, DMA-chain,
@@ -67,12 +68,13 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 96 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/inflater/CRC exports,
+packaging. The inventory now requires 106 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
-Separate `bios-imports.txt`, `font-imports.txt` and `io-imports.txt` also require
-the real HLE font and SIO/card bindings and reject font/card heap/OS/file bypasses. The artifact is still a
+Separate `bios-imports.txt`, `font-imports.txt`, `io-imports.txt` and
+`mdec-imports.txt` require the real HLE font, SIO/card and decoder bindings and
+reject font/card/MDEC heap, OS mapping and desktop file bypasses. The artifact is still a
 relocatable inventory, not a runnable/flashable overlay.
 
 All original MIPS arithmetic/load/store/branch-delay, timer exception, FAT16/32
@@ -215,6 +217,61 @@ Local strict host and standalone loader regressions pass; ARM Linux QEMU,
 bare-metal inventory and complete KPA packaging remain enforced by the push
 workflow. All prior CPU/HLE/GPU/SPU and Neo Geo/PCE/Lynx checks are retained.
 
+## MDEC and DMA0/1 integration
+
+`prepare_mdec.py` verifies the pinned `mdec.c` hash and each adaptation anchor.
+The actual quantization, run-length decode, AAN IDCT, colour conversion and DMA
+engine are retained. The source closure adds only that one pinned file. There
+are no substitute MDEC test providers, host codec calls or decoder heap/OS
+mapping imports. Cold CPU/clock/HLE startup resets the actual decoder and its
+DMA0/1 registers, avoiding state inherited from a previous emulated machine.
+
+The native adaptation validates DMA word counts before signed/byte conversion,
+keeps both input and output inside the mapped 2 MiB RAM window, and checks a
+whole requested set of macroblocks before writing output. Every RLE fetch is
+also bounded. Encoded input/output overlap, truncated input, zero/oversized
+transfers and undersized quantization uploads abort without producing a new
+image. The pinned engine's full two-table upload requires 128 bytes; this
+stage does not add a separate 64-byte quantization-table mode or a new custom
+cosine-table implementation. General game compatibility remains unclaimed.
+
+Partial output clamps each copy to the DMA destination length and retains the
+exact remaining cursor. The decoder stays busy until that buffer is drained.
+Output requested before input works even when its RAM destination is zero.
+MDEC reset cancels both decoder DMA events, start bits, completion flags and
+pending output, while preserving other DMA channels. Trusted backend freeze
+round-trips preserve nonzero partial cursors and a legal one-past-RAM RLE end;
+saving no longer rewrites those pointers. Production `SaveFuncs` is still an
+explicit unresolved provider, and the bounded probe-only serializer is not
+linked into the native object. This is not an external state-file parser.
+
+The original generated `MDEC.EXE` uses real MIPS MMIO to upload quantization
+and original RLE data, run DMA0/1, wait for real completion events/IRQ flags,
+and transfer decoded 15-bit pixels through DMA2 into actual GPU VRAM/video
+output. Exact quadrant/colour checks cover 15- and 24-bit output and STP; an
+AC vector also executes the non-DC IDCT path. Additional tests split a decoded
+block into one-word outputs, restore its produced state midway, verify exact
+continuation for both formats, and exercise last-RAM input, RAM/stream bounds,
+input/output overlap, reset cancellation and guard bytes. All prior actual
+CPU/HLE/SIO/card/GPU/SPU/FAT16/32 tests remain in the same suite.
+
+## CI download failure and repair
+
+The SIO push `8845567` passed host, native and Geolith checks in
+[run 46902507951](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46902507951).
+Its ARM Linux job timed out during tool installation, before executing any
+probe, while downloading the unnecessary 347 MB
+`libstdc++-arm-none-eabi-newlib` recommendation. The PS1 matrix now explicitly
+installs only each mode's required C toolchain, headers and QEMU, with
+`--no-install-recommends` and bounded apt retries. All three matrix modes,
+checks, the 15-minute job timeout and the firmware dependency remain enabled.
+The complete green fallback remains `36ecdfc` until the new full run passes.
+
+Local strict host decoder/device tests pass on FAT16 and FAT32, along with
+standalone loader/LK-header checks and a production-only symbol/import link.
+Actual ARM QEMU, bare-metal inventory and full firmware results for this
+change are enforced by its push workflow.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -225,8 +282,8 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: bind the pinned CD/MDEC providers, starting with original MDEC command
-and DMA fixtures and an explicitly bounded CD sector interface. Replace the
+Next: bind the pinned CD controller to an explicitly bounded raw-sector SD
+interface, using an original synthetic disc/command/DMA3 fixture. Replace the
 remaining CPU mapper/stdio allocation/file imports and link the complete
 machine behind a native overlay ABI. Supply a bounded SaveFuncs serializer
 and validate full-machine state round-trips, including serial transport and

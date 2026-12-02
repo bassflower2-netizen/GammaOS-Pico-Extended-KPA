@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Probe-only unbound CD/MDEC providers. CPU/MMIO/timers/IRQs,
- * GPU, SPU, BIOS HLE, SIO, pads and cards use the actual engine. EmuUpdate counts frame notices. */
+ * Probe-only unbound CD providers. CPU/MMIO/timers/IRQs,
+ * GPU, SPU, BIOS HLE, SIO, pads, cards and MDEC use the actual engine. EmuUpdate counts frame notices. */
 #include "r3000a.h"
 #include "psxhw.h"
 #include "psxbios.h"
@@ -19,7 +19,7 @@ PcsxConfig Config;
 
 static void unavailable(void)
 {
-	fputs("Unbound PS1 CD/MDEC provider in machine probe\n", stderr);
+	fputs("Unbound PS1 CD provider in machine probe\n", stderr);
 	abort();
 }
 
@@ -56,13 +56,8 @@ FAIL_VOID(cdrPlayReadInterrupt)
 FAIL_VOID(cdrLidSeekInterrupt)
 FAIL_VOID(cdrDmaInterrupt)
 FAIL_VOID(cdrReset)
-FAIL_VOID(mdec0Interrupt)
-FAIL_VOID(mdec1Interrupt)
-FAIL_VOID(mdecInit)
 #define FAIL_DMA(name) void name(u32 a, u32 b, u32 c) \
 	{ (void)a; (void)b; (void)c; unavailable(); }
-FAIL_DMA(psxDma0)
-FAIL_DMA(psxDma1)
 FAIL_DMA(psxDma3)
 #define FAIL_READ8(name) u8 name(void) { unavailable(); return 0; }
 FAIL_READ8(cdrRead0)
@@ -74,7 +69,3 @@ FAIL_WRITE8(cdrWrite0)
 FAIL_WRITE8(cdrWrite1)
 FAIL_WRITE8(cdrWrite2)
 FAIL_WRITE8(cdrWrite3)
-u32 mdecRead0(void) { unavailable(); return 0; }
-u32 mdecRead1(void) { unavailable(); return 0; }
-void mdecWrite0(u32 value) { (void)value; unavailable(); }
-void mdecWrite1(u32 value) { (void)value; unavailable(); }

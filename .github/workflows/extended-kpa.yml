@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   ps1:
-    name: PS1 CPU, GPU, SPU, HLE and SIO (${{ matrix.mode }})
+    name: PS1 CPU, GPU, SPU, HLE, SIO and MDEC (${{ matrix.mode }})
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     strategy:
@@ -34,19 +34,29 @@ jobs:
           path: pcsx-upstream
           persist-credentials: false
       - name: Install CPU probe toolchains
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc make python3 gcc-arm-linux-gnueabi libc6-dev-armel-cross gcc-arm-none-eabi libnewlib-arm-none-eabi binutils-arm-none-eabi qemu-user
+          set -eu
+          packages=(gcc make python3)
+          case "$PROBE_MODE" in
+            host) ;;
+            arm-linux) packages+=(gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user) ;;
+            native) packages+=(gcc-arm-none-eabi libnewlib-arm-none-eabi libnewlib-dev binutils-arm-none-eabi) ;;
+            *) exit 2 ;;
+          esac
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends "${packages[@]}"
       - name: Verify script modes and syntax
         run: |
           test -x cores/pcsx-rearmed-pico/test_loader.sh
           test -x cores/pcsx-rearmed-pico/build_probe.sh
           bash -n cores/pcsx-rearmed-pico/test_loader.sh cores/pcsx-rearmed-pico/build_probe.sh
-          python3 -m py_compile cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_sio.py
+          python3 -m py_compile cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_mdec.py
       - name: Test loader and rejection paths on FAT16 and FAT32
         if: matrix.mode == 'host'
         run: bash cores/pcsx-rearmed-pico/test_loader.sh "$RUNNER_TEMP/ps1-loader"
-      - name: Build pinned CPU, GPU, SPU, HLE and SIO and execute original MIPS fixtures
+      - name: Build pinned CPU, GPU, SPU, HLE, SIO and MDEC and execute original MIPS fixtures
         env:
           PROBE_MODE: ${{ matrix.mode }}
         run: bash cores/pcsx-rearmed-pico/build_probe.sh pcsx-upstream "$RUNNER_TEMP/ps1-probe" "$PROBE_MODE"
@@ -62,6 +72,7 @@ jobs:
             ${{ runner.temp }}/ps1-probe/font-imports.txt
             ${{ runner.temp }}/ps1-probe/bios-imports.txt
             ${{ runner.temp }}/ps1-probe/io-imports.txt
+            ${{ runner.temp }}/ps1-probe/mdec-imports.txt
             ${{ runner.temp }}/ps1-probe/exports.txt
             ${{ runner.temp }}/ps1-probe/elf.txt
             ${{ runner.temp }}/ps1-probe/providers.json

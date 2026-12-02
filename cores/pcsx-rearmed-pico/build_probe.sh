@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CPU/memory/GTE/MMIO/timing/DMA/SPU/GPU/BIOS HLE, not a loadable image.
+# CPU/memory/GTE/MMIO/timing/DMA/SPU/GPU/BIOS HLE/SIO/MDEC, not a loadable image.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 src=${1:?usage: build_probe.sh UPSTREAM OUTPUT_DIRECTORY host|arm-linux|native}
@@ -36,6 +36,9 @@ done
 python3 cores/pcsx-rearmed-pico/prepare_sio.py "$src/libpcsxcore/sio.c" "$out/sio_native.c"
 "$compiler" "${arch[@]}" "${common[@]}" -c "$out/sio_native.c" -o "$out/sio.o"
 objects+=("$out/pad.o" "$out/sio.o"); io_objects+=("$out/pad.o" "$out/sio.o")
+python3 cores/pcsx-rearmed-pico/prepare_mdec.py "$src/libpcsxcore/mdec.c" "$out/mdec_native.c"
+"$compiler" "${arch[@]}" "${common[@]}" -c "$out/mdec_native.c" -o "$out/mdec.o"
+objects+=("$out/mdec.o")
 # Actual BIOS services and generated RAM/ROM trampolines, with bounded font
 # inflation through our bridge. No commercial BIOS image or OS ZIP provider.
 "$compiler" "${arch[@]}" "${common[@]}" -Duncompress=pcsx_pico_hle_uncompress \
@@ -107,13 +110,14 @@ if [[ "$mode" == native ]]; then
   "${prefix}nm" -u "${font_objects[@]}" > "$out/font-imports.txt"
   "${prefix}nm" -u "$out/psxbios.o" > "$out/bios-imports.txt"
   "${prefix}nm" -u "${io_objects[@]}" > "$out/io-imports.txt"
+  "${prefix}nm" -u "$out/mdec.o" > "$out/mdec-imports.txt"
   "${prefix}nm" --defined-only "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/exports.txt"
   "${prefix}readelf" -h -A "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/elf.txt"
   python3 cores/pcsx-rearmed-pico/check_inventory.py "$out"
   cp cores/pcsx-rearmed-pico/upstream.json "$src/COPYING" "$out/"
   cp "$src/libpcsxcore/sjisfont.h" "$out/Shinonome-font-source-and-notice.h"
   cp "$root/include/lib/zlib.h" "$out/zlib-license-and-api.h"
-  echo 'PCSX ARM freestanding CPU/MMIO/timer/IRQ/DMA/SPU/GPU/BIOS-HLE inventory passed'
+  echo 'PCSX ARM freestanding CPU/MMIO/timer/IRQ/DMA/SPU/GPU/BIOS-HLE/SIO/MDEC inventory passed'
   exit 0
 fi
 for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe_test.c \
@@ -122,6 +126,7 @@ for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe
   cores/pcsx-rearmed-pico/gpu_test.c \
   cores/pcsx-rearmed-pico/bios_test.c \
   cores/pcsx-rearmed-pico/io_test.c \
+  cores/pcsx-rearmed-pico/mdec_test.c \
   emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c; do
   unit=$(basename "$path" .c)
   "$compiler" "${arch[@]}" "${own[@]}" -DFAT_WR_LINUX_TEST -DPCSX_INTERPRETER_TEST -pthread \

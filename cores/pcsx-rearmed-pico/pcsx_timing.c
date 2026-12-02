@@ -7,6 +7,7 @@
 #include "psxmem.h"
 #include "psxcounters.h"
 #include "psxevents.h"
+#include "mdec.h"
 
 static int ready(void)
 {
@@ -28,11 +29,14 @@ int pcsx_pico_timing_reset(unsigned region, unsigned fractional)
 	memset(psxRegs.event_cycles, 0, sizeof(psxRegs.event_cycles));
 	psxRegs.next_interupt = PSXCLK;
 	psxRegs.CP0.n.Cause &= ~0x400u;
-	psxHu32ref(0x1070) = psxHu32ref(0x1074) = 0;
 	/* The pinned init routine sets rates/deadlines but retains old modes and
 	 * targets. A cold session must not inherit those or a one-shot IRQ latch. */
 	for (i = 0; i < 4; i++) memset(&rcnts[i], 0, sizeof(rcnts[i]));
 	frame_counter = 0;
+	mdecInit();
+	HW_DMA0_MADR = HW_DMA0_BCR = HW_DMA0_CHCR = 0;
+	HW_DMA1_MADR = HW_DMA1_BCR = HW_DMA1_CHCR = 0;
+	psxHu32ref(0x1070) = psxHu32ref(0x1074) = 0;
 	psxRcntInit();
 	schedule_timeslice(&psxRegs);
 	return 0;

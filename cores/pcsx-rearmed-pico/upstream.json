@@ -24,6 +24,7 @@
     "libpcsxcore/gte_nf.c": "a7d081dee6017b8f9ed709c7364341f64294269d27c103cc5d62bf308275637b",
     "libpcsxcore/gte_nf_arm.S": "0a16acf416d5555faeeb4b19dcee818e3836bf7c8ae5f64f85e60798729da091",
     "libpcsxcore/lightrec/mem.h": "9915ba92a1a4f88186eb343411d47df192cc77ccee902b7a632d739a4a158343",
+    "libpcsxcore/mdec.c": "1b1e875c05d26f39bda3e3109a0b9adcf8de147d173ba4dc611ee50c46d6b1bf",
     "libpcsxcore/mdec.h": "4e45130cd8b1deefbb505ab6739fff388881ca0467070e180633ae3ae3512d5c",
     "libpcsxcore/memmap.h": "660c0adc617a584d97b441e10e550199974c540430159401402694eece341172",
     "libpcsxcore/misc.h": "1707fa15b4001948b0a649aa6995a12c2628b9b0cb9cdbaceaebe821806fc9d4",
