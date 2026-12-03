@@ -275,6 +275,11 @@ int cdra_getTN(unsigned char *tn)
 	if (!tn || !live) return -1;
 	tn[0] = 1; tn[1] = medium.track_count; return 0;
 }
+int pcsx_pico_cd_pregap(int track)
+{
+	return live && track > 1 && (unsigned)track <= medium.track_count ?
+		(int)medium.track[track - 1].pregap : 0;
+}
 int cdra_getTD(int track, unsigned char *time)
 {
 	unsigned absolute;

@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `28f38a69e4169195305f5b0d19dce33df764325b`.
-[Extended run 47007415328](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47007415328)
-passed mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `93298c4b277b25ad70402f260cf71d4e31c717c4`.
+[Extended run 47015313135](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47015313135)
+passed multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -69,7 +69,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 170 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
+packaging. The inventory now requires 171 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -559,8 +559,9 @@ Both parser and open/probe publish caller outputs only after success.
 `ps1_media_probe` supplies the existing checked ISO identity/region preflight
 before cold machine preparation.
 
-Only `PREGAP 00:00:00` is accepted. `INDEX 00` and a nonzero declared PREGAP
-shift TOC geometry in the pinned engine and explicitly reject in this subset.
+Later AUDIO tracks can declare stored `INDEX 00` or virtual PREGAP silence,
+as detailed in the declared-pregap extension below. Gaps before track 1 and
+combined INDEX 00/PREGAP declarations on one track still reject.
 Extra data tracks, audio-first discs, mixed widths inside one FILE, MODE2/2048, MODE2/2336 and
 other sector formats reject. This is a bounded normalized CUE subset, not a
 general CUE reader or game compatibility claim. The upstream desktop CUE
@@ -687,9 +688,9 @@ No commercial disc, ROM or BIOS data is present in any fixture.
 The first mixed-media stage accepts one raw Mode-1/2 data track followed by AUDIO tracks
 in one BINARY file, up to 99 tracks total within the existing 4 KiB CUE
 limit. Track numbers must be sequential, each track must have exactly one
-INDEX 01, and file-sector indices must strictly increase. Only zero PREGAP is
-accepted; INDEX 00, nonzero gaps, extra data tracks and audio-first discs still
-reject. The multi-file extension below also permits a cooked data file. No implicit pregap or silent source
+INDEX 01, and file-sector indices must strictly increase. The declared-pregap
+extension below adds stored/virtual gaps to later AUDIO tracks. Extra data
+tracks and audio-first discs still reject. The multi-file extension below also permits a cooked data file. No implicit pregap or silent source
 reinterpretation is introduced. Capacity/ordinal/index failure preserves output.
 
 `ps1_media_open_toc` validates every contiguous span against the file, source
@@ -711,9 +712,9 @@ rejects audio and invalidates its data cache. GetID retains the data track's
 mode and checked identity.
 
 The pinned controller adaptation checks three additional unique anchors.
-Track lookup and generated sub-Q use the declared contiguous starts, removing
-the desktop backend's assumed 150-frame gaps. Track changes occur at the exact
-declared boundary, allowing the actual Play/AutoPause/lead-out state machine
+Track lookup and generated sub-Q use checked gap lengths and declared starts,
+removing the desktop backend's assumed 150-frame gaps. Track changes occur at
+the following track's declared gap boundary, allowing the actual Play/AutoPause/lead-out state machine
 and SPU CDDA backend to operate together. A failed CDDA read feeds silence;
 the existing engine does not expose a new audio-read error IRQ. This is the
 documented synchronous read-failure contract, not invented media recovery.
@@ -783,29 +784,75 @@ requires all 170 exports and both actual TOC/CDDA providers. Actual ARM/native
 and full KPA/SD results follow this push. PS1 overlay/worker/menu integration
 remains unfinished; Saturn follows PS1.
 
+## Declared stored and virtual pregaps
+
+Later AUDIO tracks now admit either `INDEX 00` before their mandatory INDEX 01
+or a declared `PREGAP` before INDEX 01. Stored gaps retain the actual source
+sectors; virtual gaps insert silence without consuming source bytes. Gap
+lengths are explicit, not inferred from a new FILE's skipped prefix. INDEX 00
+cannot follow INDEX 01, repeat, move backwards or consume the previous track's
+entire program. Combined stored/virtual declarations on one track, initial
+track gaps, other indices and unsupported layouts reject. Zero-gap inputs and
+all existing one-/multi-file paths retain their previous geometry.
+
+Each resolved track separates logical INDEX 01, preceding total/stored gap,
+source INDEX 01 and program length. Same-file program spans end at the next
+INDEX 00 when present; other spans still end at the next INDEX 01 or source EOF.
+Logical starts and lead-out include explicit gaps, with cumulative binary MSF
+overflow checks before publication. The first data slice excludes the next
+track's stored pregap, so ISO/EXE reads never consume audio gap sectors. Both
+descriptor structures remain below their compile-time 8 KiB limits. Strict
+host stack reports put this unit's nested cold-open frames below 32 KiB;
+FAT callees/caller frames are additional, so launch still belongs on the
+planned owned 256 KiB worker, not a tiny UI stack.
+
+CDDA validates the full mapping before choosing virtual silence or a checked
+stored/source read. Invalid metadata, data LBAs, lead-out and SD short reads
+clear the valid output sector. Virtual silence succeeds without issuing FAT
+I/O even when SD reads would fail. No new heap, stdio, media cache or worker
+thread is introduced here. The actual pinned CD controller now calls the
+required `pcsx_pico_cd_pregap` provider instead of assuming 150 frames.
+Track ownership changes at the explicit gap start, GetTD still names INDEX 01,
+and the existing sub-Q path reports index 0 with a countdown, then index 1
+with elapsed time. AutoPause follows that same ownership boundary. Closing
+clears the gap view together with the existing medium and identity.
+
+Original FAT16/32 fixtures cover stored and virtual gaps in both shared and
+separate BINARY files. They compare every stored PCM sector, program sector
+and virtual silent sector, validate data-slice isolation, and reject malformed
+index order, overlapping/empty spans, EOF indices, MSF overflow and corrupted
+gap descriptors without publishing partial output. The real MIPS program now
+runs seven layouts with and without SD failure: GetTN, forward/backward Setloc,
+Play, GetlocP countdowns at the first/last gap frame and exact INDEX 01,
+AutoPause, lead-out and actual signed stereo SPU output. Zero-gap regressions
+remain mandatory. Raw stored-gap and cooked virtual-gap selections also run
+through NTSC/PAL HLE ROM boot, partial-body failure, range clearing, stop/no-retry
+and cold recovery. All fixtures are generated original data, not commercial
+disc/ROM/BIOS/recorded audio assets.
+
+Local strict host, LK-header/loader, descriptor/stack, production-only link,
+source-pin/adaptation, syntax and mode checks pass. Native inventory now
+requires 171 exports and the controller's actual pregap import; prior provider
+checks remain active. Actual ARM/native/full KPA results follow the push.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
 separate data/BSS sizes are rejected. Explicit raw Mode-1 and Mode-2/Form-1 and a bounded primary
 ISO executable boot, cooked Mode-1 reconstruction, bounded multi-file mixed
-CUE/CDDA selection and managed ROM bootstrap now work. Actual pregaps,
-XA Form-2 and other sector formats
+CUE/CDDA selection, declared later-audio pregaps and managed ROM bootstrap now
+work. Initial/combined gaps, XA Form-2 and other sector formats
 remain unsupported; general game/homebrew compatibility is unclaimed.
 State replay here uses only state just
 produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: extend the bounded TOC to declared INDEX 00/PREGAP geometry. Replace the
-no-gap controller assumption with checked
-TOC gap metadata; test seek, sub-Q index/countdown and AutoPause around each
-boundary without mixing source offsets and logical MSF. Preserve the checked ISO, real
-controller and managed bootstrap lifecycle. Keep unsupported layouts explicit
-and cover TOC/seek boundaries and media failures with original generated tracks
-before claiming wider disc compatibility. Then add supported CNF thread/event
-configuration. Replace the
-remaining CPU mapper/stdio allocation/file imports and link the complete
+Next: replace the remaining CPU mapper/stdio allocation/file imports with
+bounded owned storage and explicit native providers, preserving the checked
+ISO, real controller and managed bootstrap lifecycle. Keep unsupported layouts
+and the current fixed CNF thread/event configuration explicit. Link the complete
 machine behind a native overlay ABI. Supply a bounded SaveFuncs serializer
 and validate full-machine state round-trips, including serial transport and
 pad protocol state, on ARM. Then connect

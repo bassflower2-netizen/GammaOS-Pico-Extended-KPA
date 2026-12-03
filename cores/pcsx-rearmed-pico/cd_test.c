@@ -267,6 +267,20 @@ static void machine(fat_vol *vol, const fat_file *disc, unsigned lba, int fail,
 }
 static const char mixed_cue[] = "FILE MIXED.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\n"
 	"TRACK 02 AUDIO\nINDEX 01 00:00:10\nTRACK 03 AUDIO\nINDEX 01 00:00:14\n";
+static const char *const mixed_paths[] = {"/roms/ps1/MIXED.CUE", "/roms/ps1/SPLIT.CUE", "/roms/ps1/PERTRACK.CUE",
+	"/roms/ps1/STORED.CUE", "/roms/ps1/STOREDF.CUE", "/roms/ps1/VIRTUAL.CUE", "/roms/ps1/VIRTUALF.CUE"};
+static const char *const gap_cues[] = {
+	"FILE MIXED.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\n"
+	"TRACK 02 AUDIO\nINDEX 00 00:00:10\nINDEX 01 00:00:12\nTRACK 03 AUDIO\nINDEX 00 00:00:14\nINDEX 01 00:00:16\n",
+	"FILE MFONLY.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\n"
+	"FILE AUDIO2.BIN BINARY\nTRACK 02 AUDIO\nINDEX 00 00:00:00\nINDEX 01 00:00:02\n"
+	"FILE \"Tracks/Audio Three.bin\" BINARY\nTRACK 03 AUDIO\nINDEX 00 00:00:03\nINDEX 01 00:00:05\n",
+	"FILE MIXED.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\n"
+	"TRACK 02 AUDIO\nPREGAP 00:00:02\nINDEX 01 00:00:10\nTRACK 03 AUDIO\nPREGAP 00:00:02\nINDEX 01 00:00:14\n",
+	"FILE MFONLY.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\n"
+	"FILE AUDIO2.BIN BINARY\nTRACK 02 AUDIO\nPREGAP 00:00:02\nINDEX 01 00:00:00\n"
+	"FILE \"Tracks/Audio Three.bin\" BINARY\nTRACK 03 AUDIO\nPREGAP 00:00:02\nINDEX 01 00:00:03\n",
+};
 static void mixed_media(fat_vol *vol)
 {
 	const unsigned prefix = 2, total = 16;
@@ -298,6 +312,8 @@ static void mixed_media(fat_vol *vol)
 		"FILE AUDIO2.BIN BINARY\nTRACK 02 AUDIO\nINDEX 01 00:00:00\nFILE \"Tracks/Audio Three.bin\" BINARY\nTRACK 03 AUDIO\nINDEX 01 00:00:03\n";
 	assert(!fat_wr_put(vol, "/roms/ps1", "SPLIT.CUE", split, sizeof(split) - 1));
 	assert(!fat_wr_put(vol, "/roms/ps1", "PERTRACK.CUE", pertrack, sizeof(pertrack) - 1));
+	for (unsigned i = 0; i < 4; i++)
+		assert(!fat_wr_put(vol, "/roms/ps1", strrchr(mixed_paths[i + 3], '/') + 1, gap_cues[i], strlen(gap_cues[i])));
 	struct ps1_media media, old;
 	assert(!ps1_media_open_toc(vol, "/roms/ps1/MIXED.CUE", &media));
 	assert(media.track_count == 3 && media.sectors == total && media.data.sectors == 8 && media.data.first_sector == prefix);
@@ -331,6 +347,38 @@ static void mixed_media(fat_vol *vol)
 	assert(ps1_media_read_cdda(&media, 8, guarded + 16, PS1_DISC_SECTOR_BYTES) == PS1_ISO_IO && fault.hits);
 	for (unsigned i = 16; i < sizeof(guarded) - 16; i++) assert(!guarded[i]);
 	media = old;
+	for (unsigned layout = 3; layout < 7; layout++) {
+		int stored = layout < 5;
+		assert(!ps1_media_open_toc(vol, mixed_paths[layout], &media));
+		assert(media.data.sectors == 8 && media.track[1].start == 10 && media.track[1].pregap == 2);
+		assert(media.track[1].stored_pregap == (stored ? 2u : 0u) && media.track[1].sectors == (stored ? 2u : 4u));
+		assert(media.track[2].start == (stored ? 14u : 16u) && media.track[2].pregap == 2);
+		assert(media.sectors == (stored ? 16u : 20u));
+		for (unsigned lba = 8; lba < media.sectors; lba++) {
+			memset(guarded + 16, 0xcc, PS1_DISC_SECTOR_BYTES);
+			assert(!ps1_media_read_cdda(&media, lba, guarded + 16, PS1_DISC_SECTOR_BYTES));
+			if (stored) assert(!memcmp(guarded + 16, data + (prefix + lba) * PS1_DISC_SECTOR_BYTES, PS1_DISC_SECTOR_BYTES));
+			else if (lba < 10 || (lba >= 14 && lba < 16)) {
+				for (unsigned j = 16; j < sizeof(guarded) - 16; j++) assert(!guarded[j]);
+			} else {
+				unsigned source = lba - (lba < 14 ? 2u : 4u);
+				assert(!memcmp(guarded + 16, data + (prefix + source) * PS1_DISC_SECTOR_BYTES, PS1_DISC_SECTOR_BYTES));
+			}
+		}
+		struct ps1_media valid = media;
+		media.track[1].stored_pregap = media.track[1].first_sector + 1u;
+		assert(ps1_media_read_cdda(&media, 8, guarded + 16, PS1_DISC_SECTOR_BYTES) == PS1_ISO_ARGUMENT); media = valid;
+		media.track[1].pregap++;
+		assert(ps1_media_read_cdda(&media, 8, guarded + 16, PS1_DISC_SECTOR_BYTES) == PS1_ISO_ARGUMENT); media = valid;
+		/* Virtual silence is successful without any disk read, including on an SD fault. */
+		fault.hits = 0;
+		for (unsigned i = 0; i < media.file_count; i++) media.source[i].file.v = &broken;
+		media.data.file.v = &broken;
+		assert(ps1_media_read_cdda(&media, 8, guarded + 16, PS1_DISC_SECTOR_BYTES) == (stored ? PS1_ISO_IO : PS1_ISO_OK));
+		assert(stored ? fault.hits != 0 : fault.hits == 0);
+		for (unsigned j = 16; j < sizeof(guarded) - 16; j++) assert(!guarded[j]);
+	}
+	media = old;
 	static const char bad_cue[] = "FILE MIXED.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\nTRACK 02 AUDIO\nINDEX 01 00:00:18\n";
 	assert(!fat_wr_put(vol, "/roms/ps1", "BADTOC.CUE", bad_cue, sizeof(bad_cue) - 1));
 	assert(ps1_media_open_toc(vol, "/roms/ps1/BADTOC.CUE", &media) == PS1_ISO_FORMAT && !memcmp(&media, &old, sizeof(media)));
@@ -341,6 +389,15 @@ static void mixed_media(fat_vol *vol)
 	assert(!fat_wr_put(vol, "/roms/ps1", "BADAUDIO.BIN", data, PS1_DISC_SECTOR_BYTES - 1));
 	assert(!fat_wr_put(vol, "/roms/ps1", "MISALIGNED.CUE", misaligned, sizeof(misaligned) - 1));
 	assert(ps1_media_open_toc(vol, "/roms/ps1/MISALIGNED.CUE", &media) == PS1_ISO_FORMAT && !memcmp(&media, &old, sizeof(media)));
+	static const char overflow_gap[] = "FILE MFONLY.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\n"
+		"FILE AUDIO2.BIN BINARY\nTRACK 02 AUDIO\nPREGAP 99:59:74\nINDEX 01 00:00:00\n";
+	static const char eof_gap[] = "FILE MIXED.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\n"
+		"TRACK 02 AUDIO\nINDEX 00 00:00:10\nINDEX 01 00:00:18\n";
+	const char *const invalid_gaps[] = {overflow_gap, eof_gap};
+	for (unsigned i = 0; i < 2; i++) {
+		assert(!fat_wr_put(vol, "/roms/ps1", "BADGAP.CUE", invalid_gaps[i], strlen(invalid_gaps[i])));
+		assert(ps1_media_open_toc(vol, "/roms/ps1/BADGAP.CUE", &media) == PS1_ISO_FORMAT && !memcmp(&media, &old, sizeof(media)));
+	}
 	const unsigned cap_sectors = SECTORS + PS1_MEDIA_MAX_TRACKS - 1u;
 	uint8_t *cap = calloc(prefix + cap_sectors, PS1_DISC_SECTOR_BYTES); assert(cap);
 	memcpy(cap, data, (prefix + SECTORS) * PS1_DISC_SECTOR_BYTES);
@@ -354,7 +411,7 @@ static void mixed_media(fat_vol *vol)
 	assert(used < sizeof(cue) && !fat_wr_put(vol, "/roms/ps1", "CAP.CUE", cue, used));
 	assert(!ps1_media_open_toc(vol, "/roms/ps1/CAP.CUE", &media) && media.track_count == 99 && media.sectors == cap_sectors);
 	assert(!ps1_media_read_cdda(&media, cap_sectors - 1u, guarded + 16, PS1_DISC_SECTOR_BYTES));
-	free(data); puts("PS1 mixed data/audio TOC, source prefix, CDDA sectors, lead-out/bounds and failed-output isolation passed");
+	free(data); puts("PS1 mixed data/audio TOC, file prefixes, stored/virtual gaps, exact CDDA/silence and failed-output isolation passed");
 }
 struct cdda_capture { unsigned frames, nonzero, callbacks, positive_left, negative_left, positive_right, negative_right; };
 static void cdda_audio(void *ctx, const int16_t *samples, unsigned frames)
@@ -379,7 +436,12 @@ static void getloc(uint8_t *data, unsigned *n, unsigned offset)
 	for (unsigned i = 0; i < 8; i++) response(data, n, offset + i);
 	ack(data, n);
 }
-static void cdda_program(fat_vol *vol, fat_file *file)
+static void seek_play(uint8_t *data, unsigned *n, unsigned frame, unsigned result)
+{
+	byte(data, n, 0x1802, 0); byte(data, n, 0x1802, 2); byte(data, n, 0x1802, bcd(frame));
+	command(data, n, 2, 31); command(data, n, 3, 31); getloc(data, n, result);
+}
+static void cdda_program(fat_vol *vol, fat_file *file, unsigned layout)
 {
 	uint8_t data[PS1_EXE_HEADER_BYTES + 4096] = {0}; unsigned n = 0;
 	memcpy(data, "PS-X EXE", 8); put32(data + 0x10, 0x80010000u); put32(data + 0x18, 0x80010000u); put32(data + 0x1c, 4096);
@@ -390,10 +452,15 @@ static void cdda_program(fat_vol *vol, fat_file *file)
 	byte(data, &n, 0x1801, 0x13); irq(data, &n, 3);
 	for (unsigned i = 0; i < 3; i++) response(data, &n, i);
 	ack(data, &n);
-	byte(data, &n, 0x1802, 2); command(data, &n, 14, 3); /* autopause, no artificial pregap */
-	byte(data, &n, 0x1802, 2); command(data, &n, 3, 4); /* play track 2 */
+	byte(data, &n, 0x1802, 2); command(data, &n, 14, 3); /* autopause at actual track ownership */
+	if (layout >= 3) {
+		seek_play(data, &n, 9, 48); /* last INDEX 00 frame */
+		seek_play(data, &n, 10, 56); /* exact INDEX 01 */
+		seek_play(data, &n, 8, 32); /* backwards seek to first INDEX 00, then play */
+	} else { byte(data, &n, 0x1802, 2); command(data, &n, 3, 4); }
 	irq(data, &n, 4); response(data, &n, 5); ack(data, &n); getloc(data, &n, 6);
-	byte(data, &n, 0x1802, 3); command(data, &n, 3, 14); /* play track 3 to lead-out */
+	if (layout >= 3) seek_play(data, &n, layout < 5 ? 12 : 14, 40);
+	else { byte(data, &n, 0x1802, 3); command(data, &n, 3, 14); } /* track 3 to lead-out */
 	irq(data, &n, 4); response(data, &n, 15); ack(data, &n); getloc(data, &n, 16);
 	emit(data, &n, 0x3411beefu); emit(data, &n, 0x1000ffffu); emit(data, &n, 0);
 	assert(!fat_wr_put(vol, "/roms/ps1", "CDDA.EXE", data, sizeof(data))); assert(!fat_open(vol, "/roms/ps1/CDDA.EXE", file));
@@ -403,18 +470,20 @@ static void cdda_machine(fat_vol *vol, int fail, unsigned layout)
 	size_t sb = pcsx_pico_spu_bytes(), gb = pcsx_pico_gpu_bytes();
 	uint8_t *sraw = malloc(sb + 32), *graw = malloc(gb + 128); assert(sraw && graw);
 	void *sound = (void *)(((uintptr_t)sraw + 31u) & ~(uintptr_t)15u), *graphics = (void *)(((uintptr_t)graw + 127u) & ~(uintptr_t)63u);
-	fat_file exe; cdda_program(vol, &exe); assert(!pcsx_pico_boot_exe(&exe, 0, 0)); Config.Cdda = 0;
+	fat_file exe; cdda_program(vol, &exe, layout); assert(!pcsx_pico_boot_exe(&exe, 0, 0)); Config.Cdda = 0;
 	struct cdda_capture capture = {0};
 	assert(!pcsx_pico_spu_open(sound, sb, cdda_audio, &capture)); assert(!pcsx_pico_gpu_open(graphics, gb, video, NULL));
 	assert(!pcsx_pico_cd_open_path(vol, "/roms/ps1/CAP.CUE"));
 	unsigned char cap_tn[2], cap_td[3];
 	assert(!cdra_getTN(cap_tn) && cap_tn[1] == 99 && !cdra_getTD(99, cap_td));
 	assert(cap_td[0] == 0 && cap_td[1] == 3 && cap_td[2] == 30); assert(!pcsx_pico_cd_close());
-	static const char *const paths[] = {"/roms/ps1/MIXED.CUE", "/roms/ps1/SPLIT.CUE", "/roms/ps1/PERTRACK.CUE"};
-	assert(!pcsx_pico_cd_open_path(vol, paths[layout]));
+	assert(!pcsx_pico_cd_open_path(vol, mixed_paths[layout]));
+	unsigned gaps = layout >= 3, stored = gaps && layout < 5;
 	unsigned char tn[2], td[3]; assert(!cdra_getTN(tn) && tn[0] == 1 && tn[1] == 3);
-	assert(!cdra_getTD(2, td) && td[0] == 0 && td[1] == 2 && td[2] == 8);
-	assert(!cdra_getTD(3, td) && td[2] == 12); assert(!cdra_getTD(0, td) && td[2] == 16);
+	assert(!cdra_getTD(2, td) && td[0] == 0 && td[1] == 2 && td[2] == (gaps ? 10 : 8));
+	assert(!cdra_getTD(3, td) && td[2] == (stored ? 14 : gaps ? 16 : 12));
+	assert(!cdra_getTD(0, td) && td[2] == (gaps && !stored ? 20 : 16));
+	assert(pcsx_pico_cd_pregap(1) == 0 && pcsx_pico_cd_pregap(2) == (gaps ? 2 : 0) && pcsx_pico_cd_pregap(4) == 0);
 	assert(cdra_getTD(4, td) < 0 && cdra_prefetch(0, 2, 8, 1) == 0 && cdra_prefetch(0, 2, 8, 0) < 0);
 	const unsigned char audio_time[] = {0, 2, 8};
 	assert(cdra_readTrack(audio_time) < 0 && !cdra_getBuffer());
@@ -425,12 +494,23 @@ static void cdda_machine(fat_vol *vol, int fail, unsigned layout)
 		gen_interupt(&psxRegs.CP0);
 	}
 	assert(psxRegs.GPR.r[17] == 0xbeef && psxMu8(0x13001) == 1 && psxMu8(0x13002) == 3);
-	assert(psxMu8(0x13006) == 3 && psxMu8(0x13007) == 1 && psxMu8(0x13010) == 0xaa);
+	assert(psxMu8(0x13006) == 3 && psxMu8(0x13007) == (gaps ? 0 : 1) && psxMu8(0x13010) == 0xaa);
+	if (gaps) {
+		static const uint8_t expected[][8] = {
+			{2, 0, 0, 0, 2, 0, 2, 8}, {3, 0, 0, 0, 2, 0, 2, 0x12},
+			{2, 0, 0, 0, 1, 0, 2, 9}, {2, 1, 0, 0, 0, 0, 2, 0x10},
+		};
+		for (unsigned i = 0; i < 4; i++) for (unsigned j = 0; j < 8; j++) {
+			unsigned value = expected[i][j];
+			if (i == 1 && j == 7 && !stored) value = 0x14;
+			assert(psxMu8(0x13020 + i * 8 + j) == value);
+		}
+	}
 	assert(!pcsx_pico_spu_flush(psxRegs.cycle) && capture.callbacks && capture.frames);
 	assert(fail ? fault.hits && !capture.nonzero : capture.nonzero > 500);
 	if (!fail) assert(capture.positive_left && capture.negative_left && capture.positive_right && capture.negative_right);
 	vol->rd = fault.rd; vol->ctx = fault.ctx;
-	assert(!pcsx_pico_cd_close() && cdra_getTN(tn) < 0);
+	assert(!pcsx_pico_cd_close() && cdra_getTN(tn) < 0 && !pcsx_pico_cd_pregap(2));
 	assert(!pcsx_pico_gpu_close()); assert(!pcsx_pico_spu_close());
 	printf("PCSX real MIPS mixed TOC/GetTN/Play/GetlocP/autopause/lead-out/CDDA-SPU passed: error=%d layout=%u frames=%u nonzero=%u\n", fail, layout, capture.frames, capture.nonzero);
 	free(sraw); free(graw);
@@ -478,5 +558,5 @@ void pcsx_probe_cd_test(fat_vol *vol)
 	machine(vol, &file, 1, 1, PS1_DISC_MODE2, 0, 0); assert(fault.hits);
 	machine(vol, &file, 1, 1, PS1_DISC_MODE1, 0, 0); assert(fault.hits);
 	machine(vol, &file, 1, 1, COOKED, 0, 0); assert(fault.hits);
-	for (unsigned layout = 0; layout < 3; layout++) { cdda_machine(vol, 0, layout); cdda_machine(vol, 1, layout); }
+	for (unsigned layout = 0; layout < 7; layout++) { cdda_machine(vol, 0, layout); cdda_machine(vol, 1, layout); }
 }

@@ -37,16 +37,18 @@ for old, new in patches:
     if text.count(old) != 1:
         raise SystemExit("CD Mode-1 FIFO/filter adaptation anchor changed")
     text = text.replace(old, new)
-# This frontend admits only contiguous INDEX-01 spans without actual pregaps.
-# Use the declared starts rather than the desktop backend's assumed 150 frames.
+# Use checked gap lengths rather than the desktop backend's assumed 150 frames.
+# Track ownership starts at INDEX 00 (or virtual silence); getTD remains INDEX 01.
+# The controller's existing negative-relative sub-Q path then counts down to it.
 for old, new in [
-    ("\t\tif (sect - current >= 150)", "\t\tif (current < sect)"),
-    ("\t\tpregap = 150;", "\t\tpregap = 0;"),
+    ("\t\tif (sect - current >= 150)", "\t\tif (current < sect - pcsx_pico_cd_pregap(cdr.CurTrack + 1))"),
+    ("\t\tpregap = 150;", "\t\tpregap = pcsx_pico_cd_pregap(cdr.CurTrack + 1);"),
     ("\tif (next_s - this_s < pregap && cdr.CurTrack <= cdr.ResultTN[1])",
      "\tif (next_s - this_s <= pregap && cdr.CurTrack <= cdr.ResultTN[1])"),
 ]:
     if text.count(old) != 1:
         raise SystemExit("CD normalized TOC/sub-Q adaptation anchor changed")
     text = text.replace(old, new)
-out.write_text("/* Native adaptation; see prepare_cdrom.py and upstream.json. */\n" + text)
-print("Pinned CD controller retained; Mode-1 FIFO, bounded DMA and declared no-gap TOC/sub-Q enforced")
+out.write_text("/* Native adaptation; see prepare_cdrom.py and upstream.json. */\n"
+               "extern int pcsx_pico_cd_pregap(int track);\n" + text)
+print("Pinned CD controller retained; Mode-1 FIFO, bounded DMA and checked TOC/pregap/sub-Q enforced")

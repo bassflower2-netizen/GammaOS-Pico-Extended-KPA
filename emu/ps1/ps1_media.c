@@ -123,19 +123,26 @@ int ps1_cue_parse(const char *text, size_t bytes, struct ps1_cue *out)
 			uint32_t frames;
 			if (count != 2 || !(flags & 2) || args[0].quoted || !msf(&args[1], &frames)) return PS1_ISO_FORMAT;
 			if (equal(&args[0], "00")) {
-				return PS1_ISO_UNSUPPORTED; /* declared pregap changes TOC, not only file offset */
+				if (flags & (4 | 8 | 16)) return PS1_ISO_FORMAT;
+				if (cue.track_count == 1) return PS1_ISO_UNSUPPORTED; /* before logical data LBA 0 */
+				if (cue.track[cue.track_count - 1].file_index == cue.track[cue.track_count - 2].file_index &&
+					frames <= cue.track[cue.track_count - 2].index01) return PS1_ISO_FORMAT;
+				cue.track[cue.track_count - 1].index00 = frames; flags |= 8;
 			} else if (equal(&args[0], "01")) {
 				if (flags & 4) return PS1_ISO_FORMAT;
+				if ((flags & 8) && frames < cue.track[cue.track_count - 1].index00) return PS1_ISO_FORMAT;
 				if (cue.track_count > 1 && cue.track[cue.track_count - 1].file_index == cue.track[cue.track_count - 2].file_index &&
 					frames <= cue.track[cue.track_count - 2].index01) return PS1_ISO_FORMAT;
 				cue.track[cue.track_count - 1].index01 = frames;
+				if (!(flags & 8)) cue.track[cue.track_count - 1].index00 = frames;
 				if (cue.track_count == 1) cue.index01 = frames;
 				flags |= 4;
 			} else return PS1_ISO_UNSUPPORTED;
 		} else if (equal(&cmd, "PREGAP")) {
 			uint32_t frames;
-			if (count != 1 || !(flags & 2) || (flags & (4 | 16)) || !msf(&args[0], &frames)) return PS1_ISO_FORMAT;
-			if (frames) return PS1_ISO_UNSUPPORTED;
+			if (count != 1 || !(flags & 2) || (flags & (4 | 8 | 16)) || !msf(&args[0], &frames)) return PS1_ISO_FORMAT;
+			if (frames && cue.track_count == 1) return PS1_ISO_UNSUPPORTED;
+			cue.track[cue.track_count - 1].pregap = frames;
 			flags |= 16;
 		} else if (equal(&cmd, "TITLE") || equal(&cmd, "PERFORMER")) {
 			if (count != 1) return PS1_ISO_FORMAT;
@@ -186,13 +193,16 @@ int ps1_media_open_toc(fat_vol *vol, const char *path, struct ps1_media *out)
 		for (unsigned i = 0; i < cue.track_count; i++) {
 			unsigned file = cue.track[i].file_index;
 			uint32_t total = media.source[file].file.size / media.source[file].source_bytes;
-			uint32_t end = i + 1u < cue.track_count && cue.track[i + 1].file_index == file ? cue.track[i + 1].index01 : total;
+			uint32_t end = i + 1u < cue.track_count && cue.track[i + 1].file_index == file ? cue.track[i + 1].index00 : total;
 			if (cue.track[i].index01 >= end || end > total) return PS1_ISO_FORMAT;
-			media.track[i].start = media.sectors; media.track[i].file_index = file;
+			media.track[i].stored_pregap = cue.track[i].index01 - cue.track[i].index00;
+			media.track[i].pregap = cue.track[i].pregap + media.track[i].stored_pregap;
+			if (media.track[i].pregap > PS1_DISC_MAX_SECTORS - media.sectors) return PS1_ISO_FORMAT;
+			media.track[i].start = media.sectors + media.track[i].pregap; media.track[i].file_index = file;
 			media.track[i].first_sector = cue.track[i].index01;
 			media.track[i].sectors = end - cue.track[i].index01; media.track[i].mode = cue.track[i].mode;
-			if (media.track[i].sectors > PS1_DISC_MAX_SECTORS - media.sectors) return PS1_ISO_FORMAT;
-			media.sectors += media.track[i].sectors;
+			if (media.track[i].sectors > PS1_DISC_MAX_SECTORS - media.track[i].start) return PS1_ISO_FORMAT;
+			media.sectors = media.track[i].start + media.track[i].sectors;
 		}
 		rc = cue.source_bytes == PS1_DISC_DATA_BYTES ?
 			ps1_disc_open_cooked(&media.source[0].file, cue.index01, media.track[0].sectors, &media.data) :
@@ -245,23 +255,27 @@ int ps1_media_read_cdda(const struct ps1_media *media, uint32_t lba, void *dst, 
 		if (file >= media->file_count) return PS1_ISO_ARGUMENT;
 		unsigned width = media->source[file].source_bytes;
 		uint32_t total = media->source[file].file.size / width, first = media->track[i].first_sector;
-		if (media->track[i].start != position || !media->track[i].sectors ||
-			media->track[i].sectors > media->sectors - position || first >= total || media->track[i].sectors > total - first ||
+		uint32_t start = media->track[i].start, gap = media->track[i].pregap, stored = media->track[i].stored_pregap;
+		if (start < position || start > media->sectors || start - position != gap || stored > gap || stored > first ||
+			!media->track[i].sectors || media->track[i].sectors > media->sectors - start ||
+			first >= total || media->track[i].sectors > total - first ||
 			(i == 0 ? file != 0 || first != media->data.first_sector || media->track[0].sectors != media->data.sectors ||
-				media->track[0].mode != media->data.mode ||
+				gap || stored || media->track[0].mode != media->data.mode ||
 				(media->data.mode != PS1_DISC_MODE1 && media->data.mode != PS1_DISC_MODE2) :
 				media->track[i].mode != PS1_MEDIA_AUDIO || width != PS1_DISC_SECTOR_BYTES ||
-				(file == previous_file ? first != previous_end : file != previous_file + 1u ||
+				(file == previous_file ? first - stored != previous_end : file != previous_file + 1u ||
 					previous_end != media->source[previous_file].file.size / media->source[previous_file].source_bytes))) return PS1_ISO_ARGUMENT;
-		if (lba >= position && lba - position < media->track[i].sectors) selected = i;
-		position += media->track[i].sectors;
+		if (lba >= position && lba < start + media->track[i].sectors) selected = i;
+		position = start + media->track[i].sectors;
 		previous_file = file; previous_end = first + media->track[i].sectors;
 	}
 	if (position != media->sectors || previous_file + 1u != media->file_count ||
 		previous_end != media->source[previous_file].file.size / media->source[previous_file].source_bytes ||
 		media->track[selected].mode != PS1_MEDIA_AUDIO) return PS1_ISO_ARGUMENT;
+	uint32_t stored_start = media->track[selected].start - media->track[selected].stored_pregap;
+	if (lba < stored_start) return PS1_ISO_OK; /* declared virtual silence, no source read */
 	fat_file file = media->source[media->track[selected].file_index].file;
-	uint32_t frame = media->track[selected].first_sector + lba - media->track[selected].start;
+	uint32_t frame = media->track[selected].first_sector - media->track[selected].stored_pregap + lba - stored_start;
 	if (fat_read(&file, frame * PS1_DISC_SECTOR_BYTES, dst, bytes) != bytes) {
 		memset(dst, 0, bytes); return PS1_ISO_IO;
 	}

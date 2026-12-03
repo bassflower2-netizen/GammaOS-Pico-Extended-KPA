@@ -15,12 +15,16 @@ enum { PCSX_CD_BOOT_IDLE = 0, PCSX_CD_BOOT_ARMED, PCSX_CD_BOOT_LOADING,
 int pcsx_pico_cd_open(const fat_file *file);
 /* Selected .cue/.bin/.iso path on the same owned machine. Resolves the bounded
  * normalized MODE1/2048, raw MODE1/2352 or MODE2/2352 data track and optional
- * BINARY audio files/tracks. File-local spans and the logical TOC, CDDA and
+ * BINARY audio files/tracks with stored or virtual pregaps. File-local spans and the logical TOC, CDDA and
  * data slice bind to real CD/ISO
  * and ROM-bootstrap paths. No media/UI selection is performed in core code. */
 int pcsx_pico_cd_open_path(fat_vol *vol, const char *path);
 int pcsx_pico_cd_live(void);
 int pcsx_pico_cd_close(void);
+/* Checked gap before a one-based track's INDEX 01, in logical frames.
+ * Zero for closed media, invalid tracks or the initial data track. The pinned
+ * controller uses this for track lookup, sub-Q countdown and AutoPause. */
+int pcsx_pico_cd_pregap(int track);
 /* CheckCdrom (declared by the pinned misc.h) publishes checked ISO label/serial
  * and region for the actual controller GetID path. Probe the FAT file before
  * HLE prepare to select PAL/NTSC when auto-region is enabled; CheckCdrom never

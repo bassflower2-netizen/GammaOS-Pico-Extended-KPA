@@ -44,7 +44,8 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "CheckCdrom", "CdromId", "CdromLabel", "CdromFrontendId", "ps1_iso_boot_inspect", "ps1_iso_probe",
             "LoadCdromMainExe", "pcsx_pico_cd_boot_begin", "pcsx_pico_cd_boot_status", "pcsx_pico_cd_boot_error",
             "pcsx_pico_cd_boot_failed", "ps1_disc_open_slice", "ps1_cue_parse", "ps1_media_open", "ps1_media_probe",
-            "pcsx_pico_cd_open_path", "ps1_disc_open_track", "ps1_disc_open_cooked", "ps1_media_open_toc", "ps1_media_read_cdda"}
+            "pcsx_pico_cd_open_path", "ps1_disc_open_track", "ps1_disc_open_cooked", "ps1_media_open_toc", "ps1_media_read_cdda",
+            "pcsx_pico_cd_pregap"}
 if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
@@ -113,11 +114,14 @@ resolved_cd = {"cdrReset", "cdrInterrupt", "cdrPlayReadInterrupt", "cdrLidSeekIn
                "LoadCdromFile", "pcsx_pico_cd_guest_path", "CheckCdrom", "CdromId", "ps1_iso_boot_inspect", "ps1_iso_probe",
                "LoadCdromMainExe", "pcsx_pico_cd_boot_begin", "pcsx_pico_cd_boot_status", "pcsx_pico_cd_boot_error",
                "pcsx_pico_cd_boot_failed", "ps1_disc_open_slice", "ps1_cue_parse", "ps1_media_open", "ps1_media_probe",
-               "pcsx_pico_cd_open_path", "ps1_disc_open_track", "ps1_disc_open_cooked", "ps1_media_open_toc", "ps1_media_read_cdda"}
+               "pcsx_pico_cd_open_path", "ps1_disc_open_track", "ps1_disc_open_cooked", "ps1_media_open_toc", "ps1_media_read_cdda",
+               "pcsx_pico_cd_pregap"}
 if resolved_cd.intersection(imports):
     raise SystemExit(f"CD controller/sector providers remain unresolved: {sorted(resolved_cd.intersection(imports))}")
 cd_imports = {line.split()[-1] for line in (out / "cd-imports.txt").read_text().splitlines()
               if line.strip() and not line.endswith(":")}
+if "pcsx_pico_cd_pregap" not in cd_imports:
+    raise SystemExit("Actual CD controller bypasses checked TOC pregap metadata")
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fseek", "fclose", "mmap", "munmap", "pthread_create"}.intersection(cd_imports):
     raise SystemExit("CD path bypasses synchronous bounded FAT sector access")
 for symbol in imports:
@@ -146,7 +150,7 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
     "io_allocation": "two actual fixed 128 KiB card arrays; caller-owned snapshots and versioned save acknowledgement; no desktop card I/O",
     "mdec_allocation": "bounded CPU RAM streams, fixed 768-byte partial-output buffer and stack transform blocks; no heap or OS mapping",
     "cd_allocation": "one fixed 2352-byte raw sector cache and actual controller FIFOs; no CD I/O thread/heap or desktop file imports",
-    "media_selection": "bounded 4 KiB CUE: one raw/cooked data track plus AUDIO tracks across BINARY files; pooled names, per-file sector widths and checked local spans; complete logical TOC and exact CDDA; no INDEX 00, actual pregap or heap/stdio",
+    "media_selection": "bounded 4 KiB CUE: one raw/cooked data track plus AUDIO tracks across BINARY files; checked local spans, stored INDEX 00 or virtual PREGAP; exact CDDA/stored gaps and no-I/O virtual silence; checked controller track/sub-Q/countdown/autopause; no initial/combined gaps or heap/stdio",
     "iso_allocation": "bounded stack blocks and 127-byte path, eight components and 256 KiB directories; exact contiguous extents, no heap/stdio/recursion",
     "disc_identity": "checked BOOT basename/primary volume label/sector-4 region hints; no invented fallback serial or open-machine auto retiming",
     "bootstrap": "real ROM HLE trap and armed/loading/complete/failed status; stop plus ROM PC park prevents partial-image execution or I/O retry",
