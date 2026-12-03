@@ -3,6 +3,11 @@
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
 #include "pcsx_bios.h"
+#include "pcsx_memory.h"
+#include "pcsx_runtime.h"
+#include "pcsx_state.h"
+#include "cd_state_layout.h"
+#include "../../include/lib/zlib.h"
 #include "cdrom.h"
 #include "cdrom-async.h"
 #include "psxevents.h"
@@ -17,6 +22,8 @@ static struct ps1_media medium;
 static uint8_t sector[PS1_DISC_SECTOR_BYTES];
 static uint32_t cached_lba;
 static int live, busy, cached;
+static int state_busy;
+static uint64_t selection;
 static int boot_phase, boot_result, identity_result;
 unsigned char *sbi_sectors; /* no optional external patches/subchannels loaded */
 int sbi_len;
@@ -30,10 +37,32 @@ static void clear_identity(void)
 	boot_phase = PCSX_CD_BOOT_IDLE; boot_result = identity_result = 0;
 }
 
-int pcsx_pico_cd_live(void) { return live || busy; }
+size_t pcsx_backend_cd_state_bytes(void);
+int pcsx_backend_cd_capture(void *, unsigned, unsigned, unsigned);
+int pcsx_backend_cd_state_check(const void *, size_t, unsigned, unsigned, unsigned);
+int pcsx_backend_cd_state_restore(const void *, size_t, unsigned, unsigned, unsigned);
+int pcsx_backend_cd_overlaps(const void *, size_t);
+int pcsx_pico_cd_overlaps(const void *ptr, size_t bytes)
+{
+	uintptr_t x = (uintptr_t)ptr;
+#define CD_OVERLAP(v) do { uintptr_t y = (uintptr_t)&(v); \
+	if (bytes && (x <= y ? y - x < bytes : x - y < sizeof(v))) return 1; } while (0)
+	CD_OVERLAP(medium); CD_OVERLAP(sector); CD_OVERLAP(cached_lba); CD_OVERLAP(live);
+	CD_OVERLAP(busy); CD_OVERLAP(cached); CD_OVERLAP(state_busy); CD_OVERLAP(selection);
+	CD_OVERLAP(boot_phase); CD_OVERLAP(boot_result); CD_OVERLAP(identity_result);
+	CD_OVERLAP(CdromId); CD_OVERLAP(CdromLabel); CD_OVERLAP(CdromFrontendId);
+	CD_OVERLAP(sbi_sectors); CD_OVERLAP(sbi_len);
+#undef CD_OVERLAP
+	if (live && medium.data.file.v) {
+		uintptr_t y = (uintptr_t)medium.data.file.v;
+		if (bytes && (x <= y ? y - x < bytes : x - y < sizeof(*medium.data.file.v))) return 1;
+	}
+	return pcsx_backend_cd_overlaps(ptr, bytes);
+}
+int pcsx_pico_cd_live(void) { return live || busy || state_busy; }
 static int transition(void)
 {
-	return pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION ||
+	return state_busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION ||
 		pcsx_pico_spu_state() == PCSX_SPU_TRANSITION ||
 		pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION;
 }
@@ -46,15 +75,131 @@ static int ready(void)
 		pcsx_pico_gpu_state() == PCSX_GPU_OPEN && pcsx_pico_spu_state() == PCSX_SPU_OPEN;
 }
 int pcsx_pico_cd_busy(void) { return busy || transition(); }
+static int state_blocked(void)
+{
+	return busy || transition() || pcsx_pico_runtime_busy() || psxRegs.cpuInRecursion;
+}
+static int state_ready(void)
+{
+	return live && pcsx_pico_memory_state() == PCSX_MEMORY_OPEN && psxCpu == &psxInt &&
+		psxRegs.ptrs.psxM && psxRegs.ptrs.psxH && psxRegs.ptrs.psxR &&
+		pcsx_pico_gpu_state() == PCSX_GPU_OPEN && pcsx_pico_spu_state() == PCSX_SPU_OPEN &&
+		!sbi_sectors && !sbi_len;
+}
+static uint32_t toc_crc(void)
+{
+	/* Immutable numeric geometry only: never hash host FAT/callback pointers,
+	 * mutable FAT write caches, padding, filenames or file contents. The
+	 * selection counter independently fences close/reopen of any medium. */
+	const fat_vol *v = medium.data.file.v;
+	uint32_t volume[] = {v->part_lba, v->fat_start, v->fat_sectors, v->data_start, v->root_start,
+		v->root_sectors, v->root_cluster, v->total_clusters, v->bytes_per_sec, v->sec_per_clus,
+		v->is_fat32, v->is_exfat, v->ex_spc, v->ex_heap_lba, v->ex_fat_lba, v->ex_fat_len};
+	uint32_t crc = crc32(0, (const uint8_t *)volume, sizeof(volume));
+	for (unsigned i = 0; i < medium.file_count; i++) {
+		const fat_file *f = &medium.source[i].file;
+		uint32_t file[] = {f->first_clus, f->size, f->ex_nofat, medium.source[i].source_bytes};
+		crc = crc32(crc, (const uint8_t *)file, sizeof(file));
+	}
+	for (unsigned i = 0; i < medium.track_count; i++) {
+		uint32_t track[] = {medium.track[i].start, medium.track[i].sectors, medium.track[i].mode,
+			medium.track[i].file_index, medium.track[i].first_sector, medium.track[i].pregap,
+			medium.track[i].stored_pregap};
+		crc = crc32(crc, (const uint8_t *)track, sizeof(track));
+	}
+	return crc;
+}
+static void native_header(PcsxNativeCdState *h)
+{
+	memset(h, 0, sizeof(*h));
+	h->tag = PCSX_NATIVE_CD_TAG; h->cached = cached; h->cached_lba = cached_lba;
+	h->boot_phase = boot_phase; h->boot_result = boot_result; h->identity_result = identity_result;
+	h->frontend_id = CdromFrontendId; h->sectors = medium.sectors; h->data_sectors = medium.data.sectors;
+	h->first_sector = medium.data.first_sector; h->mode = medium.data.mode; h->source_bytes = medium.data.source_bytes;
+	h->tracks = medium.track_count; h->files = medium.file_count; h->toc_crc = toc_crc(); h->selection = selection;
+	memcpy(h->id, CdromId, sizeof(CdromId)); memcpy(h->label, CdromLabel, sizeof(CdromLabel));
+}
+size_t pcsx_pico_cd_snapshot_bytes(void)
+{
+	return sizeof(PcsxNativeCdState) + sizeof(sector) + pcsx_backend_cd_state_bytes();
+}
 int pcsx_pico_cd_capture(void *token)
 {
-	int meta[] = {cached, boot_phase, boot_result, identity_result, CdromFrontendId};
-	if (!live || busy || transition()) return PCSX_CD_BUSY; /* a parked CPU may have stop set */
-	SaveFuncs.write(token, meta, sizeof(meta));
-	SaveFuncs.write(token, &cached_lba, sizeof(cached_lba));
-	SaveFuncs.write(token, CdromId, sizeof(CdromId)); SaveFuncs.write(token, CdromLabel, sizeof(CdromLabel));
-	SaveFuncs.write(token, sector, sizeof(sector));
+	PcsxNativeCdState h;
+	if (state_blocked()) return PCSX_CD_BUSY;
+	if (!state_ready() || !token || !pcsx_pico_state_live()) return PCSX_CD_ARGUMENT;
+	native_header(&h);
+	if (SaveFuncs.write(token, &h, sizeof(h)) != sizeof(h) ||
+		SaveFuncs.write(token, sector, sizeof(sector)) != sizeof(sector) ||
+		pcsx_backend_cd_capture(token, medium.sectors, medium.track_count, medium.data.mode))
+		return PCSX_CD_ENGINE;
 	return PCSX_CD_OK;
+}
+int pcsx_pico_cd_snapshot_check(const void *buffer, size_t bytes)
+{
+	PcsxNativeCdState h;
+	const uint8_t *p = buffer;
+	unsigned id_end = 0, label_end = 0;
+	if (!p || bytes != pcsx_pico_cd_snapshot_bytes() || bytes > (uintptr_t)-1 - (uintptr_t)p)
+		return PCSX_CD_ARGUMENT;
+	memcpy(&h, p, sizeof(h)); p += sizeof(h);
+	if (h.tag != PCSX_NATIVE_CD_TAG || h.cached > 1 || h.boot_phase > PCSX_CD_BOOT_FAILED ||
+		h.boot_phase == PCSX_CD_BOOT_LOADING || h.boot_result > 0 || h.boot_result < PS1_ISO_EXE ||
+		h.identity_result > 0 || h.identity_result < PS1_ISO_EXE ||
+		(h.boot_phase == PCSX_CD_BOOT_FAILED ? !h.boot_result : h.boot_result != 0) ||
+		h.frontend_id || h.reserved0 || !h.selection || !h.sectors || h.sectors > PS1_DISC_MAX_SECTORS ||
+		!h.data_sectors || h.data_sectors > h.sectors || h.cached_lba >= h.data_sectors ||
+		(h.mode != PS1_DISC_MODE1 && h.mode != PS1_DISC_MODE2) ||
+		(h.source_bytes != PS1_DISC_DATA_BYTES && h.source_bytes != PS1_DISC_SECTOR_BYTES) ||
+		(h.source_bytes == PS1_DISC_DATA_BYTES && h.mode != PS1_DISC_MODE1) ||
+		h.first_sector > UINT32_MAX / h.source_bytes ||
+		h.data_sectors > UINT32_MAX / h.source_bytes - h.first_sector ||
+		!h.tracks || h.tracks > PS1_MEDIA_MAX_TRACKS || !h.files || h.files > h.tracks) return PCSX_CD_FORMAT;
+	for (unsigned i = 0; i < sizeof(h.reserved1); i++) if (h.reserved1[i]) return PCSX_CD_FORMAT;
+	for (unsigned i = 0; i < sizeof(h.id); i++) id_end |= !h.id[i];
+	for (unsigned i = 0; i < sizeof(h.label); i++) label_end |= !h.label[i];
+	if (!id_end || !label_end) return PCSX_CD_FORMAT;
+	if (!h.cached) {
+		for (unsigned i = 0; i < sizeof(sector); i++) if (p[i]) return PCSX_CD_FORMAT;
+	} else {
+		unsigned absolute = h.cached_lba + 150u;
+		if (p[0] || p[11] || p[15] != h.mode ||
+			p[12] != absolute / 4500u / 10u * 16u + absolute / 4500u % 10u ||
+			p[13] != absolute / 75u % 60u / 10u * 16u + absolute / 75u % 60u % 10u ||
+			p[14] != absolute % 75u / 10u * 16u + absolute % 75u % 10u) return PCSX_CD_FORMAT;
+		for (unsigned i = 1; i < 11; i++) if (p[i] != 255) return PCSX_CD_FORMAT;
+		if (h.mode == PS1_DISC_MODE2 && (memcmp(p + 16, p + 20, 4) || !(p[18] & 8u) || (p[18] & 0x24u)))
+			return PCSX_CD_FORMAT;
+	}
+	return pcsx_backend_cd_state_check(p + sizeof(sector), pcsx_backend_cd_state_bytes(),
+		h.sectors, h.tracks, h.mode) ? PCSX_CD_FORMAT : PCSX_CD_OK;
+}
+int pcsx_pico_cd_snapshot_restore(const void *buffer, size_t bytes)
+{
+	PcsxNativeCdState h, current;
+	void *token = NULL;
+	if (state_blocked() || pcsx_pico_state_live()) return PCSX_CD_BUSY;
+	if (!state_ready() || !buffer || bytes != pcsx_pico_cd_snapshot_bytes() ||
+		bytes > (uintptr_t)-1 - (uintptr_t)buffer) return PCSX_CD_ARGUMENT;
+	if (pcsx_pico_state_begin((void *)buffer, bytes, PCSX_STATE_READ, &token)) return PCSX_CD_ARGUMENT;
+	int rc = pcsx_pico_cd_snapshot_check(buffer, bytes);
+	if (pcsx_pico_state_abort(token)) return PCSX_CD_BUSY;
+	if (rc) return rc;
+	memcpy(&h, buffer, sizeof(h)); native_header(&current);
+	if ((h.boot_phase != PCSX_CD_BOOT_IDLE && (!Config.HLE || pcsx_pico_bios_state() != PCSX_BIOS_READY)) ||
+		h.selection != selection || memcmp(&h.sectors, &current.sectors,
+		offsetof(PcsxNativeCdState, selection) - offsetof(PcsxNativeCdState, sectors))) return PCSX_CD_ARGUMENT;
+	state_busy = 1;
+	rc = pcsx_backend_cd_state_restore((const uint8_t *)buffer + sizeof(h) + sizeof(sector),
+		pcsx_backend_cd_state_bytes(), h.sectors, h.tracks, h.mode);
+	if (!rc) {
+		cached = h.cached; cached_lba = h.cached_lba; boot_phase = h.boot_phase;
+		boot_result = h.boot_result; identity_result = h.identity_result; CdromFrontendId = h.frontend_id;
+		memcpy(CdromId, h.id, sizeof(CdromId)); memcpy(CdromLabel, h.label, sizeof(CdromLabel));
+		memcpy(sector, (const uint8_t *)buffer + sizeof(h), sizeof(sector));
+	}
+	state_busy = 0;
+	return rc ? PCSX_CD_ENGINE : PCSX_CD_OK;
 }
 int pcsx_pico_cd_boot_status(void) { return boot_phase; }
 int pcsx_pico_cd_boot_error(void) { return boot_result; }
@@ -90,7 +235,9 @@ static int open_ready(void)
 }
 static int bind_medium(const struct ps1_media *candidate)
 {
+	if (selection == UINT64_MAX) return PCSX_CD_MEDIA;
 	if (ps1_disc_read(&candidate->data, 0, sector, sizeof(sector))) return PCSX_CD_MEDIA;
+	selection++;
 	medium = *candidate; cached = 1; cached_lba = 0; live = 1;
 	clear_identity();
 	cdrReset(); cancel();

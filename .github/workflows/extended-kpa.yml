@@ -84,6 +84,7 @@ jobs:
             ${{ runner.temp }}/ps1-probe/mdec-imports.txt
             ${{ runner.temp }}/ps1-probe/mdec-state-imports.txt
             ${{ runner.temp }}/ps1-probe/cd-imports.txt
+            ${{ runner.temp }}/ps1-probe/cd-state-imports.txt
             ${{ runner.temp }}/ps1-probe/exports.txt
             ${{ runner.temp }}/ps1-probe/elf.txt
             ${{ runner.temp }}/ps1-probe/providers.json

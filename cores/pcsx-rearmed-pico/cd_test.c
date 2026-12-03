@@ -2,6 +2,8 @@
  * Original MIPS CD-command program and synthetic raw Mode-1/2 data sectors. */
 #include "pcsx_cd.h"
 #include "pcsx_state.h"
+#include "cd_state_layout.h"
+#include "cdrom_state_layout.h"
 #include "pcsx_exe.h"
 #include "pcsx_timing.h"
 #include "pcsx_gpu.h"
@@ -113,10 +115,21 @@ static unsigned failing_read(void *ctx, uint32_t lba, uint32_t n, void *dst)
 	if (f->fail) { f->hits++; return 0; }
 	return f->rd(f->ctx, lba, n, dst);
 }
+static unsigned cd_callbacks;
 static void video(void *ctx, const struct pcsx_pico_frame *frame)
-{ (void)ctx; (void)frame; assert(pcsx_pico_cd_close() == PCSX_CD_BUSY); }
+{
+	(void)ctx; (void)frame; cd_callbacks++;
+	assert(pcsx_pico_cd_close() == PCSX_CD_BUSY);
+	assert(pcsx_pico_cd_capture(NULL) == PCSX_CD_BUSY);
+	assert(pcsx_pico_cd_snapshot_restore(NULL, 0) == PCSX_CD_BUSY);
+}
 static void audio(void *ctx, const int16_t *samples, unsigned frames)
-{ (void)ctx; (void)samples; (void)frames; assert(pcsx_pico_cd_close() == PCSX_CD_BUSY); }
+{
+	(void)ctx; (void)samples; (void)frames; cd_callbacks++;
+	assert(pcsx_pico_cd_close() == PCSX_CD_BUSY);
+	assert(pcsx_pico_cd_capture(NULL) == PCSX_CD_BUSY);
+	assert(pcsx_pico_cd_snapshot_restore(NULL, 0) == PCSX_CD_BUSY);
+}
 
 static uint32_t checksum(const uint8_t *data, unsigned bytes)
 {
@@ -255,6 +268,253 @@ static void machine(fat_vol *vol, const fat_file *disc, unsigned lba, int fail,
 	printf("PCSX real MIPS CD commands/FIFO/IRQ/DMA3 passed: LBA=%u error=%d format=%u mode=%02x bytes=%u PIO=%u\n",
 		lba, fail, format, mode, bytes, pio);
 	free(sraw); free(graw);
+}
+static void cd_out(unsigned reg, unsigned value) { psxMemWrite8(&psxRegs, 0x1f801800u + reg, value); }
+static uint8_t cd_in(unsigned reg) { return psxMemRead8(&psxRegs, 0x1f801800u + reg); }
+static void cd_step(unsigned event)
+{
+	assert(psxRegs.interrupt & (1u << event));
+	psxRegs.cycle = psxRegs.event_cycles[event]; gen_interupt(&psxRegs.CP0);
+}
+static void cd_wait(unsigned wanted)
+{
+	for (unsigned i = 0; i < 100; i++) {
+		cd_out(0, 1);
+		if ((cd_in(3) & 7) == wanted) return;
+		if (psxRegs.interrupt & (1u << PSXINT_CDR)) cd_step(PSXINT_CDR);
+		else cd_step(PSXINT_CDREAD);
+	}
+	assert(0 && "actual CD event did not produce expected IRQ");
+}
+static void cd_ack(void)
+{
+	cd_out(0, 1); cd_out(3, 0x5f); cd_out(0, 0); psxHwWriteIstat(~4u);
+}
+static void cd_command(unsigned cmd, const uint8_t *params, unsigned count)
+{
+	cd_ack();
+	for (unsigned i = 0; i < count; i++) cd_out(2, params[i]);
+	cd_out(1, cmd); cd_wait(3);
+}
+static void capture_cd(uint8_t *record, size_t n)
+{
+	void *token = NULL; size_t used = 0;
+	assert(!pcsx_pico_state_begin(record, n, PCSX_STATE_WRITE, &token));
+	assert(!pcsx_pico_cd_capture(token) && !pcsx_pico_state_finish(token, &used) && used == n);
+	assert(!pcsx_pico_cd_snapshot_check(record, n));
+}
+static void restore_cd(const uint8_t *record, size_t n, const psxRegisters *cpu, const uint8_t *hw,
+	struct fault *fault)
+{
+	unsigned calls = cd_callbacks, hits = fault->hits;
+	psxRegs = *cpu; memcpy(psxRegs.ptrs.psxH, hw, 0x10000);
+	PcsxConfig config = Config;
+	fault->fail = 1;
+	assert(!pcsx_pico_cd_snapshot_restore(record, n));
+	assert(fault->hits == hits && cd_callbacks == calls && !memcmp(cpu, &psxRegs, sizeof(*cpu)));
+	assert(!memcmp(hw, psxRegs.ptrs.psxH, 0x10000) && !memcmp(&config, &Config, sizeof(config)));
+	/* The restored cache is immediately available without any file access. */
+	PcsxNativeCdState h; memcpy(&h, record, sizeof(h));
+	if (h.cached) assert(cdra_getBuffer() &&
+		!memcmp(cdra_getBuffer(), record + sizeof(h) + 12, DATA_SIZE));
+	else assert(!cdra_getBuffer());
+}
+static void reject_cd(const uint8_t *record, size_t n, int rc, uint8_t *before, uint8_t *after)
+{
+	size_t bytes = pcsx_pico_cd_snapshot_bytes();
+	capture_cd(before, bytes); psxRegisters cpu = psxRegs;
+	assert(pcsx_pico_cd_snapshot_restore(record, n) == rc);
+	capture_cd(after, bytes);
+	assert(!memcmp(before, after, bytes) && !memcmp(&cpu, &psxRegs, sizeof(cpu)));
+}
+static int snapshot_open(fat_vol *vol, const fat_file *file, unsigned format)
+{
+	return format == COOKED ? pcsx_pico_cd_open_path(vol, "/roms/ps1/DATA.ISO") :
+		format == PS1_DISC_MODE1 ? pcsx_pico_cd_open_path(vol, "/roms/ps1/DATA1.CUE") : pcsx_pico_cd_open(file);
+}
+static void cd_snapshot_machine(fat_vol *vol, const fat_file *file, unsigned format, unsigned mode)
+{
+	size_t sb = pcsx_pico_spu_bytes(), gb = pcsx_pico_gpu_bytes(), n = pcsx_pico_cd_snapshot_bytes();
+	uint8_t *sraw = malloc(sb + 32), *graw = malloc(gb + 128), *raw = malloc(n + 2);
+	uint8_t *record = raw ? raw + 1 : NULL, *before = malloc(n), *after = malloc(n), *bad = malloc(n);
+	uint8_t *hw = malloc(0x10000), gold[2340], prefix[256];
+	assert(sraw && graw && raw && before && after && bad && hw);
+	void *sound = (void *)(((uintptr_t)sraw + 31u) & ~(uintptr_t)15u);
+	void *graphics = (void *)(((uintptr_t)graw + 127u) & ~(uintptr_t)63u);
+	fat_file exe; program(vol, &exe, 1, 0, mode, 0);
+	assert(!pcsx_pico_boot_exe(&exe, 0, 0));
+	assert(!pcsx_pico_spu_open(sound, sb, audio, NULL) && !pcsx_pico_gpu_open(graphics, gb, video, NULL));
+	assert(!snapshot_open(vol, file, format)); pcsx_probe_allow_frames(1);
+	struct fault fault = {vol->rd, vol->ctx, 0, 0}; vol->rd = failing_read; vol->ctx = &fault;
+	raw[0] = raw[n + 1] = 0xcc;
+	psxRegs.stop = 1; /* component admission supports a CPU parked by its owner */
+	cd_out(0, 1); cd_out(2, 0x1f); cd_out(0, 0);
+	cd_out(1, 19); /* GetTN: pending real command deadline, no response yet */
+	capture_cd(record, n);
+	psxRegisters cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+	cd_wait(3);
+	for (unsigned i = 0; i < 3; i++) gold[i] = cd_in(1);
+	cd_command(1, NULL, 0); (void)cd_in(1); cd_ack();
+	restore_cd(record, n, &cpu, hw, &fault);
+	cd_wait(3);
+	for (unsigned i = 0; i < 3; i++) assert(cd_in(1) == gold[i]);
+	assert(!fault.hits); fault.fail = 0;
+	/* Preserve a partially consumed response and its actual modulo cursor. */
+	cd_command(19, NULL, 0); (void)cd_in(1);
+	capture_cd(record, n); cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+	gold[0] = cd_in(1); gold[1] = cd_in(1);
+	cd_command(1, NULL, 0); (void)cd_in(1); cd_ack();
+	restore_cd(record, n, &cpu, hw, &fault);
+	assert(cd_in(1) == gold[0] && cd_in(1) == gold[1] && !fault.hits); fault.fail = 0; cd_ack();
+	/* Real ReadN produces the sector; eight PIO bytes and a first 256-byte
+	 * DMA leave an exact continuation with DMA3 completion still pending. */
+	uint8_t params[] = {mode}; cd_command(14, params, 1); (void)cd_in(1);
+	const uint8_t loc[] = {0, 2, 1};
+	cd_command(2, loc, 3); (void)cd_in(1);
+	cd_command(6, NULL, 0); (void)cd_in(1); cd_ack(); cd_wait(1); (void)cd_in(1); cd_ack();
+	cd_out(3, 0x80);
+	for (unsigned i = 0; i < 8; i++) gold[i] = cd_in(2);
+	psxMemWrite32(&psxRegs, 0x1f8010f0, 0x8000);
+	psxMemWrite32(&psxRegs, 0x1f8010f4, 0x7f880000u);
+	psxMemWrite32(&psxRegs, 0x1f8010b0, 0x16000);
+	psxMemWrite32(&psxRegs, 0x1f8010b4, 64);
+	psxMemWrite32(&psxRegs, 0x1f8010b8, 0x11000100u);
+	assert(psxRegs.interrupt & (1u << PSXINT_CDRDMA));
+	memcpy(prefix, psxRegs.ptrs.psxM + 0x16000, sizeof(prefix));
+	capture_cd(record, n); cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+	unsigned bytes = mode & 0x20 ? 2340u : 2048u, remaining = bytes - 8 - sizeof(prefix);
+	cd_step(PSXINT_CDRDMA);
+	psxMemWrite32(&psxRegs, 0x1f8010b0, 0x16100);
+	psxMemWrite32(&psxRegs, 0x1f8010b4, remaining / 4u);
+	psxMemWrite32(&psxRegs, 0x1f8010b8, 0x11000100u);
+	cd_step(PSXINT_CDRDMA);
+	memcpy(gold + 8, psxRegs.ptrs.psxM + 0x16000, bytes - 8);
+	unsigned dma_irq = psxHu32(0x10f4), dma_chcr = psxHu32(0x10b8);
+	const uint8_t different[] = {0, 2, 0};
+	assert(!cdra_readTrack(different)); /* destroys frontend sector cache */
+	cd_out(0, 0); cd_out(3, 0); /* destroys native FIFO offset */
+	memset(psxRegs.ptrs.psxM + 0x16000, 0xcc, bytes - 8);
+	memcpy(psxRegs.ptrs.psxM + 0x16000, prefix, sizeof(prefix)); /* caller restores RAM separately */
+	unsigned old_hits = fault.hits;
+	restore_cd(record, n, &cpu, hw, &fault);
+	cd_step(PSXINT_CDRDMA);
+	psxMemWrite32(&psxRegs, 0x1f8010b0, 0x16100);
+	psxMemWrite32(&psxRegs, 0x1f8010b4, remaining / 4u);
+	psxMemWrite32(&psxRegs, 0x1f8010b8, 0x11000100u);
+	cd_step(PSXINT_CDRDMA);
+	assert(!memcmp(psxRegs.ptrs.psxM + 0x16000, gold + 8, bytes - 8));
+	assert(psxHu32(0x10f4) == dma_irq && psxHu32(0x10b8) == dma_chcr && fault.hits == old_hits);
+	assert(!(cd_in(0) & 0x40)); fault.fail = 0;
+	/* A two-part GetID retains its delayed second response and command flag. */
+	cd_command(26, NULL, 0); (void)cd_in(1); cd_ack();
+	capture_cd(record, n); cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+	/* Original synthetic data has no licensed disc identity: native GetID
+	 * correctly completes with DiskError plus its eight result bytes. */
+	cd_wait(5); for (unsigned i = 0; i < 8; i++) gold[i] = cd_in(1);
+	cd_command(1, NULL, 0); (void)cd_in(1); cd_ack();
+	restore_cd(record, n, &cpu, hw, &fault); cd_wait(5);
+	for (unsigned i = 0; i < 8; i++) assert(cd_in(1) == gold[i]);
+	assert(fault.hits == old_hits); fault.fail = 0; cd_ack();
+	/* Delay data acknowledgement across two more sectors: Irq1Pending must
+	 * deliver the latest cached sector, not the older Transfer buffer. */
+	cd_wait(1); /* next actual sector after the completed DMA */
+	cd_step(PSXINT_CDREAD); /* data IRQ remains outstanding */
+	capture_cd(record, n); cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+	size_t engine_at = sizeof(PcsxNativeCdState) + PS1_DISC_SECTOR_BYTES +
+		sizeof(PcsxNativeCdControllerHeader);
+	PcsxNativeCdController controller; memcpy(&controller, record + engine_at, sizeof(controller));
+	assert(controller.Irq1Pending);
+	cd_ack(); cd_wait(1); (void)cd_in(1); cd_out(0, 0); cd_out(3, 0x80);
+	for (unsigned i = 0; i < 64; i++) gold[i] = cd_in(2);
+	assert(!cdra_readTrack(different)); cd_out(3, 0);
+	old_hits = fault.hits;
+	restore_cd(record, n, &cpu, hw, &fault);
+	cd_ack(); cd_wait(1); (void)cd_in(1); cd_out(0, 0); cd_out(3, 0x80);
+	for (unsigned i = 0; i < 64; i++) assert(cd_in(2) == gold[i]);
+	assert(fault.hits == old_hits); fault.fail = 0;
+	capture_cd(record, n);
+	/* Reject malformed typed metadata without replacing a different live
+	 * controller. Getparam changes response state without consuming sectors. */
+	cd_command(15, NULL, 0);
+	const struct { size_t offset; u32 value; } invalid[] = {
+		{0, 0}, {4, 2}, {8, 0xffffffffu}, {12, PCSX_CD_BOOT_LOADING}, {16, 1}, {20, 1},
+		{24, 1}, {28, 1}, {32, 0}, {36, 0}, {44, 3}, {48, 0}, {52, 100}, {56, 100},
+		{sizeof(PcsxNativeCdState) + PS1_DISC_SECTOR_BYTES, 0},
+		{engine_at + offsetof(PcsxNativeCdController, Reading), 2},
+		{engine_at + offsetof(PcsxNativeCdController, CurTrack), 0},
+		{engine_at + offsetof(PcsxNativeCdController, FilterFile), 256}
+	};
+	for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+		memcpy(bad, record, n); memcpy(bad + invalid[i].offset, &invalid[i].value, 4);
+		assert(pcsx_pico_cd_snapshot_check(bad, n) == PCSX_CD_FORMAT);
+		reject_cd(bad, n, PCSX_CD_FORMAT, before, after);
+	}
+	const size_t invalid_byte[] = {sizeof(PcsxNativeCdState), sizeof(PcsxNativeCdState) + 15,
+		offsetof(PcsxNativeCdState, reserved1), engine_at + offsetof(PcsxNativeCdController, ResultC),
+		engine_at + offsetof(PcsxNativeCdController, ParamC),
+		engine_at + offsetof(PcsxNativeCdController, DriveState),
+		engine_at + offsetof(PcsxNativeCdController, FifoOffset) + 1,
+		engine_at + offsetof(PcsxNativeCdController, FifoSize) + 1,
+		engine_at + offsetof(PcsxNativeCdController, AdpcmActive),
+		engine_at + offsetof(PcsxNativeCdController, Xa)};
+	for (unsigned i = 0; i < sizeof(invalid_byte) / sizeof(invalid_byte[0]); i++) {
+		memcpy(bad, record, n); bad[invalid_byte[i]] = 0x80;
+		reject_cd(bad, n, PCSX_CD_FORMAT, before, after);
+	}
+	memcpy(bad, record, n); bad[offsetof(PcsxNativeCdState, toc_crc)] ^= 1;
+	assert(!pcsx_pico_cd_snapshot_check(bad, n)); reject_cd(bad, n, PCSX_CD_ARGUMENT, before, after);
+	memcpy(bad, record, n); bad[offsetof(PcsxNativeCdState, selection)] ^= 0x80;
+	assert(!pcsx_pico_cd_snapshot_check(bad, n)); reject_cd(bad, n, PCSX_CD_ARGUMENT, before, after);
+	memcpy(bad, record, n); put32(bad + offsetof(PcsxNativeCdState, boot_phase), PCSX_CD_BOOT_COMPLETE);
+	assert(!pcsx_pico_cd_snapshot_check(bad, n)); reject_cd(bad, n, PCSX_CD_ARGUMENT, before, after);
+	reject_cd(record, n - 1, PCSX_CD_ARGUMENT, before, after);
+	void *token = NULL; size_t used = 123;
+	assert(pcsx_pico_state_begin(CdromId, sizeof(CdromId), PCSX_STATE_WRITE, &token) == PCSX_STATE_ARGUMENT);
+	assert(pcsx_pico_state_begin(cdra_getBuffer(), 16, PCSX_STATE_WRITE, &token) == PCSX_STATE_ARGUMENT);
+	assert(pcsx_pico_cd_snapshot_restore(CdromLabel, n) == PCSX_CD_ARGUMENT);
+	assert(pcsx_pico_cd_snapshot_restore(psxRegs.ptrs.psxM, n) == PCSX_CD_ARGUMENT);
+	assert(pcsx_pico_cd_snapshot_restore(vol, n) == PCSX_CD_ARGUMENT);
+	assert(!pcsx_pico_state_begin(bad, 16, PCSX_STATE_WRITE, &token));
+	assert(pcsx_pico_state_scratch(CdromLabel, sizeof(CdromLabel)) == PCSX_STATE_ARGUMENT);
+	assert(pcsx_pico_cd_snapshot_restore(record, n) == PCSX_CD_BUSY);
+	assert(pcsx_pico_cd_capture(token) == PCSX_CD_ENGINE);
+	assert(pcsx_pico_state_finish(token, &used) == PCSX_STATE_BOUNDS && used == 123);
+	assert(!pcsx_pico_state_begin(bad, n, PCSX_STATE_READ, &token));
+	assert(pcsx_pico_cd_capture(token) == PCSX_CD_ENGINE);
+	assert(pcsx_pico_state_finish(token, &used) == PCSX_STATE_ARGUMENT);
+	psxRegs.cpuInRecursion = 1;
+	assert(pcsx_pico_cd_capture(NULL) == PCSX_CD_BUSY &&
+		pcsx_pico_cd_snapshot_restore(record, n) == PCSX_CD_BUSY);
+	psxRegs.cpuInRecursion = 0;
+	/* Real failure/clear-cache path, followed by restore with every SD read
+	 * blocked. A missing cache must remain absent rather than reread disk. */
+	const uint8_t invalid_time[] = {100, 0, 0};
+	assert(cdra_readTrack(invalid_time) < 0 && !cdra_getBuffer());
+	capture_cd(record, n); cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+	memcpy(bad, record, n); bad[sizeof(PcsxNativeCdState) + 24] = 1;
+	reject_cd(bad, n, PCSX_CD_FORMAT, before, after);
+	assert(!cdra_readTrack(different));
+	restore_cd(record, n, &cpu, hw, &fault); assert(!cdra_getBuffer()); fault.fail = 0;
+	/* A guest seek outside this tiny fixture still exercises the real
+	 * failed-read/Pause path at 01:00:00. One-sector backup is 00:59:74,
+	 * never 00:60:74. No large disc or ROM fixture is required. */
+	const uint8_t minute[] = {1, 0, 0};
+	cd_command(2, minute, 3); (void)cd_in(1);
+	cd_command(6, NULL, 0); (void)cd_in(1); cd_ack(); cd_wait(5);
+	(void)cd_in(1); (void)cd_in(1); cd_ack();
+	cd_command(9, NULL, 0); (void)cd_in(1);
+	capture_cd(record, n); memcpy(&controller, record + engine_at, sizeof(controller));
+	assert(controller.SetSectorPlay[0] == 0 && controller.SetSectorPlay[1] == 59 && controller.SetSectorPlay[2] == 74);
+	assert(raw[0] == 0xcc && raw[n + 1] == 0xcc);
+	/* A matching file reopened later is a new selection, not permission to
+	 * apply old native state without whole-machine media identity/rebind. */
+	assert(!pcsx_pico_cd_close() && !snapshot_open(vol, file, format));
+	reject_cd(record, n, PCSX_CD_ARGUMENT, before, after);
+	vol->rd = fault.rd; vol->ctx = fault.ctx;
+	assert(!pcsx_pico_cd_close() && !pcsx_pico_gpu_close() && !pcsx_pico_spu_close());
+	printf("PCSX typed CD pending-command/response/FIFO/DMA/IRQ/cache continuation passed: format=%u mode=%02x bytes=%zu\n",
+		format, mode, n);
+	free(sraw); free(graw); free(raw); free(before); free(after); free(bad); free(hw);
 }
 static const char mixed_cue[] = "FILE MIXED.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:02\n"
 	"TRACK 02 AUDIO\nINDEX 01 00:00:10\nTRACK 03 AUDIO\nINDEX 01 00:00:14\n";
@@ -407,6 +667,8 @@ static void mixed_media(fat_vol *vol)
 struct cdda_capture { unsigned frames, nonzero, callbacks, positive_left, negative_left, positive_right, negative_right; };
 static void cdda_audio(void *ctx, const int16_t *samples, unsigned frames)
 {
+	assert(pcsx_pico_cd_capture(NULL) == PCSX_CD_BUSY);
+	assert(pcsx_pico_cd_snapshot_restore(NULL, 0) == PCSX_CD_BUSY);
 	struct cdda_capture *p = ctx;
 	p->frames += frames; p->callbacks++;
 	for (unsigned i = 0; i < frames * 2u; i++) p->nonzero += samples[i] != 0;
@@ -479,11 +741,35 @@ static void cdda_machine(fat_vol *vol, int fail, unsigned layout)
 	const unsigned char audio_time[] = {0, 2, 8};
 	assert(cdra_readTrack(audio_time) < 0 && !cdra_getBuffer());
 	struct fault fault = {vol->rd, vol->ctx, fail, 0}; vol->rd = failing_read; vol->ctx = &fault; pcsx_probe_allow_frames(1);
+	size_t state_bytes = pcsx_pico_cd_snapshot_bytes();
+	uint8_t *state = malloc(state_bytes), *replay = malloc(state_bytes);
+	assert(state && replay);
+	unsigned state_replayed = 0;
 	for (unsigned i = 0; i < 60000 && psxRegs.GPR.r[17] != 0xbeef; i++) {
 		psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
 		if ((s32)(psxRegs.next_interupt - psxRegs.cycle) > 0) psxRegs.cycle = psxRegs.next_interupt;
 		gen_interupt(&psxRegs.CP0);
+		if (!state_replayed && (psxRegs.interrupt & (1u << PSXINT_CDREAD))) {
+			capture_cd(state, state_bytes);
+			size_t at = sizeof(PcsxNativeCdState) + PS1_DISC_SECTOR_BYTES + sizeof(PcsxNativeCdControllerHeader);
+			PcsxNativeCdController controller; memcpy(&controller, state + at, sizeof(controller));
+			if (controller.Play && (psxRegs.interrupt & (1u << PSXINT_CDREAD))) {
+				psxRegisters cpu = psxRegs; uint8_t hw[4]; memcpy(hw, psxRegs.ptrs.psxH + 0x1800, sizeof(hw));
+				unsigned hits = fault.hits; int failed = fault.fail; fault.fail = 1;
+				/* Perturb actual controller index, parameter FIFO, sector FIFO
+				 * and shadow attenuators without applying SPU volume. */
+				cd_out(0, 0); cd_out(2, 0x99); cd_out(3, 0);
+				cd_out(0, 3); cd_out(1, 0x35); cd_out(2, 0x53);
+				assert(!pcsx_pico_cd_snapshot_restore(state, state_bytes));
+				assert(fault.hits == hits && !memcmp(&cpu, &psxRegs, sizeof(cpu)) &&
+					!memcmp(hw, psxRegs.ptrs.psxH + 0x1800, sizeof(hw)));
+				fault.fail = failed;
+				capture_cd(replay, state_bytes); assert(!memcmp(state, replay, state_bytes));
+				state_replayed = 1;
+			}
+		}
 	}
+	assert(state_replayed); free(state); free(replay);
 	assert(psxRegs.GPR.r[17] == 0xbeef && psxMu8(0x13001) == 1 && psxMu8(0x13002) == 3);
 	assert(psxMu8(0x13006) == 3 && psxMu8(0x13007) == (gaps ? 0 : 1) && psxMu8(0x13010) == 0xaa);
 	if (gaps) {
@@ -537,6 +823,8 @@ void pcsx_probe_cd_test(fat_vol *vol)
 	assert(!ps1_disc_read(&image, SECTORS - 1, raw, sizeof(raw)) && !memcmp(raw, original, sizeof(raw)));
 	cooked_media(vol);
 	mixed_media(vol);
+	for (unsigned format = 1; format <= 3; format++) for (unsigned mode = 0; mode <= 0x20; mode += 0x20)
+		cd_snapshot_machine(vol, &file, format, mode);
 	machine(vol, &file, 1, 0, PS1_DISC_MODE2, 0, 0); machine(vol, &file, 7, 0, PS1_DISC_MODE2, 0, 0); /* clean reopen */
 	machine(vol, &file, 7, 0, PS1_DISC_MODE2, 0x20, 4); /* raw header/data/trailer retained */
 	machine(vol, &file, 0, 0, PS1_DISC_MODE1, 0, 0);

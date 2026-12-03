@@ -13,6 +13,7 @@
 #include "pcsx_runtime.h"
 #include "pcsx_io.h"
 #include "io_state_layout.h"
+#include "cd_state_layout.h"
 #include "../../include/lib/zlib.h"
 #include "r3000a.h"
 #include "gpu.h"
@@ -596,6 +597,8 @@ struct snapshot_call {
 };
 static void snapshot_frame(void *ctx, unsigned frame, unsigned cycle)
 {
+	assert(pcsx_pico_cd_capture(NULL) == PCSX_CD_BUSY);
+	assert(pcsx_pico_cd_snapshot_restore(NULL, 0) == PCSX_CD_BUSY);
 	assert(pcsx_pico_io_capture(NULL) == PCSX_IO_BUSY);
 	assert(pcsx_pico_io_snapshot_restore(NULL, 0) == PCSX_IO_BUSY);
 	assert(pcsx_pico_mdec_snapshot_capture(NULL) == PCSX_MDEC_BUSY);
@@ -639,10 +642,10 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	assert(psxRegs.stop == 1); psxRegs.stop = old_stop;
 	assert(c.result > 0x400000u && c.result < cap && !pcsx_pico_state_live());
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
-	assert(snapshot_word(c.record + 4) == 8);
-	put32(c.record + 4, 7); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
-	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	assert(snapshot_word(c.record + 4) == 9);
 	put32(c.record + 4, 8); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	put32(c.record + 4, 9); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
 	/* Even independently valid CRCs cannot conceal a malformed cache tag. */
 	unsigned cpu = snapshot_word(c.record + 112 + 4), cpu_bytes = snapshot_word(c.record + 112 + 8);
 	uint8_t *cache = c.record + cpu + cpu_bytes - PCSX_CACHE_BYTES, old_tag[4];
@@ -738,6 +741,19 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	put32(iod + 12, crc32(0, c.record + io_at, io_bytes));
 	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
+	uint8_t *cdd = c.record + 112 + 8 * 16;
+	unsigned cd_at = snapshot_word(cdd + 4), cd_bytes = snapshot_word(cdd + 8);
+	assert(cd_bytes == pcsx_pico_cd_snapshot_bytes());
+	uint8_t *cd_cache = c.record + cd_at + offsetof(PcsxNativeCdState, cached);
+	u32 saved_cached; memcpy(&saved_cached, cd_cache, 4);
+	put32(cd_cache, 2);
+	put32(cdd + 12, crc32(0, c.record + cd_at, cd_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	memcpy(cd_cache, &saved_cached, 4);
+	put32(cdd + 12, crc32(0, c.record + cd_at, cd_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
 	assert(!memcmp(c.record + memory, psxRegs.ptrs.psxM, 0x210000));
 	assert(!memcmp(c.record + memory + 0x210000, psxRegs.ptrs.psxH, 0x10000));
 	assert(!memcmp(c.record + memory + 0x220000, psxRegs.ptrs.psxR, 0x80000));
@@ -756,7 +772,7 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	for (unsigned i = 0; i < 16; i++) assert(raw[i] == 0xcc && raw[cap + 16 + i] == 0xcc);
 	for (unsigned i = 0; i < 64; i++) assert(c.scratch[-64 + (int)i] == 0xcc && c.scratch[sb + i] == 0xcc);
 	assert(!pcsx_pico_io_close(1));
-	printf("PCSX coordinated nine-section snapshot capture/identity/CRC/cache-tag/GPU/SPU/HLE/MDEC/IO/nonmutating inspection passed: PAL=%u media=%d bytes=%zu\n", pal, selected, c.result);
+	printf("PCSX coordinated nine-section snapshot capture/identity/CRC/cache-tag/GPU/SPU/HLE/MDEC/IO/CD/nonmutating inspection passed: PAL=%u media=%d bytes=%zu\n", pal, selected, c.result);
 	free(work); free(raw);
 }
 static unsigned bootstrap_read(void *ctx, uint32_t lba, uint32_t n, void *dst)

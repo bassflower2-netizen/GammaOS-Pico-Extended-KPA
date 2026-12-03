@@ -140,6 +140,7 @@ if [[ "$mode" == native ]]; then
   "${prefix}nm" -u "$out/pcsx_cache.o" > "$out/cache-imports.txt"
   "${prefix}nm" -u "${io_objects[@]}" > "$out/io-imports.txt"
   "${prefix}nm" -u "$out/pcsx_io.o" > "$out/io-state-imports.txt"
+  "${prefix}nm" -u "$out/pcsx_cd.o" > "$out/cd-state-imports.txt"
   "${prefix}nm" -u "$out/mdec.o" > "$out/mdec-imports.txt"
   "${prefix}nm" -u "$out/pcsx_mdec.o" > "$out/mdec-state-imports.txt"
   "${prefix}nm" -u "$out/cdrom.o" "$out/pcsx_cd.o" "$out/ps1_disc.o" "$out/ps1_iso.o" "$out/ps1_media.o" "$out/decode_xa.o" > "$out/cd-imports.txt"

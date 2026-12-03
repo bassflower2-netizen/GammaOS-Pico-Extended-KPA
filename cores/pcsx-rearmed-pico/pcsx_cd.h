@@ -4,7 +4,8 @@
 #include "../../emu/ps1/ps1_disc.h"
 #include "../../emu/ps1/ps1_iso.h"
 #include "../../emu/ps1/ps1_media.h"
-enum { PCSX_CD_OK = 0, PCSX_CD_ARGUMENT = -1, PCSX_CD_BUSY = -2, PCSX_CD_MEDIA = -3 };
+enum { PCSX_CD_OK = 0, PCSX_CD_ARGUMENT = -1, PCSX_CD_BUSY = -2, PCSX_CD_MEDIA = -3,
+	PCSX_CD_FORMAT = -4, PCSX_CD_ENGINE = -5 };
 enum { PCSX_CD_BOOT_IDLE = 0, PCSX_CD_BOOT_ARMED, PCSX_CD_BOOT_LOADING,
 	PCSX_CD_BOOT_COMPLETE, PCSX_CD_BOOT_FAILED };
 #define PCSX_CD_BOOT_PC 0xbfc00000u
@@ -21,9 +22,19 @@ int pcsx_pico_cd_open(const fat_file *file);
 int pcsx_pico_cd_open_path(fat_vol *vol, const char *path);
 int pcsx_pico_cd_live(void);
 int pcsx_pico_cd_busy(void);
-/* Snapshot native adapter metadata/cache; host FAT pointers stay bound to the
- * selected medium and are never serialized. Actual cdrFreeze is separate. */
+/* Parked owned CPU and production write token: tagged adapter/cache plus the
+ * actual controller, including partial FIFO/command/drive continuation. */
 int pcsx_pico_cd_capture(void *token);
+size_t pcsx_pico_cd_snapshot_bytes(void);
+/* Pure, unaligned-safe typed inspection. No files or live state consulted. */
+int pcsx_pico_cd_snapshot_check(const void *buffer, size_t bytes);
+/* Same-build component only, with CPU/HW/events/SPU already restored by caller.
+ * Requires the same still-open read-only medium selection and geometry/TOC.
+ * No SD access, reset, callbacks, volume update or CPU/HW/event writes.
+ * Reopened media and cross-session/external-file loading require the future
+ * whole-machine identity/rebind coordinator; this API cannot authorize them. */
+int pcsx_pico_cd_snapshot_restore(const void *buffer, size_t bytes);
+int pcsx_pico_cd_overlaps(const void *ptr, size_t bytes);
 int pcsx_pico_cd_close(void);
 /* Checked gap before a one-based track's INDEX 01, in logical frames.
  * Zero for closed media, invalid tracks or the initial data track. The pinned
