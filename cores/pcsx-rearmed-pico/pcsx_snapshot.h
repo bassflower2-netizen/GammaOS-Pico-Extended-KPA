@@ -21,7 +21,9 @@ size_t pcsx_pico_snapshot_scratch_bytes(void);
  * No length/header is published on failure. No files, heap or restore here. */
 int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, size_t scratch_bytes,
 	const struct pcsx_pico_snapshot_id *identity, size_t *used);
-/* Nonmutating framing/identity/CRC, CPU/cache, GPU, SPU, HLE, MDEC, IO, CD and timer inspection.
+/* Nonmutating framing/identity/CRC and typed CPU/Config/cache, GPU, SPU, HLE,
+ * MDEC, IO, CD and timer inspection. Saved CPU/Config/frame supply independent
+ * clock and timer context; no native pointer or dispatch table is serialized.
  * Success is NOT complete backend-field
  * validation or permission to restore arbitrary external bytes. Typed restore
  * validation and a complete load coordinator remain a separate integration. */

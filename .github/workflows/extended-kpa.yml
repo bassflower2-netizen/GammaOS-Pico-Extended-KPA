@@ -86,6 +86,7 @@ jobs:
             ${{ runner.temp }}/ps1-probe/cd-imports.txt
             ${{ runner.temp }}/ps1-probe/cd-state-imports.txt
             ${{ runner.temp }}/ps1-probe/timer-state-imports.txt
+            ${{ runner.temp }}/ps1-probe/cpu-state-imports.txt
             ${{ runner.temp }}/ps1-probe/exports.txt
             ${{ runner.temp }}/ps1-probe/elf.txt
             ${{ runner.temp }}/ps1-probe/providers.json

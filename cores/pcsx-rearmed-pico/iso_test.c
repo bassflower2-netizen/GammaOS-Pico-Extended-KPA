@@ -9,6 +9,7 @@
 #include "spu_audio_state.h"
 #include "pcsx_snapshot.h"
 #include "pcsx_cache.h"
+#include "pcsx_cpu.h"
 #include "pcsx_state.h"
 #include "pcsx_runtime.h"
 #include "pcsx_io.h"
@@ -605,11 +606,13 @@ static void snapshot_frame(void *ctx, unsigned frame, unsigned cycle)
 	assert(pcsx_pico_io_capture(NULL) == PCSX_IO_BUSY);
 	assert(pcsx_pico_io_snapshot_restore(NULL, 0) == PCSX_IO_BUSY);
 	assert(pcsx_pico_mdec_snapshot_capture(NULL) == PCSX_MDEC_BUSY);
+	assert(pcsx_pico_cpu_capture(NULL) == PCSX_CPU_BUSY);
 	assert(pcsx_pico_mdec_snapshot_restore(NULL, 0) == PCSX_MDEC_BUSY);
 	struct snapshot_call *c = ctx; (void)frame; (void)cycle;
 	assert(pcsx_pico_snapshot_capture(c->record, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes,
 		&c->id, &c->result) == PCSX_SNAPSHOT_BUSY && c->result == 123);
 }
+void pcsx_probe_cpu_snapshot_test(const void *prefix, size_t bytes);
 static void snapshot_capture_test(unsigned pal, int selected)
 {
 	struct snapshot_call c = {0};
@@ -623,6 +626,10 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	assert(pcsx_pico_snapshot_capture(c.record, cap, c.scratch + 1, sb, &c.id, &c.result) == PCSX_SNAPSHOT_ARGUMENT);
 	assert(pcsx_pico_snapshot_capture(c.record, cap, c.record, sb, &c.id, &c.result) == PCSX_SNAPSHOT_ARGUMENT);
 	assert(!pcsx_pico_io_live());
+	psxRegs.cpuInRecursion = 1;
+	assert(pcsx_pico_snapshot_capture(c.record, cap, c.scratch, sb, &c.id, &c.result) == PCSX_SNAPSHOT_BUSY);
+	assert(c.result == 123 && c.record[0] == 0xcc && !pcsx_pico_state_live());
+	psxRegs.cpuInRecursion = 0;
 	assert(pcsx_pico_snapshot_capture(c.record, cap, c.scratch, sb, &c.id, &c.result) == PCSX_SNAPSHOT_ARGUMENT);
 	assert(c.result == 123 && !memcmp(&before, &psxRegs, sizeof(before)) && c.record[0] == 0xcc);
 	assert(!pcsx_pico_runtime_close() && !pcsx_pico_runtime_open(snapshot_frame, NULL, &c));
@@ -642,7 +649,9 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	assert(!pcsx_pico_snapshot_capture(c.record, cap, c.scratch, sb, &c.id, &c.result));
 	unsigned cpu_at = snapshot_word(c.record + 112 + 4);
 	assert(!memcmp(c.record + cpu_at, &psxRegs, offsetof(psxRegisters, ptrs)));
-	assert(psxRegs.stop == 1); psxRegs.stop = old_stop;
+	assert(psxRegs.stop == 1);
+	pcsx_probe_cpu_snapshot_test(c.record + cpu_at, pcsx_pico_cpu_snapshot_bytes());
+	psxRegs.stop = old_stop;
 	assert(c.result > 0x400000u && c.result < cap && !pcsx_pico_state_live());
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
 	assert(snapshot_word(c.record + 4) == 10);
@@ -651,6 +660,36 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	put32(c.record + 4, 10); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
 	/* Even independently valid CRCs cannot conceal a malformed cache tag. */
 	unsigned cpu = snapshot_word(c.record + 112 + 4), cpu_bytes = snapshot_word(c.record + 112 + 8);
+	/* Typed CPU/Config checks are part of the production container, even
+	 * when an attacker recomputes both framing CRCs for a malformed prefix. */
+	const struct { size_t at; uint32_t value; unsigned bytes; } malformed_cpu[] = {
+		{offsetof(psxRegisters, dloadSel), 2, 1},
+		{offsetof(psxRegisters, dloadReg[0]), 255, 1},
+		{offsetof(psxRegisters, branching), 2, 1},
+		{offsetof(psxRegisters, cpuInRecursion), 1, 4},
+		{offsetof(psxRegisters, CP0.n.Cause), 13u << 2, 4},
+		{offsetof(psxRegisters, interrupt), 1u << PSXINT_COUNT, 4},
+		{offsetof(psxRegisters, subCycleStep), 0, 4},
+		{offsetof(psxRegisters, event_cycles[PSXINT_COUNT]), 1, 4},
+		{offsetof(psxRegisters, ptrs) + offsetof(PcsxConfig, HLE), 0, 1},
+		{offsetof(psxRegisters, ptrs) + offsetof(PcsxConfig, Cpu), CPU_DYNAREC, 1},
+		{offsetof(psxRegisters, ptrs) + offsetof(PcsxConfig, cycle_multiplier), INT32_MAX, 4},
+		{offsetof(psxRegisters, ptrs) + offsetof(PcsxConfig, hacks.fractional_Framerate), 2, 1},
+	};
+	psxRegisters live_cpu = psxRegs; PcsxConfig live_config = Config;
+	for (unsigned i = 0; i < sizeof(malformed_cpu) / sizeof(malformed_cpu[0]); i++) {
+		uint8_t *field = c.record + cpu + malformed_cpu[i].at, old[4], value[4];
+		memcpy(old, field, malformed_cpu[i].bytes); put32(value, malformed_cpu[i].value);
+		memcpy(field, value, malformed_cpu[i].bytes);
+		put32(c.record + 112 + 12, crc32(0, c.record + cpu, cpu_bytes));
+		put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+		assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+		assert(!memcmp(&live_cpu, &psxRegs, sizeof(live_cpu)) && !memcmp(&live_config, &Config, sizeof(Config)));
+		memcpy(field, old, malformed_cpu[i].bytes);
+	}
+	put32(c.record + 112 + 12, crc32(0, c.record + cpu, cpu_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
 	uint8_t *cache = c.record + cpu + cpu_bytes - PCSX_CACHE_BYTES, old_tag[4];
 	memcpy(old_tag, cache, sizeof(old_tag)); put32(cache, 0xa0000000u);
 	put32(c.record + 112 + 12, crc32(0, c.record + cpu, cpu_bytes));

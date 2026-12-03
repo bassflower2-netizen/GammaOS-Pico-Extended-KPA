@@ -2,6 +2,7 @@
 #include "pcsx_snapshot.h"
 #include "pcsx_state.h"
 #include "pcsx_cache.h"
+#include "pcsx_cpu.h"
 #include "pcsx_memory.h"
 #include "pcsx_runtime.h"
 #include "pcsx_bios.h"
@@ -84,14 +85,14 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 		uint32_t at = get(d + 4), n = get(d + 8);
 		if (get(d) != i + 1u || at != end || !n || n > bytes - end || get(d + 12) != crc32(0, p + at, n))
 			return PCSX_SNAPSHOT_FORMAT;
-		if (i == 0 && (n != offsetof(psxRegisters, ptrs) + sizeof(Config) + sizeof(frame_counter) + PCSX_CACHE_BYTES ||
+		if (i == 0 && (n != pcsx_pico_cpu_snapshot_bytes() + PCSX_CACHE_BYTES ||
+			pcsx_pico_cpu_snapshot_check(p + at, pcsx_pico_cpu_snapshot_bytes()) ||
 			pcsx_pico_cache_check(p + at + n - PCSX_CACHE_BYTES, PCSX_CACHE_BYTES))) return PCSX_SNAPSHOT_FORMAT;
 		if (i == 0) {
 			psxRegisters cpu;
 			PcsxConfig cfg;
 			memcpy(&cpu, p + at, offsetof(psxRegisters, ptrs));
 			memcpy(&cfg, p + at + offsetof(psxRegisters, ptrs), sizeof(cfg));
-			if (cfg.FractionalFramerate < -1 || cfg.FractionalFramerate > 1) return PCSX_SNAPSHOT_FORMAT;
 			cpu_cycle = timing.cycle = cpu.cycle;
 			timing.region = cfg.PsxType;
 			timing.fractional = cfg.FractionalFramerate < 0 ?
@@ -122,7 +123,7 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 	size_t required = pcsx_pico_snapshot_scratch_bytes(), length = 0;
 	SPUFreeze_t *spu = (SPUFreeze_t *)(work ? work + SPU_OFFSET : NULL);
 	int rc = PCSX_SNAPSHOT_ENGINE;
-	if (pcsx_pico_state_live() || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() ||
+	if (pcsx_pico_state_live() || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() || psxRegs.cpuInRecursion ||
 		pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION ||
 		pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION) return PCSX_SNAPSHOT_BUSY;
 	if (capacity < PCSX_SNAPSHOT_MIN_BYTES || capacity > PCSX_STATE_MAX_BYTES || !range(buffer, capacity) ||
@@ -149,8 +150,7 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 		if (first < 0) goto failed;
 		switch (i) {
 		case 0:
-			if (!write_bytes(token, &psxRegs, offsetof(psxRegisters, ptrs)) || !write_bytes(token, &Config, sizeof(Config)) ||
-				!write_bytes(token, &frame_counter, sizeof(frame_counter)) || pcsx_pico_cache_capture(token)) goto failed;
+			if (pcsx_pico_cpu_capture(token) || pcsx_pico_cache_capture(token)) goto failed;
 			break;
 		case 1:
 			if (!write_bytes(token, psxRegs.ptrs.psxM, 0x210000) || !write_bytes(token, psxRegs.ptrs.psxH, 0x10000) ||

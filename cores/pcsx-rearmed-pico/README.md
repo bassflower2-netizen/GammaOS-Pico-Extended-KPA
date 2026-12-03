@@ -1086,7 +1086,7 @@ wrong build/media identities, changed payloads, truncation and a directory
 corruption with a correctly recomputed header CRC. Inspection preserves CPU
 context. All previous device, card, disc, loader and ownership tests remain.
 
-The production-only host link now resolves 276 required exports in 50 objects
+The production-only host link now resolves 280 required exports in 51 objects
 and retains 20 explicit pending host imports. Native inventory requires the
 actual capture participants and checks/uploads `snapshot-imports.txt`, rejecting
 snapshot heap/file/thread dependencies. Local strict host, LK-header/loader,
@@ -1641,6 +1641,79 @@ full firmware/SD results follow this push. The fully green fallback is
 including [all core checks and firmware/SD packaging](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47176444066).
 Neo Geo, PCE, Lynx and the other firmware cores retain their existing code/builds.
 
+## Typed CPU/Config checkpoint admission
+
+`pcsx_cpu.c` now owns section one's actual serialized CPU prefix up to (but not
+including) `psxRegisters.ptrs`, followed by the real `PcsxConfig` and frame counter.
+It uses the source-pinned types directly, with no substitute CPU or copied host
+pointers. The version-10 wire layout and 4,926,424-byte fixture are unchanged.
+The coordinated capture calls the real BEFORE_SAVE notification first, then
+this bounded participant and the existing actual cache participant. Whole-record
+inspection now invokes its pure typed check before deriving the independent
+CPU/Config/frame context for timer and SPU validation.
+
+The unaligned-safe checker rejects nonzero r0, misaligned instruction PC,
+unsupported stop/branch states, HLE recursion or desktop BIOS hooks, invalid delay
+selectors and any unflushed delayed load. It checks reserved native fields,
+fractional instruction-cycle residue, exact Config-derived cycle step, supported
+native exception Cause bits/codes and the actual RAM hook address mask. Writable
+CP0 registers including SR/PRid, unaligned exception EPC/BadVAddr, GPR/GTE words
+and the last opcode remain guest data. It does not impose invented host enum or
+address restrictions on them.
+
+Config validation checks every boolean and tri-state setting, region/CPU/boot
+selectors and all eleven bounded text fields. HLE/interpreter is required;
+desktop terminal I/O and CHD precache are unsupported in this native profile.
+Both cycle multiplier choices must be 100..32767, preventing the pinned signed
+0x10000 multiplication from overflowing and satisfying its minimum-cycle
+assertion. The exact override rule is retained. GPU timing overrides are bounded
+to 0..two PSX seconds for this checkpoint profile.
+
+Active event bits must fit the actual dispatch table. Every active deadline must
+match its native start/duration record, with nonnegative signed durations and no
+more than a quarter-second of overdue work. The root event also matches both
+CPU root-counter fields. The next timeslice may be conservatively early or due,
+but cannot skip a future pending event or exceed the real one-second scheduler
+horizon. Two-second CD lid delays are valid. Arithmetic preserves 32-bit wrap;
+inactive event slots and completed GTE/mul/div/GPU busy stamps may be ancient.
+Unused event slots outside the real dispatch table must stay zero. Device/HW
+compatibility of these CPU fields is still a coordinator responsibility.
+
+The source-pinned interpreter adapter additionally exposes a read-only native
+binding predicate over its private fetch, execute, breakpoint, stall and COP
+dispatch. Capture rejects a valid-but-unapplied Config or SR, recursive HLE,
+callbacks, wrong/read-only/short leases and detached memory before publishing a
+prefix. It does not call ApplyConfig, execute guest code, rebuild events, open
+files or allocate memory. Pure inspection reads only the supplied bytes and
+works independently of a different live CPU/Config. There is deliberately no
+CPU restore API or external-file load permission yet.
+
+The existing original FAT16/32 managed-CD boot fixtures now test this participant,
+including every boolean, unterminated/maximal text fields, signed multiplication
+bounds, writable guest fields, exception states, wrapped/overdue/two-second
+scheduling and eight actually applied cache/precise/stall profiles. Unapplied
+live Config/SR rejects without writes; all CPU, Config, frame and cache state is
+preserved after the tests. Each of eight managed captures runs 153 pure checks
+and eight applied native profiles. Short capacities at all three transfer
+boundaries retain the transport's sticky failure without a successful extent;
+recursive whole capture rejects before even normalizing the CPU.
+Twelve whole-container corruptions recompute the
+section and header CRCs and still reject before touching live state. A local
+negative-control coordinator with CPU typed admission removed accepts those
+corrupt bytes and fails the new regression, proving the production integration
+is exercised. All earlier
+timer, GPU/SPU/HLE/SIO/MDEC/CD/media/loader regressions and 83 upstream hashes remain.
+
+The production host link now contains 51 real objects and requires 280 exports,
+with the same 20 explicit pending host imports. Native inventory requires the
+real CPU participant/binding exports and coordinated snapshot imports, audits
+`cpu-state-imports.txt` for forbidden execution/configuration/heap/file/thread
+providers, and uploads that evidence alongside the existing device audits.
+The fully green fallback is
+[b706605](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/b706605a1482eec7526c90085d0a2bd22dfb0658),
+including [ARM-QEMU, native ARM, Neo Geo and firmware/SD packaging](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47190133032).
+Actual ARM and full-image results for this change are checked after the push.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -1659,11 +1732,17 @@ Next: add typed, nonmutating validation for all nine payloads and a checked
 restore coordinator over the version-10 container. Cache, quiescent GPU and the
 SPU including queued CD audio, HLE services, MDEC, digital SIO/pad/cards and CD now
 have capture/typed validation/component restore, as do the root counters and raster
-progress. Next implement typed CPU/Config validation over the actual saved prefix:
-check supported booleans/enums, instruction and exception state, clock/event
-bounds and required native bindings, then cross-check CPU deadlines and saved
-frame/region/rates with the timer participant. Follow with all participant cross-field
-constraints and cover pending GPU/serial/device phases
+progress. The real CPU/Config prefix now has typed nonmutating validation and
+capture admission against actual applied native dispatch; timer/SPU checks use
+its saved clock/frame/region context. Next implement CPU component restoration:
+preflight the entire record, preserve the current owned pointer/LUT map, apply
+validated Config/SR to rebuild actual interpreter dispatch, restore instruction
+cache only after notifications, and retain exact saved clocks/events/frame.
+Test actual MIPS continuation across pending IRQ, cache isolation, exceptions
+and clock wrap without accidental frame/audio callbacks. Then add all participant
+cross-field constraints (including exact memory extent and CPU/HW/device event
+consistency), reopened-media identity/rebind and a complete load coordinator.
+Cover pending GPU/serial/device phases
 before claiming complete machine round-trips. Validate lengths, offsets and supported fields before any
 destructive backend load; reject a failed load and cold-reset the machine.
 Preserve
