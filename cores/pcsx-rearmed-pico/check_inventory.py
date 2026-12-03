@@ -12,6 +12,8 @@ if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose"}.
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_snapshot_scratch_bytes", "pcsx_pico_snapshot_capture", "pcsx_pico_snapshot_check",
+            "pcsx_pico_cache_capture", "pcsx_pico_cache_check", "pcsx_pico_cache_restore",
+            "pcsx_backend_cache_capture", "pcsx_backend_cache_restore",
             "pcsx_pico_gpu_capture", "pcsx_pico_spu_capture", "pcsx_pico_bios_capture", "pcsx_backend_bios_capture",
             "pcsx_pico_io_capture", "pcsx_pico_cd_capture", "pcsx_pico_cd_busy",
             "SaveFuncs", "pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_state_abort",
@@ -67,8 +69,15 @@ snapshot_imports = {line.split()[-1] for line in (out / "snapshot-imports.txt").
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "gzopen", "pthread_create"}.intersection(snapshot_imports):
     raise SystemExit("Snapshot capture bypasses caller-owned bounded storage")
 if not {"pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_spu_capture", "pcsx_pico_gpu_capture", "pcsx_pico_bios_capture",
-        "pcsx_pico_io_capture", "pcsx_pico_cd_capture", "crc32"}.issubset(snapshot_imports):
+        "pcsx_pico_io_capture", "pcsx_pico_cd_capture", "pcsx_pico_cache_capture", "pcsx_pico_cache_check", "crc32"}.issubset(snapshot_imports):
     raise SystemExit("Coordinated snapshot lost real participant/transport/checksum bindings")
+cache_imports = {line.split()[-1] for line in (out / "cache-imports.txt").read_text().splitlines()
+                 if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "pthread_create"}.intersection(cache_imports):
+    raise SystemExit("Interpreter cache bypasses caller-owned storage")
+if not {"pcsx_backend_cache_capture", "pcsx_backend_cache_restore", "pcsx_pico_state_begin", "pcsx_pico_state_abort",
+        "pcsx_pico_memory_state", "pcsx_pico_runtime_busy", "pcsx_pico_cd_busy"}.issubset(cache_imports):
+    raise SystemExit("Actual interpreter cache lost ownership or native backend bindings")
 if "SaveFuncs" in imports:
     raise SystemExit("Native bounded SaveFuncs remains unresolved")
 state_imports = {line.split()[-1] for line in (out / "state-imports.txt").read_text().splitlines()
@@ -191,7 +200,8 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
     "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap/nine-section capture; typed restore/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
-    "snapshot_capture": "nine native sections: core, memory, timers, GPU/VRAM, SPU/RAM, HLE metadata, MDEC, SIO/pads/cards, CD; bounded framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check is nonmutating framing inspection, not typed restore validation",
+    "interpreter_cache": "source-pinned actual 256 tag/four-word entries; pointer-free 5120-byte native payload; typed slot/tag check, guarded same-build component restore after Config/AFTER_LOAD_STATE; version-2 CPU snapshot section; no full-machine restore or external-state permission",
+    "snapshot_capture": "nine native sections: core/cache, memory, timers, GPU/VRAM, SPU/RAM, HLE metadata, MDEC, SIO/pads/cards, CD; bounded version-2 framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check inspects framing and typed cache tags without mutation, not all backend fields or complete restore validation",
     "state_transport": "production fileless SaveFuncs; one parked-owner stream, 32 MiB cap, complete bounded transfers, checked seek/backpatch, sticky errors and exact read consumption; CD/MDEC trusted replay uses it; framed capture exists; typed restore/full machine state remain pending",
     "guest_console": "native has no debug terminal: getchar 0x7f, gets 0 without RAM writes, guest output discarded with pinned disabled-console returns; no guest printf/puts/stack parsing or stdout byte walk; cards and digital-pad input retain actual paths",
     "frontend_binding": "production Config and synchronous frame/256-byte diagnostic callbacks; runtime lease retains CPU memory, callback reentry rejects, missing/reentrant frames stop CPU; HLE debug stdio and full state/overlay remain unported",

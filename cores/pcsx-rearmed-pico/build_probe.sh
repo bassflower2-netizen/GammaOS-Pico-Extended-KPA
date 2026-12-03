@@ -29,10 +29,14 @@ spu_objects=()
 gpu_objects=()
 font_objects=()
 io_objects=()
-for unit in r3000a psxinterpreter gte gte_nf gte_divider psxhw psxcounters psxevents psxdma spu gpu; do
+for unit in r3000a gte gte_nf gte_divider psxhw psxcounters psxevents psxdma spu gpu; do
   "$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/$unit.c" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
 done
+python3 cores/pcsx-rearmed-pico/prepare_interpreter.py "$src/libpcsxcore/psxinterpreter.c" "$out/psxinterpreter_native.c"
+"$compiler" "${arch[@]}" "${common[@]}" -I"$src" -I"$root/cores/pcsx-rearmed-pico" \
+  -c "$out/psxinterpreter_native.c" -o "$out/psxinterpreter.o"
+objects+=("$out/psxinterpreter.o")
 python3 cores/pcsx-rearmed-pico/prepare_memory.py "$src/libpcsxcore/psxmem.c" "$out/psxmem_native.c"
 "$compiler" "${arch[@]}" "${common[@]}" -c "$out/psxmem_native.c" -o "$out/psxmem.o"
 objects+=("$out/psxmem.o")
@@ -102,7 +106,7 @@ fi
 # adapter, loader, harness and the real FAT implementation keep strict warnings.
 own=(-std=gnu99 -O2 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections
   -DDRC_DISABLE -I"$out" -isystem "$src" -isystem "$src/include" -isystem "$src/libpcsxcore")
-for path in cores/pcsx-rearmed-pico/pcsx_exe.c cores/pcsx-rearmed-pico/pcsx_memory.c cores/pcsx-rearmed-pico/pcsx_runtime.c cores/pcsx-rearmed-pico/pcsx_state.c cores/pcsx-rearmed-pico/pcsx_snapshot.c cores/pcsx-rearmed-pico/pcsx_timing.c \
+for path in cores/pcsx-rearmed-pico/pcsx_exe.c cores/pcsx-rearmed-pico/pcsx_memory.c cores/pcsx-rearmed-pico/pcsx_runtime.c cores/pcsx-rearmed-pico/pcsx_state.c cores/pcsx-rearmed-pico/pcsx_snapshot.c cores/pcsx-rearmed-pico/pcsx_cache.c cores/pcsx-rearmed-pico/pcsx_timing.c \
   cores/pcsx-rearmed-pico/pcsx_spu.c cores/pcsx-rearmed-pico/pcsx_gpu.c \
   cores/pcsx-rearmed-pico/pcsx_bios.c cores/pcsx-rearmed-pico/pcsx_io.c \
   cores/pcsx-rearmed-pico/pcsx_cd.c emu/ps1/ps1_disc.c emu/ps1/ps1_iso.c emu/ps1/ps1_media.c \
@@ -124,6 +128,7 @@ if [[ "$mode" == native ]]; then
   "${prefix}nm" -u "$out/pcsx_runtime.o" > "$out/runtime-imports.txt"
   "${prefix}nm" -u "$out/pcsx_state.o" > "$out/state-imports.txt"
   "${prefix}nm" -u "$out/pcsx_snapshot.o" > "$out/snapshot-imports.txt"
+  "${prefix}nm" -u "$out/pcsx_cache.o" > "$out/cache-imports.txt"
   "${prefix}nm" -u "${io_objects[@]}" > "$out/io-imports.txt"
   "${prefix}nm" -u "$out/mdec.o" > "$out/mdec-imports.txt"
   "${prefix}nm" -u "$out/cdrom.o" "$out/pcsx_cd.o" "$out/ps1_disc.o" "$out/ps1_iso.o" "$out/ps1_media.o" "$out/decode_xa.o" > "$out/cd-imports.txt"
@@ -140,6 +145,7 @@ for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe
   cores/pcsx-rearmed-pico/memory_test.c \
   cores/pcsx-rearmed-pico/runtime_test.c \
   cores/pcsx-rearmed-pico/state_test.c \
+  cores/pcsx-rearmed-pico/cache_test.c \
   cores/pcsx-rearmed-pico/timing_test.c \
   cores/pcsx-rearmed-pico/spu_test.c \
   cores/pcsx-rearmed-pico/gpu_test.c \

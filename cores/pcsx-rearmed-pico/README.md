@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `a0179bca846552dc7adcb01b3d36e24812e912de`.
-[Extended run 47053053914](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47053053914)
-passed the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `07b8c9bfdc27d63353ce311c0c7cbf9c30cd1817`.
+[Extended run 47062649296](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47062649296)
+passed coordinated nine-section snapshot capture/inspection, the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -1038,8 +1038,8 @@ identity and output length. No allocator, filesystem, compression or thread is
 introduced. Active transfers retain the existing CPU lease. Runtime/device
 callbacks and an existing state transaction reject admission before mutation.
 
-The nine sections contain the actual CPU registers/deadlines, native Config
-and frame counter; RAM/PIO/HW/generated ROM; real timers; GPU freeze plus VRAM;
+The nine sections contain the actual CPU registers/deadlines, native Config,
+frame counter and interpreter instruction cache; RAM/PIO/HW/generated ROM; real timers; GPU freeze plus VRAM;
 SPU freeze/extra plus sound RAM; HLE service metadata; actual MDEC state;
 native pad/card metadata and raw cards plus SIO/pad protocol state; native CD
 identity/cache/bootstrap metadata plus the actual controller. CPU memory LUTs,
@@ -1057,22 +1057,23 @@ commands or image transfers reject because the existing GPU freeze ABI cannot
 represent that pipeline state. This does not yet promise capture at every
 possible instruction or GPU phase.
 
-The 256-byte `PSN1` header has little-endian version, total size, native layout
+The 256-byte `PSN1` header has little-endian version 2, total size, native layout
 cookie, section directory and independent 32-byte build/media identities. The
 frontend must supply identities derived from the actual build and complete
 selected medium; all-zero placeholders reject. Header and each contiguous
 section carry CRC32. Native section payloads are tied to the exact build,
 pointer width and endianness rather than a portable cross-build state ABI.
 Failure invalidates the header and never publishes a length. A successful host
-fixture capture currently occupies 4,679,133 bytes.
+fixture capture currently occupies 4,684,253 bytes, including the 5,120-byte cache.
 
-`pcsx_pico_snapshot_check` inspects only framing, independent expected identities,
-section ordering/bounds and CRCs without calling backend load routines or
-mutating the engine. A valid CRC does not validate backend fields, authenticate
-a file or make arbitrary external bytes safe to restore. There is deliberately
-no snapshot restore entry yet. Interpreter instruction-cache internals and full
-in-flight pipeline coverage still require work before deterministic complete
-machine round-trips can be claimed.
+`pcsx_pico_snapshot_check` inspects framing, independent expected identities,
+section ordering/bounds and CRCs, plus the exact CPU-section length and typed
+cache tags, without calling backend load routines or mutating the engine. A
+valid CRC does not validate the remaining backend fields, authenticate a file
+or make arbitrary external bytes safe to restore. There is deliberately no
+complete snapshot restore entry yet. Other payload validators and full in-flight
+pipeline coverage still require work before complete machine round-trips can
+be claimed.
 
 Regressions perform actual coordinated captures after managed HLE CD boot for
 NTSC/PAL, raw/cooked multi-file media and FAT16/32: eight captures. They check
@@ -1082,14 +1083,61 @@ wrong build/media identities, changed payloads, truncation and a directory
 corruption with a correctly recomputed header CRC. Inspection preserves CPU
 context. All previous device, card, disc, loader and ownership tests remain.
 
-The production-only host link resolves 207 required exports in 48 objects and
-retains 21 explicit pending host imports. Native inventory requires the actual
-capture participants and checks/uploads `snapshot-imports.txt`, rejecting
+The production-only host link now resolves 212 required exports in 49 objects
+and retains 21 explicit pending host imports. Native inventory requires the
+actual capture participants and checks/uploads `snapshot-imports.txt`, rejecting
 snapshot heap/file/thread dependencies. Local strict host, LK-header/loader,
 production-only link/import, source-pin, Python/shell/workflow syntax and modes
 pass. Actual ARM Linux/native/full KPA results follow this push. The unchanged
 83-file upstream closure and every other core remain in the build. No ROM,
 BIOS, disc or recorded audio is supplied.
+
+## Actual interpreter cache capture and component restore
+
+The source-pinned `prepare_interpreter.py` retains the actual fetch/execute,
+load-delay and notification code. It only appends access to the private
+`ICache[256]` in that same translation unit, with a compile-time 5,120-byte size
+check. Unpinned source rejects before producing a backend. The cache's actual
+tag and four instruction words per slot are copied; no host function pointers,
+replacement cache, fake fetch provider or CPU execution during capture is used.
+All 83 existing upstream hashes and the exact revision remain unchanged.
+
+The CPU snapshot section now appends this actual cache through the production
+SaveFuncs token. Framing version 2 rejects the earlier incomplete version-1
+layout. The nonmutating inspector requires the exact CPU-section extent and
+validates every cache tag even if an altered payload has correctly recomputed
+section/header CRCs. Valid entries require an aligned cached PC below
+`0xa0000000` and the matching 16-byte/256-slot cache index. The engine's
+`0xffffffff` invalid sentinel is preserved; instruction words are raw emulated
+opcodes, never native pointers. Unaligned source bytes are supported by copies.
+This is one typed participant validator, not validation of all nine payloads.
+
+`pcsx_pico_cache_restore` is a same-build component participant for the future
+complete loader. It checks the whole cache before its one copy, requires an
+owned parked interpreter, uses existing source-region/metadata alias admission,
+and rejects active state transactions, runtime/CD/device callbacks and stale
+fetch-mode configuration. It changes no CPU registers, RAM, Config or stop.
+The eventual coordinator must restore Config and run AFTER_LOAD_STATE before
+copying the cache: the pinned notification invalidates it. A later notification
+still really clears the restored cache. This API never restores the remaining
+machine and does not permit loading arbitrary external files.
+
+The original MIPS regression fills cache with one `addiu` opcode, changes RAM
+to a different opcode, and proves cached execution still returns the old value.
+After normal notification it observes the new RAM opcode. Guarded capture,
+unaligned restore and real execution then recover the saved old opcode despite
+unchanged new RAM. Invalid high, unaligned and wrong-slot tags leave the actual
+cache/CPU untouched; wrong sizes, owned-source aliases, callback admission,
+active transactions, unapplied fetch-mode changes and short capture writes
+reject. FAT16 and FAT32 each run this actual stale-code replay. All eight
+NTSC/PAL raw/cooked multi-file coordinated captures also validate the new cache
+payload and reject a malformed tag with valid CRCs. Existing tests remain active.
+
+Local strict host, LK-header/loader, production-only link/import, foreign-source
+rejection, syntax, whitespace and file modes pass. Native inventory now requires
+all five actual cache APIs and uploads `cache-imports.txt`; heap, file or thread
+imports in the participant reject. ARM/native/full KPA results follow the push.
+No ROM, BIOS, disc or recorded audio is supplied.
 
 ## Remaining integration and next executable step
 
@@ -1106,9 +1154,10 @@ machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
 Next: add typed, nonmutating validation for all nine payloads and a checked
-restore coordinator over the new capture container. Include interpreter cache
-state and cover pending GPU/serial/device phases before claiming complete
-machine round-trips. Validate lengths, offsets and supported fields before any
+restore coordinator over the version-2 container. Cache capture, tag validation
+and component restore are now connected; validate the other payloads and the
+CPU/Config cross-field constraints, then cover pending GPU/serial/device phases
+before claiming complete machine round-trips. Validate lengths, offsets and supported fields before any
 destructive backend load; reject a failed load and cold-reset the machine.
 Preserve
 the owned memory, checked ISO, real controller, callbacks and ROM bootstrap.

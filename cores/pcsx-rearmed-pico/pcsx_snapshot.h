@@ -11,7 +11,8 @@ enum { PCSX_SNAPSHOT_OK = 0, PCSX_SNAPSHOT_ARGUMENT = -1, PCSX_SNAPSHOT_BUSY = -
 	PCSX_SNAPSHOT_ENGINE = -3, PCSX_SNAPSHOT_FORMAT = -4, PCSX_SNAPSHOT_IDENTITY = -5 };
 size_t pcsx_pico_snapshot_scratch_bytes(void);
 /* Parked owned HLE-ready interpreter, open GPU/SPU/CD. Captures nine bounded
- * sections into a caller-owned buffer with little-endian framing, build/media
+ * sections including the real interpreter cache into a caller-owned buffer
+ * with version-2 little-endian framing, build/media
  * identities and per-section/header CRCs. Scratch is 64-byte aligned and
  * disjoint from the record/core/output length. Identity must come from the
  * actual build and selected media; all-zero placeholder identities reject.
@@ -20,7 +21,8 @@ size_t pcsx_pico_snapshot_scratch_bytes(void);
  * No length/header is published on failure. No files, heap or restore here. */
 int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, size_t scratch_bytes,
 	const struct pcsx_pico_snapshot_id *identity, size_t *used);
-/* Nonmutating framing/identity/CRC inspection. Success is NOT backend-field
+/* Nonmutating framing/identity/CRC and CPU-section/cache-tag inspection.
+ * Success is NOT complete backend-field
  * validation or permission to restore arbitrary external bytes. Typed restore
  * validation and a complete load coordinator remain a separate integration. */
 int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx_pico_snapshot_id *identity);
