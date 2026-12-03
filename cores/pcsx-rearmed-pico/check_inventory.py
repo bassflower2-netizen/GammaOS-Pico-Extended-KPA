@@ -11,7 +11,8 @@ if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose", 
     raise SystemExit("Desktop terminal/file stdio leaked into the native machine")
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"pcsx_pico_cpu_snapshot_bytes", "pcsx_pico_cpu_snapshot_check", "pcsx_pico_cpu_capture",
-            "pcsx_backend_cpu_bound", "psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
+            "pcsx_backend_cpu_bound", "pcsx_backend_cpu_restore", "pcsx_backend_cpu_overlaps",
+            "pcsx_pico_cpu_restore", "pcsx_pico_cpu_overlaps", "pcsx_pico_memory_bound", "psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_snapshot_scratch_bytes", "pcsx_pico_snapshot_capture", "pcsx_pico_snapshot_check",
             "pcsx_pico_cache_capture", "pcsx_pico_cache_check", "pcsx_pico_cache_restore",
             "pcsx_backend_cache_capture", "pcsx_backend_cache_restore",
@@ -102,8 +103,10 @@ cpu_state_imports = {line.split()[-1] for line in (out / "cpu-state-imports.txt"
                      if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "pthread_create",
     "intApplyConfig", "execI", "events_restore", "schedule_timeslice"}.intersection(cpu_state_imports):
-    raise SystemExit("CPU state inspection/capture executes, rebinds or allocates")
-if not {"pcsx_backend_cpu_bound", "SaveFuncs", "pcsx_pico_state_live", "pcsx_pico_memory_state",
+    raise SystemExit("CPU wrapper bypasses checked native rebind, executes guest code or allocates")
+if not {"pcsx_backend_cpu_bound", "pcsx_backend_cpu_restore", "pcsx_backend_cpu_overlaps", "SaveFuncs",
+        "pcsx_pico_state_begin", "pcsx_pico_state_abort", "pcsx_pico_cache_check",
+        "pcsx_pico_state_live", "pcsx_pico_memory_bound",
         "pcsx_pico_runtime_busy", "pcsx_pico_cd_busy", "psxRegs", "Config", "frame_counter"}.issubset(cpu_state_imports):
     raise SystemExit("CPU state lost native bindings, real prefix or lifecycle admission")
 gpu_state_imports = {line.split()[-1] for line in (out / "gpu-state-imports.txt").read_text().splitlines()
@@ -143,7 +146,7 @@ state_imports = {line.split()[-1] for line in (out / "state-imports.txt").read_t
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "gzopen", "gzread", "gzwrite", "pthread_create"}.intersection(state_imports):
     raise SystemExit("State transport bypasses bounded caller-owned storage")
 if not {"pcsx_pico_memory_state", "pcsx_pico_memory_overlaps", "pcsx_pico_io_overlaps",
-        "pcsx_pico_cd_overlaps", "pcsx_pico_timing_overlaps", "pcsx_pico_runtime_busy"}.issubset(state_imports):
+        "pcsx_pico_cd_overlaps", "pcsx_pico_timing_overlaps", "pcsx_pico_cpu_overlaps", "pcsx_pico_runtime_busy"}.issubset(state_imports):
     raise SystemExit("State transport lost CPU lease/callback admission")
 if {"Config", "EmuUpdate", "SysPrintf", "SysMessage"}.intersection(imports):
     raise SystemExit("Native config/frame/diagnostic providers remain unresolved")
@@ -298,7 +301,7 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
     "interpreter_cache": "source-pinned actual 256 tag/four-word entries; pointer-free 5120-byte native payload; typed slot/tag check, guarded same-build component restore after Config/AFTER_LOAD_STATE; version-10 CPU snapshot section; no full-machine restore or external-state permission",
     "snapshot_capture": "nine native sections: typed CPU/Config/cache, memory, typed timers, GPU/GP0/VRAM, SPU/RAM/native flags/full XA/CDDA FIFOs/history, tagged HLE service metadata, typed MDEC, SIO/pads/cards and CD; bounded version-10 framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check inspects framing, typed CPU/Config/events/cache tags, GPU, SPU, HLE, MDEC, SIO/pad/card, CD and timer payloads without mutation, not all backend fields or complete restore validation",
     "mdec_snapshot": "pinned real decoder registers/RAM offsets/partial pixel buffer/pending DMA/quantization tables; pure typed status, cursor, span and exact prescale-lattice checks; owned component restore without CPU/RAM/HW/event writes or output; real pending/partial DMA and pixel continuation tests; no complete-machine or external-file loader",
-    "cpu_snapshot": "real pointer-free psxRegisters prefix, native PcsxConfig and frame counter; pure normalized-delay/exception/flag/clock/event/setting checks; capture verifies actual applied fetch/execute/stall/COP dispatch and lifecycle before writing; no execution, apply-config or complete-machine/external-file load",
+    "cpu_snapshot": "real pointer-free psxRegisters prefix, native PcsxConfig and frame counter; pure normalized-delay/exception/flag/clock/event/setting checks; capture verifies actual applied fetch/execute/stall/COP dispatch and lifecycle; CPU-section restore validates CPU/cache and exact current owned map, applies actual Config/SR/write isolation, then restores exact prefix/frame/cache after native notifications; private cache/dispatch protected by all state leases; no guest execution or complete-machine/external-file loader",
     "timer_snapshot": "source-pinned real four root counters, HSync/private raster steps, rates and target/overflow/one-shot latches; pure saved-CPU/Config/frame/deadline validation with bounded due work and wrap; owned component restore without CPU/HW/event writes or output; stopped timer sentinel excluded from active scheduling; full-machine loading remains pending",
     "cd_snapshot": "source-pinned actual command/response/sector FIFOs, drive and sub-Q continuation with tagged status; frontend boot/identity/raw cache and pointer-free geometry/TOC checksum; pure inspection and guarded same-selection component restore without disk I/O, volume callbacks or CPU/HW/event writes; XA audio sectors, reopened-media rebind and whole-machine/external-file loading remain unsupported",
     "io_snapshot": "tagged frontend input/raw cards/flags/revisions and pinned actual serial buffer/cursor/registers plus digital-pad request/replug continuation; pure bounded inspection, owned same-slot/HW-compatible component restore; enabled cards dirty with monotonic revisions invalidate prior persistence acknowledgements; no CPU/HW/event writes or artificial replug; no full-machine or external-file loader",

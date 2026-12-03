@@ -1086,7 +1086,7 @@ wrong build/media identities, changed payloads, truncation and a directory
 corruption with a correctly recomputed header CRC. Inspection preserves CPU
 context. All previous device, card, disc, loader and ownership tests remain.
 
-The production-only host link now resolves 280 required exports in 51 objects
+The production-only host link now resolves 285 required exports in 51 objects
 and retains 20 explicit pending host imports. Native inventory requires the
 actual capture participants and checks/uploads `snapshot-imports.txt`, rejecting
 snapshot heap/file/thread dependencies. Local strict host, LK-header/loader,
@@ -1685,8 +1685,9 @@ dispatch. Capture rejects a valid-but-unapplied Config or SR, recursive HLE,
 callbacks, wrong/read-only/short leases and detached memory before publishing a
 prefix. It does not call ApplyConfig, execute guest code, rebuild events, open
 files or allocate memory. Pure inspection reads only the supplied bytes and
-works independently of a different live CPU/Config. There is deliberately no
-CPU restore API or external-file load permission yet.
+works independently of a different live CPU/Config. CPU component restoration
+is described below; this does not authorize an external-file or complete machine
+load.
 
 The existing original FAT16/32 managed-CD boot fixtures now test this participant,
 including every boolean, unterminated/maximal text fields, signed multiplication
@@ -1714,6 +1715,68 @@ The fully green fallback is
 including [ARM-QEMU, native ARM, Neo Geo and firmware/SD packaging](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47190133032).
 Actual ARM and full-image results for this change are checked after the push.
 
+## Checked native CPU/cache component restoration
+
+`pcsx_pico_cpu_restore` accepts section one only: the existing CPU/Config/frame
+prefix immediately followed by the actual 5,120-byte interpreter cache. The
+version-10 framing, nine sections and 4,926,424-byte complete fixture do not
+change. Callers must already have checked the build/media identity, keep the
+bytes stable under the parked exclusive owner, and restore matching RAM/HW,
+timers and all other participants before executing again. This remains a
+component operation, with no machine/file load entry point.
+
+The complete span first passes transport ownership/alias admission and both
+pure typed CPU and cache validators. Wrong lengths, wrapping spans, core-owned
+sources, malformed fields/cache tags, HLE recursion, active transactions and
+runtime/video/audio callbacks reject before any CPU/Config/cache/frame change.
+`pcsx_pico_memory_bound` additionally verifies that RAM/PIO/HW/ROM and both LUT
+pointers still match this owner's original arena plan. Foreign current maps do
+not reach interpreter configuration or LUT writes.
+
+The source-pinned interpreter participant checks its fixed notification/config
+binding and legal current stall-table alternatives before its first write.
+It copies only the pointer-free CPU prefix and real Config, applies the actual
+interpreter configuration, issues AFTER_LOAD_STATE and restores the actual RAM
+write isolation from saved SR. Native notifications clear subcycle/load-delay
+fields and can invalidate cache. A final exact prefix copy and cache installation
+after all notifications retain the saved subcycle residue, delay selector,
+exception/branch state, deadlines and cached instructions. The wrapper restores
+the saved frame counter. Every current owned host pointer survives; native fetch,
+execute, breakpoint, stall and COP dispatch are rebuilt from the validated saved
+settings. No guest instruction, event dispatch/rebuilding, I/O, allocation or
+frame/audio callback runs during this component operation.
+
+The private cache, dispatch tables, psxInt table/pointer and wrapper transition
+flag now participate in every bounded SaveFuncs source/destination lease. This
+also prevents a source from being overwritten by configuration or cache rebuild
+during the native copy. All previous CPU capture/inspection and device arena
+protection remains in place.
+
+Original MIPS fixtures exercise eight cache/precise/stall profiles, both actual
+RAM write-isolation states and both ordinary/wrapped clocks: 32 exact continuations
+on each of FAT16 and FAT32. They execute real GTE NCLIP, stalled/nonstalled MFLO,
+delayed loads, stores, pending root-counter IRQs, SYSCALL exceptions, a bounded
+original guest exception handler and RFE. The handler resumes EPC for interrupts
+and EPC+4 for SYSCALL. For cached cases the RAM opcode intentionally differs from
+the actual cached opcode. After changing live CPU, Config, dispatch, cache,
+clock/frame and LUT isolation, matching RAM/HW are restored by the caller before
+CPU restoration and the separate typed timer restore. Subsequent CPU/cache/timer
+bytes, guest data and HW must exactly match the control trace. Restore itself
+preserves RAM/HW/counters and emits no frame. Bad fixed bindings/maps and invalid
+CPU/cache/alias/transaction/recursive/callback cases preserve different live state.
+A local negative control that omits the final post-notification cache installation
+fails the unchanged regression; the production participant retains the copy.
+All existing original CPU/device/media/managed-CD capture tests remain enabled.
+
+The production host link still contains 51 real objects, now with 285 required
+exports and the same 20 explicit pending host imports. Native inventory requires
+the new checked rebind, private overlap and owned-map participants, and audits
+the wrapper/transport imports through the existing uploaded evidence.
+The fully green fallback is
+[c74a481](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/c74a481a27397c2d2f78184278e192a26b9c7696),
+including [ARM-QEMU, native ARM, Neo Geo and firmware/SD packaging](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47200990881).
+Actual ARM and full-image validation of this change follows its push.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -1734,14 +1797,17 @@ SPU including queued CD audio, HLE services, MDEC, digital SIO/pad/cards and CD 
 have capture/typed validation/component restore, as do the root counters and raster
 progress. The real CPU/Config prefix now has typed nonmutating validation and
 capture admission against actual applied native dispatch; timer/SPU checks use
-its saved clock/frame/region context. Next implement CPU component restoration:
-preflight the entire record, preserve the current owned pointer/LUT map, apply
-validated Config/SR to rebuild actual interpreter dispatch, restore instruction
-cache only after notifications, and retain exact saved clocks/events/frame.
-Test actual MIPS continuation across pending IRQ, cache isolation, exceptions
-and clock wrap without accidental frame/audio callbacks. Then add all participant
-cross-field constraints (including exact memory extent and CPU/HW/device event
-consistency), reopened-media identity/rebind and a complete load coordinator.
+its saved clock/frame/region context. Checked CPU/cache component restoration
+now preserves the owned map, applies native Config/SR/isolation, installs cache
+after notifications and retains exact clocks/events/frame, with actual MIPS/IRQ/
+exception/wrap continuation. Next add complete-container preflight and cross-field
+constraints: exact memory extent, CPU/HW interrupt and DMA/device event agreement,
+cache-mode consistency, BIOS/generated-ROM consistency and all participant
+identity compatibility. Then implement the complete same-selection load
+coordinator in dependency order, with all checks before the first destructive
+copy and explicit cold-reset handling of any unexpected engine failure.
+Cover quiescent and pending serial/device phases and reopened-media identity/rebind
+before offering complete persistence or arbitrary state-file loading.
 Cover pending GPU/serial/device phases
 before claiming complete machine round-trips. Validate lengths, offsets and supported fields before any
 destructive backend load; reject a failed load and cold-reset the machine.

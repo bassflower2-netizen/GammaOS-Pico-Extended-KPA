@@ -34,6 +34,14 @@ static size_t slot_offset(unsigned slot)
 }
 size_t pcsx_pico_memory_bytes(void) { return slot_offset(4); }
 int pcsx_pico_memory_state(void) { return phase; }
+int pcsx_pico_memory_bound(void)
+{
+	uintptr_t *lut = (uintptr_t *)(workspace ? workspace + slot_offset(3) : NULL);
+	return phase == PCSX_MEMORY_OPEN && workspace && mapped == 15u && psxCpu == &psxInt &&
+		psxRegs.ptrs.psxM == workspace && psxRegs.ptrs.psxP == workspace + 0x200000u &&
+		psxRegs.ptrs.psxH == workspace + slot_offset(1) && psxRegs.ptrs.psxR == workspace + slot_offset(2) &&
+		psxRegs.ptrs.memRLUT == lut && psxRegs.ptrs.memWLUT == lut + (1u << (32 - PSXM_SHIFT));
+}
 static int overlaps(uintptr_t a, size_t bytes, const void *other, size_t length)
 {
 	uintptr_t b = (uintptr_t)other;

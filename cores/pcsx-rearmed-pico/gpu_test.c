@@ -6,6 +6,7 @@
 #include "pcsx_exe.h"
 #include "pcsx_timing.h"
 #include "pcsx_state.h"
+#include "pcsx_cpu.h"
 #include "probe_services.h"
 #include "../../emu/gba/fat_wr.h"
 #include "r3000a.h"
@@ -56,6 +57,7 @@ static void frame_output(void *ctx, const struct pcsx_pico_frame *f)
 	assert(pcsx_pico_timing_reset(0, 0) < 0 && pcsx_pico_timing_restore() < 0);
 	assert(pcsx_pico_boot_exe(p->file, 0, 0) == PS1_EXE_ARGUMENT);
 	assert(pcsx_pico_gpu_snapshot_capture(NULL) == PCSX_GPU_BUSY);
+	assert(pcsx_pico_cpu_restore(NULL, 0) == PCSX_CPU_BUSY);
 	assert(pcsx_pico_gpu_snapshot_restore(p->state, p->state_bytes) == PCSX_GPU_BUSY);
 	assert(!memcmp(&old, &psxRegs, sizeof(old)) && !memcmp(&config, &Config, sizeof(config)));
 	p->rejections += 11;

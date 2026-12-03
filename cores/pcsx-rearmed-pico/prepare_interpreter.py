@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Expose the pinned interpreter cache and inspect actual native CPU bindings."""
+"""Expose the pinned interpreter cache and checked native CPU continuation."""
 import hashlib
 import json
 from pathlib import Path
@@ -35,7 +35,8 @@ int pcsx_backend_cpu_bound(void)
 {
     u32 sr = psxRegs.CP0.n.SR;
     int precise = Config.PreciseExceptions, stalls = !Config.DisableStalls;
-    return psxCpu == &psxInt && psxRegs.ptrs.psxM && psxRegs.ptrs.psxP &&
+    return psxCpu == &psxInt && psxInt.Notify == intNotify && psxInt.ApplyConfig == intApplyConfig &&
+        psxRegs.ptrs.psxM && psxRegs.ptrs.psxP &&
         psxRegs.ptrs.psxH && psxRegs.ptrs.psxR && psxRegs.ptrs.memRLUT && psxRegs.ptrs.memWLUT &&
         psxRegs.ptrs.intFetch == (Config.icache_emulation ? fetchICache : fetchNoCache) &&
         psxInt.Execute == (precise ? intExecuteBp : intExecute) &&
@@ -54,6 +55,39 @@ int pcsx_backend_cpu_bound(void)
         psxSPC[26] == (stalls ? psxDIV_stall : psxDIV) &&
         psxSPC[27] == (stalls ? psxDIVU_stall : psxDIVU);
 }
+int pcsx_backend_cpu_overlaps(const void *ptr, size_t bytes)
+{
+    const void *regions[] = {ICache, psxBSC, psxSPC, &psxInt, &psxCpu};
+    const size_t sizes[] = {sizeof(ICache), sizeof(psxBSC), sizeof(psxSPC), sizeof(psxInt), sizeof(psxCpu)};
+    uintptr_t x = (uintptr_t)ptr;
+    for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        uintptr_t y = (uintptr_t)regions[i];
+        if (bytes && (x <= y ? y - x < bytes : x - y < sizes[i])) return 1;
+    }
+    return 0;
+}
+int pcsx_backend_cpu_restore(const void *prefix, const void *config, const void *cache)
+{
+    /* Reject damaged live fixed bindings before ApplyConfig can assert or
+     * psxMemOnIsolate can dispatch a notification through a foreign pointer. */
+    if (psxCpu != &psxInt || psxInt.Notify != intNotify || psxInt.ApplyConfig != intApplyConfig ||
+        (psxSPC[16] != psxMFHI && psxSPC[16] != psxMFHI_stall) ||
+        (psxSPC[18] != psxMFLO && psxSPC[18] != psxMFLO_stall) ||
+        (psxSPC[24] != psxMULT && psxSPC[24] != psxMULT_stall) ||
+        (psxSPC[25] != psxMULTU && psxSPC[25] != psxMULTU_stall) ||
+        (psxSPC[26] != psxDIV && psxSPC[26] != psxDIV_stall) ||
+        (psxSPC[27] != psxDIVU && psxSPC[27] != psxDIVU_stall)) return -1;
+    memcpy(&Config, config, sizeof(Config));
+    memcpy(&psxRegs, prefix, offsetof(psxRegisters, ptrs));
+    intApplyConfig();
+    intNotify(R3000ACPU_NOTIFY_AFTER_LOAD_STATE, NULL);
+    psxMemOnIsolate((psxRegs.CP0.n.SR >> 16) & 1);
+    /* Notifications clear delay selectors/subcycles and may invalidate cache.
+     * Restore the exact validated prefix and cache only after all of them. */
+    memcpy(&psxRegs, prefix, offsetof(psxRegisters, ptrs));
+    memcpy(ICache, cache, sizeof(ICache));
+    return 0;
+}
 '''
 out.write_text("/* Native cache access; pinned interpreter retained, see prepare_interpreter.py. */\n" + text)
-print("Pinned interpreter fetch/execute retained; cache continuation and native CPU binding inspection exposed")
+print("Pinned interpreter retained; checked CPU/cache continuation and private binding protection exposed")

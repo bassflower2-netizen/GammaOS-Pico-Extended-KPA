@@ -14,6 +14,8 @@ enum { PCSX_MEMORY_CLOSED = 0, PCSX_MEMORY_OPEN, PCSX_MEMORY_TRANSITION };
  * CPU execution and all APIs remain single-owner; KPA admission comes later. */
 size_t pcsx_pico_memory_bytes(void);
 int pcsx_pico_memory_state(void);
+/* Current native pointers must still name this owner's exact arena/LUT plan. */
+int pcsx_pico_memory_bound(void);
 int pcsx_pico_memory_open(void *arena, size_t bytes);
 /* Close runtime callbacks, CD, SIO, GPU, SPU and HLE first. Close stops interpreter deadlines,
  * detaches every pointer and clears the used arena; repeated close is harmless.

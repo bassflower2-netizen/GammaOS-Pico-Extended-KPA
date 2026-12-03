@@ -7,6 +7,7 @@
 #include "pcsx_spu.h"
 #include "pcsx_bios.h"
 #include "pcsx_cd.h"
+#include "pcsx_cache.h"
 #include "r3000a.h"
 #include "psxevents.h"
 #include "psxcounters.h"
@@ -14,6 +15,21 @@
 #include <string.h>
 
 int pcsx_backend_cpu_bound(void);
+int pcsx_backend_cpu_restore(const void *prefix, const void *config, const void *cache);
+int pcsx_backend_cpu_overlaps(const void *ptr, size_t bytes);
+static int restoring;
+static int blocked(void)
+{
+	return restoring || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() || psxRegs.cpuInRecursion ||
+		pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION ||
+		pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION;
+}
+int pcsx_pico_cpu_overlaps(const void *ptr, size_t bytes)
+{
+	uintptr_t x = (uintptr_t)ptr, y = (uintptr_t)&restoring;
+	return (bytes && (x <= y ? y - x < bytes : x - y < sizeof(restoring))) ||
+		pcsx_backend_cpu_overlaps(ptr, bytes);
+}
 #define PREFIX offsetof(psxRegisters, ptrs)
 typedef char cpu_native_words[(sizeof(int) == 4 && sizeof(frame_counter) == 4) ? 1 : -1];
 typedef char cpu_event_slots[(PSXINT_COUNT < 20) ? 1 : -1];
@@ -107,10 +123,8 @@ int pcsx_pico_cpu_snapshot_check(const void *buffer, size_t bytes)
 }
 int pcsx_pico_cpu_capture(void *token)
 {
-	if (pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() || psxRegs.cpuInRecursion ||
-		pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION ||
-		pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION) return PCSX_CPU_BUSY;
-	if (!token || !pcsx_pico_state_live() || pcsx_pico_memory_state() != PCSX_MEMORY_OPEN ||
+	if (blocked()) return PCSX_CPU_BUSY;
+	if (!token || !pcsx_pico_state_live() || !pcsx_pico_memory_bound() ||
 		psxCpu != &psxInt || !config_ok(&Config) || !cpu_ok(&psxRegs, &Config) ||
 		!pcsx_backend_cpu_bound()) return PCSX_CPU_ARGUMENT;
 	if (SaveFuncs.write(token, &psxRegs, PREFIX) != (int)PREFIX ||
@@ -118,4 +132,27 @@ int pcsx_pico_cpu_capture(void *token)
 		SaveFuncs.write(token, &frame_counter, sizeof(frame_counter)) != (int)sizeof(frame_counter))
 		return PCSX_CPU_ENGINE;
 	return PCSX_CPU_OK;
+}
+int pcsx_pico_cpu_restore(const void *buffer, size_t bytes)
+{
+	const uint8_t *p = buffer;
+	const size_t prefix = pcsx_pico_cpu_snapshot_bytes();
+	uint32_t frame;
+	void *token = NULL;
+	if (blocked() || pcsx_pico_state_live()) return PCSX_CPU_BUSY;
+	if (!buffer || bytes != prefix + PCSX_CACHE_BYTES || bytes > (uintptr_t)-1 - (uintptr_t)buffer ||
+		!pcsx_pico_memory_bound()) return PCSX_CPU_ARGUMENT;
+	if (pcsx_pico_state_begin((void *)buffer, bytes, PCSX_STATE_READ, &token)) return PCSX_CPU_ARGUMENT;
+	int rc = pcsx_pico_cpu_snapshot_check(buffer, prefix);
+	if (!rc && pcsx_pico_cache_check(p + prefix, PCSX_CACHE_BYTES)) rc = PCSX_CPU_FORMAT;
+	if (pcsx_pico_state_abort(token)) return PCSX_CPU_BUSY;
+	if (rc) return rc;
+	memcpy(&frame, p + prefix - sizeof(frame), sizeof(frame));
+	restoring = 1;
+	/* The native operation checks its fixed dispatch binding before the first
+	 * write, then uses only infallible owned copies/rebind/notifications. */
+	rc = pcsx_backend_cpu_restore(buffer, p + PREFIX, p + prefix);
+	if (!rc) frame_counter = frame;
+	restoring = 0;
+	return rc ? PCSX_CPU_ARGUMENT : PCSX_CPU_OK;
 }

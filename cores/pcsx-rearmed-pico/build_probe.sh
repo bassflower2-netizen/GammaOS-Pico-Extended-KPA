@@ -165,6 +165,7 @@ for path in cores/pcsx-rearmed-pico/probe_services.c cores/pcsx-rearmed-pico/exe
   cores/pcsx-rearmed-pico/state_test.c \
   cores/pcsx-rearmed-pico/cache_test.c \
   cores/pcsx-rearmed-pico/cpu_test.c \
+  cores/pcsx-rearmed-pico/cpu_restore_test.c \
   cores/pcsx-rearmed-pico/timing_test.c \
   cores/pcsx-rearmed-pico/spu_test.c \
   cores/pcsx-rearmed-pico/gpu_test.c \

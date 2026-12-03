@@ -15,4 +15,16 @@ int pcsx_pico_cpu_snapshot_check(const void *buffer, size_t bytes);
  * CPU first. Rejects unapplied Config/native fetch/execute bindings, recursive
  * HLE and callbacks before writing any prefix. Does not execute or rebind. */
 int pcsx_pico_cpu_capture(void *token);
+/* CPU section only: exactly snapshot_bytes() followed by PCSX_CACHE_BYTES.
+ * Caller has already validated build/media identity and all device/memory
+ * participants; the parked owner keeps source bytes stable and restores the
+ * matching RAM/HW/timers/devices separately. This is not a machine/file loader.
+ * Typed CPU/cache and owned source/map admission precede every engine write.
+ * Rebind actual Config/SR dispatch and RAM write isolation, then restore exact
+ * CPU/frame fields and cache after notifications. Host pointers stay owned;
+ * no guest execution, I/O, event rebuilding or frame/audio callbacks occur. */
+int pcsx_pico_cpu_restore(const void *buffer, size_t bytes);
+/* Protect private interpreter cache/dispatch and native CPU metadata in all
+ * state transport leases; no pointer from a serialized record is followed. */
+int pcsx_pico_cpu_overlaps(const void *ptr, size_t bytes);
 #endif

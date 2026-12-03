@@ -607,6 +607,7 @@ static void snapshot_frame(void *ctx, unsigned frame, unsigned cycle)
 	assert(pcsx_pico_io_snapshot_restore(NULL, 0) == PCSX_IO_BUSY);
 	assert(pcsx_pico_mdec_snapshot_capture(NULL) == PCSX_MDEC_BUSY);
 	assert(pcsx_pico_cpu_capture(NULL) == PCSX_CPU_BUSY);
+	assert(pcsx_pico_cpu_restore(NULL, 0) == PCSX_CPU_BUSY);
 	assert(pcsx_pico_mdec_snapshot_restore(NULL, 0) == PCSX_MDEC_BUSY);
 	struct snapshot_call *c = ctx; (void)frame; (void)cycle;
 	assert(pcsx_pico_snapshot_capture(c->record, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes,

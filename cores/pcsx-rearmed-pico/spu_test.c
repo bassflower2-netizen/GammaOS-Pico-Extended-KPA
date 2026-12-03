@@ -6,6 +6,7 @@
 #include "pcsx_timing.h"
 #include "pcsx_exe.h"
 #include "pcsx_state.h"
+#include "pcsx_cpu.h"
 #include "spu_state_layout.h"
 #include "spu_audio_state.h"
 #include "r3000a.h"
@@ -42,6 +43,7 @@ static void capture(void *ctx, const int16_t *samples, unsigned frames)
 		assert(pcsx_pico_boot_exe(p->file, 0, 0) == PS1_EXE_ARGUMENT);
 		assert(pcsx_pico_gpu_close() == PCSX_GPU_BUSY && pcsx_pico_gpu_present() == PCSX_GPU_BUSY);
 		assert(pcsx_pico_spu_snapshot_capture(NULL, NULL, 0) == PCSX_SPU_BUSY);
+		assert(pcsx_pico_cpu_restore(NULL, 0) == PCSX_CPU_BUSY);
 		assert(pcsx_pico_spu_snapshot_restore(NULL, 0, NULL, 0) == PCSX_SPU_BUSY);
 		assert(pcsx_pico_state_scratch(NULL, 0) == PCSX_STATE_BUSY);
 		assert(!memcmp(&old, &psxRegs, sizeof(old)) && !memcmp(&config, &Config, sizeof(config)));
