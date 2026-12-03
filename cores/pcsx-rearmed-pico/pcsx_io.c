@@ -3,6 +3,11 @@
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
 #include "pcsx_bios.h"
+#include "pcsx_state.h"
+#include "pcsx_memory.h"
+#include "pcsx_runtime.h"
+#include "pcsx_cd.h"
+#include "io_state_layout.h"
 #include "sio.h"
 #include "psxevents.h"
 #include "psxhw.h"
@@ -13,13 +18,40 @@ static unsigned live, enabled, dirty, exhausted;
 static uint64_t revisions[2];
 static uint16_t buttons[2];
 static unsigned connected[2];
+static int state_busy;
 static const char tokens[2][8] = {"pico:1", "pico:2"};
 static char *card(unsigned slot) { return slot ? Mcd2Data : Mcd1Data; }
 static int transition(void)
 {
-	return pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION ||
+	return state_busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION ||
 		pcsx_pico_spu_state() == PCSX_SPU_TRANSITION ||
 		pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION;
+}
+size_t pcsx_backend_sio_state_bytes(void);
+int pcsx_backend_sio_capture(void *, unsigned);
+int pcsx_backend_sio_state_check(const void *, size_t, unsigned);
+int pcsx_backend_sio_state_compatible(const void *, size_t);
+int pcsx_backend_sio_state_restore(const void *, size_t, unsigned);
+int pcsx_backend_sio_overlaps(const void *, size_t);
+size_t pcsx_backend_pad_state_bytes(void);
+int pcsx_backend_pad_capture(void *);
+int pcsx_backend_pad_state_check(const void *, size_t);
+int pcsx_backend_pad_state_restore(const void *, size_t);
+int pcsx_backend_pad_overlaps(const void *, size_t);
+int pcsx_pico_io_overlaps(const void *ptr, size_t bytes)
+{
+	uintptr_t x = (uintptr_t)ptr;
+#define IO_OVERLAP(v) do { uintptr_t y = (uintptr_t)&(v); \
+	if (bytes && (x <= y ? y - x < bytes : x - y < sizeof(v))) return 1; } while (0)
+	IO_OVERLAP(live); IO_OVERLAP(enabled); IO_OVERLAP(dirty); IO_OVERLAP(exhausted);
+	IO_OVERLAP(revisions); IO_OVERLAP(buttons); IO_OVERLAP(connected); IO_OVERLAP(state_busy);
+	IO_OVERLAP(Mcd1Data); IO_OVERLAP(Mcd2Data); IO_OVERLAP(McdFlag); IO_OVERLAP(McdDisable);
+#undef IO_OVERLAP
+	return pcsx_backend_sio_overlaps(ptr, bytes) || pcsx_backend_pad_overlaps(ptr, bytes);
+}
+static int state_blocked(void)
+{
+	return transition() || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() || psxRegs.cpuInRecursion;
 }
 static int ready(void)
 {
@@ -93,16 +125,87 @@ void plat_trigger_vibrate(int pad, int low, int high)
 { (void)pad; (void)low; (void)high; assert(0 && "PS1 analog rumble is not exposed"); }
 
 int pcsx_pico_io_live(void) { return (int)live; }
+size_t pcsx_pico_io_snapshot_bytes(void)
+{
+	return sizeof(PcsxNativeIoState) + 2 * MCD_SIZE +
+		pcsx_backend_sio_state_bytes() + pcsx_backend_pad_state_bytes();
+}
 int pcsx_pico_io_capture(void *token)
 {
-	uint32_t meta[] = {live, enabled, dirty, exhausted, buttons[0], buttons[1], connected[0], connected[1]};
-	if (transition() || !ready()) return PCSX_IO_BUSY;
-	SaveFuncs.write(token, meta, sizeof(meta));
-	SaveFuncs.write(token, revisions, sizeof(revisions));
-	SaveFuncs.write(token, McdFlag, sizeof(McdFlag));
-	SaveFuncs.write(token, McdDisable, sizeof(McdDisable));
-	SaveFuncs.write(token, Mcd1Data, MCD_SIZE); SaveFuncs.write(token, Mcd2Data, MCD_SIZE);
+	PcsxNativeIoState s = {{PCSX_NATIVE_IO_TAG, live, enabled, dirty, exhausted,
+		buttons[0], buttons[1], connected[0], connected[1]}, 0, {0, 0}, {0, 0}, {0, 0}, 0};
+	if (state_blocked()) return PCSX_IO_BUSY;
+	if (!live || !ready() || !token || !pcsx_pico_state_live()) return PCSX_IO_ARGUMENT;
+	memcpy(s.revisions, revisions, sizeof(revisions));
+	memcpy(s.flags, McdFlag, sizeof(McdFlag)); memcpy(s.disabled, McdDisable, sizeof(McdDisable));
+	if (SaveFuncs.write(token, &s, sizeof(s)) != sizeof(s) ||
+		SaveFuncs.write(token, Mcd1Data, MCD_SIZE) != MCD_SIZE ||
+		SaveFuncs.write(token, Mcd2Data, MCD_SIZE) != MCD_SIZE ||
+		pcsx_backend_sio_capture(token, enabled) || pcsx_backend_pad_capture(token)) return PCSX_IO_ENGINE;
 	return PCSX_IO_OK;
+}
+int pcsx_pico_io_snapshot_check(const void *buffer, size_t bytes)
+{
+	const uint8_t *p = buffer;
+	PcsxNativeIoState s;
+	if (!p || bytes != pcsx_pico_io_snapshot_bytes() || bytes > (uintptr_t)-1 - (uintptr_t)p)
+		return PCSX_IO_ARGUMENT;
+	memcpy(&s, p, sizeof(s));
+	unsigned mask = s.meta[2], saved_dirty = s.meta[3], saved_exhausted = s.meta[4];
+	if (s.meta[0] != PCSX_NATIVE_IO_TAG || s.meta[1] != 1 || mask > 3 ||
+		(saved_dirty & ~mask) || (saved_exhausted & ~saved_dirty) ||
+		s.meta[5] > UINT16_MAX || s.meta[6] > UINT16_MAX || s.meta[7] > 1 || s.meta[8] > 1 ||
+		s.reserved0 || s.reserved1) return PCSX_IO_FORMAT;
+	for (unsigned i = 0; i < 2; i++) {
+		if ((s.flags[i] & ~8u) || s.disabled[i] != !(mask & (1u << i)) ||
+			((saved_exhausted & (1u << i)) && s.revisions[i] != UINT64_MAX)) return PCSX_IO_FORMAT;
+		if (!(mask & (1u << i)))
+			for (unsigned j = 0; j < MCD_SIZE; j++)
+				if (p[sizeof(s) + i * MCD_SIZE + j]) return PCSX_IO_FORMAT;
+	}
+	p += sizeof(s) + 2 * MCD_SIZE;
+	if (pcsx_backend_sio_state_check(p, pcsx_backend_sio_state_bytes(), mask)) return PCSX_IO_FORMAT;
+	p += pcsx_backend_sio_state_bytes();
+	return pcsx_backend_pad_state_check(p, pcsx_backend_pad_state_bytes()) ? PCSX_IO_FORMAT : PCSX_IO_OK;
+}
+int pcsx_pico_io_snapshot_restore(const void *buffer, size_t bytes)
+{
+	PcsxNativeIoState s;
+	const uint8_t *p = buffer;
+	void *token = NULL;
+	if (state_blocked() || pcsx_pico_state_live()) return PCSX_IO_BUSY;
+	if (!live || !ready() || pcsx_pico_memory_state() != PCSX_MEMORY_OPEN || !p ||
+		bytes != pcsx_pico_io_snapshot_bytes() || bytes > (uintptr_t)-1 - (uintptr_t)p)
+		return PCSX_IO_ARGUMENT;
+	if (pcsx_pico_state_begin((void *)buffer, bytes, PCSX_STATE_READ, &token)) return PCSX_IO_ARGUMENT;
+	int rc = pcsx_pico_io_snapshot_check(buffer, bytes);
+	if (pcsx_pico_state_abort(token)) return PCSX_IO_BUSY;
+	if (rc) return rc;
+	memcpy(&s, p, sizeof(s));
+	p += sizeof(s) + 2 * MCD_SIZE;
+	/* No mutation until the entire record, slot binding and live HW match. */
+	if (s.meta[2] != enabled || memcmp(Config.Mcd1, enabled & 1 ? tokens[0] : "none", enabled & 1 ? 7 : 5) ||
+		memcmp(Config.Mcd2, enabled & 2 ? tokens[1] : "none", enabled & 2 ? 7 : 5) ||
+		pcsx_backend_sio_state_compatible(p, pcsx_backend_sio_state_bytes())) return PCSX_IO_ARGUMENT;
+	state_busy = 1;
+	rc = pcsx_backend_sio_state_restore(p, pcsx_backend_sio_state_bytes(), enabled);
+	if (!rc) rc = pcsx_backend_pad_state_restore(p + pcsx_backend_sio_state_bytes(), pcsx_backend_pad_state_bytes());
+	if (!rc) {
+		memcpy(Mcd1Data, (const uint8_t *)buffer + sizeof(s), MCD_SIZE);
+		memcpy(Mcd2Data, (const uint8_t *)buffer + sizeof(s) + MCD_SIZE, MCD_SIZE);
+		memcpy(McdFlag, s.flags, sizeof(McdFlag)); memcpy(McdDisable, s.disabled, sizeof(McdDisable));
+		buttons[0] = s.meta[5]; buttons[1] = s.meta[6]; connected[0] = s.meta[7]; connected[1] = s.meta[8];
+		dirty = enabled; exhausted = 0;
+		for (unsigned i = 0; i < 2; i++) {
+			if (revisions[i] < s.revisions[i]) revisions[i] = s.revisions[i];
+			if (enabled & (1u << i)) {
+				if (revisions[i] == UINT64_MAX) exhausted |= 1u << i;
+				else revisions[i]++;
+			}
+		}
+	}
+	state_busy = 0;
+	return rc ? PCSX_IO_ENGINE : PCSX_IO_OK;
 }
 unsigned pcsx_pico_card_dirty(void) { return dirty; }
 int pcsx_pico_io_open(const void *a, const void *b, size_t bytes, unsigned mask)

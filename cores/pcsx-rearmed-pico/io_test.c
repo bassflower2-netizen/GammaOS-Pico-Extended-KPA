@@ -6,6 +6,10 @@
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
 #include "pcsx_timing.h"
+#include "pcsx_state.h"
+#include "io_state_layout.h"
+#include "sio_state_layout.h"
+#include "pad_state_layout.h"
 #include "probe_services.h"
 #include "../../emu/ps1/ps1_cards.h"
 #include "../../emu/gba/fat_wr.h"
@@ -13,6 +17,7 @@
 #include "psxevents.h"
 #include "psxinterpreter.h"
 #include "psxhw.h"
+#include "psxcounters.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,9 +83,17 @@ static void read_card(fat_vol *vol, unsigned slot, unsigned sector, const uint8_
 	assert(psxMu8(0x1808a) == checksum && psxMu8(0x1808b) == 0x47);
 }
 static void audio(void *ctx, const int16_t *samples, unsigned frames)
-{ (void)ctx; (void)samples; (void)frames; assert(pcsx_pico_io_close(1) == PCSX_IO_BUSY); }
+{
+	(void)ctx; (void)samples; (void)frames; assert(pcsx_pico_io_close(1) == PCSX_IO_BUSY);
+	assert(pcsx_pico_io_capture(NULL) == PCSX_IO_BUSY);
+	assert(pcsx_pico_io_snapshot_restore(NULL, 0) == PCSX_IO_BUSY);
+}
 static void video(void *ctx, const struct pcsx_pico_frame *frame)
-{ (void)ctx; (void)frame; assert(pcsx_pico_pad_set(0, 0, 1) == PCSX_IO_BUSY); }
+{
+	(void)ctx; (void)frame; assert(pcsx_pico_pad_set(0, 0, 1) == PCSX_IO_BUSY);
+	assert(pcsx_pico_io_capture(NULL) == PCSX_IO_BUSY);
+	assert(pcsx_pico_io_snapshot_restore(NULL, 0) == PCSX_IO_BUSY);
+}
 struct short_read {
 	fat_read_fn rd;
 	void *ctx;
@@ -93,6 +106,259 @@ static unsigned short_card_read(void *ctx, uint32_t lba, uint32_t count, void *d
 	uintptr_t p = (uintptr_t)dst;
 	if (p >= f->lo && p - f->lo < PCSX_CARD_BYTES) { f->hits++; return 0; }
 	return f->rd(f->ctx, lba, count, dst);
+}
+
+static void capture_io(uint8_t *record, size_t bytes)
+{
+	void *token = NULL;
+	size_t used = 0;
+	assert(!pcsx_pico_state_begin(record, bytes, PCSX_STATE_WRITE, &token));
+	assert(!pcsx_pico_io_capture(token));
+	assert(!pcsx_pico_state_finish(token, &used) && used == bytes);
+	assert(!pcsx_pico_io_snapshot_check(record, bytes));
+}
+static void serial_select(unsigned slot)
+{
+	psxMemWrite16(&psxRegs, 0x1f80104a, 0);
+	psxMemWrite16(&psxRegs, 0x1f80104a, 0x1003 | (slot << 13));
+	psxHwWriteIstat(~0x80u);
+}
+static void serial_send(uint8_t value)
+{
+	u16 ctrl = psxHu16(0x104a);
+	psxMemWrite16(&psxRegs, 0x1f80104a, ctrl | 0x10); /* acknowledge old IRQ */
+	psxHwWriteIstat(~0x80u);
+	psxMemWrite8(&psxRegs, 0x1f801040, value);
+}
+static uint8_t serial_receive(void)
+{
+	if (psxRegs.interrupt & (1u << PSXINT_SIO)) {
+		psxRegs.cycle = psxRegs.event_cycles[PSXINT_SIO];
+		gen_interupt(&psxRegs.CP0); /* actual controller IRQ, not a test provider */
+		assert(psxHu32(0x1070) & 0x80);
+	}
+	return psxMemRead8(&psxRegs, 0x1f801040);
+}
+static uint8_t serial_exchange(uint8_t value) { serial_send(value); return serial_receive(); }
+static void clean_cards(fat_vol *vol, uint8_t *image)
+{
+	for (unsigned i = 0; i < 2; i++) {
+		uint64_t revision;
+		assert(!pcsx_pico_card_copy(i, image, PCSX_CARD_BYTES, &revision));
+		assert(!ps1_card_sd_write(vol, i, image, PCSX_CARD_BYTES));
+		assert(!pcsx_pico_card_ack(i, revision));
+	}
+	assert(!pcsx_pico_card_dirty());
+}
+static void reject_io(const uint8_t *bad, size_t bytes, int expected, uint8_t *before, uint8_t *after)
+{
+	size_t n = pcsx_pico_io_snapshot_bytes();
+	capture_io(before, n);
+	psxRegisters cpu = psxRegs;
+	uint8_t hw[16]; memcpy(hw, psxRegs.ptrs.psxH + 0x1040, sizeof(hw));
+	assert(pcsx_pico_io_snapshot_restore(bad, bytes) == expected);
+	capture_io(after, n);
+	assert(!memcmp(before, after, n) && !memcmp(&cpu, &psxRegs, sizeof(cpu)));
+	assert(!memcmp(hw, psxRegs.ptrs.psxH + 0x1040, sizeof(hw)));
+}
+static void snapshot_io_test(fat_vol *vol, uint8_t *image)
+{
+	size_t n = pcsx_pico_io_snapshot_bytes(), sio_at = sizeof(PcsxNativeIoState) + 2 * PCSX_CARD_BYTES;
+	size_t pad_at = sio_at + sizeof(PcsxNativeSioState);
+	uint8_t *raw = malloc(n + 2), *record = raw + 1, *check = malloc(n), *before = malloc(n), *after = malloc(n);
+	uint8_t *hw = malloc(0x10000);
+	assert(raw && check && before && after && hw);
+	assert(n == pad_at + sizeof(PcsxNativePadState));
+	raw[0] = raw[n + 1] = 0xcc;
+	/* Both ports pause after the low button byte is transmitted, before its
+	 * real IRQ/read. Changing the other poll destroys the shared reqPos. */
+	for (unsigned slot = 0; slot < 2; slot++) {
+		uint16_t pressed = slot ? 0x2020 : 0x4018;
+		assert(!pcsx_pico_pad_set(slot, pressed, 1));
+		serial_select(slot);
+		assert(serial_exchange(1) == 0xff && serial_exchange(0x42) == 0x41);
+		assert(serial_exchange(0) == 0x5a);
+		serial_send(0);
+		assert(psxRegs.interrupt & (1u << PSXINT_SIO));
+		capture_io(record, n);
+		PcsxNativePadState p; memcpy(&p, record + pad_at, sizeof(p));
+		assert(p.req_pos == 3 && p.pads[slot].controllerType == PSE_PAD_TYPE_STANDARD);
+		psxRegisters cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+		uint8_t lo = serial_receive(), hi = serial_exchange(0);
+		assert(lo == (uint8_t)~pressed && hi == (uint8_t)(~pressed >> 8));
+		assert(!pcsx_pico_pad_set(slot, 0xffff, 0));
+		serial_select(slot ^ 1);
+		(void)serial_exchange(1); (void)serial_exchange(0x42);
+		psxRegs = cpu; memcpy(psxRegs.ptrs.psxH, hw, 0x10000);
+		assert(!pcsx_pico_io_snapshot_restore(record, n));
+		assert(!memcmp(&cpu, &psxRegs, sizeof(cpu)) && !memcmp(hw, psxRegs.ptrs.psxH, 0x10000));
+		capture_io(check, n);
+		assert(!memcmp(record + sizeof(PcsxNativeIoState), check + sizeof(PcsxNativeIoState),
+			n - sizeof(PcsxNativeIoState)));
+		assert(serial_receive() == lo && serial_exchange(0) == hi);
+		serial_select(slot);
+		(void)serial_exchange(1); assert(serial_exchange(0x42) == 0x41); /* input also restored */
+		assert(serial_exchange(0) == 0x5a && serial_exchange(0) == lo && serial_exchange(0) == hi);
+	}
+	for (unsigned slot = 0; slot < 2; slot++) for (unsigned corrupt = 0; corrupt < 2; corrupt++) {
+		uint8_t tx[138] = {0x81, 0x57, 0, 0}, gold[68], changed[128], expected[128];
+		uint64_t old_revision, stale_revision, restored_revision, end_revision;
+		unsigned sector = 100 + slot;
+		tx[4] = sector >> 8; tx[5] = sector; tx[134] = tx[4] ^ tx[5];
+		for (unsigned i = 0; i < 128; i++) { tx[6 + i] = i * 19u + slot; tx[134] ^= tx[6 + i]; changed[i] = i ^ 0x65; }
+		tx[134] ^= corrupt;
+		clean_cards(vol, image);
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &old_revision));
+		serial_select(slot);
+		for (unsigned i = 0; i < 70; i++) (void)serial_exchange(tx[i]);
+		serial_send(tx[70]); /* partial card data, pending IRQ, no card commit */
+		capture_io(record, n);
+		psxRegisters cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+		gold[0] = serial_receive();
+		for (unsigned i = 71; i < 138; i++) gold[i - 70] = serial_exchange(tx[i]);
+		memcpy(expected, (slot ? Mcd2Data : Mcd1Data) + sector * 128, 128);
+		assert(gold[67] == (corrupt ? 0x4e : 0x47));
+		write_card(vol, slot, sector, changed, 0); /* genuine new revision after save */
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &stale_revision));
+		assert(stale_revision > old_revision);
+		psxRegs = cpu; memcpy(psxRegs.ptrs.psxH, hw, 0x10000);
+		assert(!pcsx_pico_io_snapshot_restore(record, n));
+		assert(!memcmp(&cpu, &psxRegs, sizeof(cpu)) && !memcmp(hw, psxRegs.ptrs.psxH, 0x10000));
+		capture_io(check, n);
+		assert(!memcmp(record + sizeof(PcsxNativeIoState), check + sizeof(PcsxNativeIoState),
+			n - sizeof(PcsxNativeIoState)));
+		assert(pcsx_pico_card_dirty() == 3); /* even a clean saved card needs persistence */
+		assert(pcsx_pico_card_ack(slot, old_revision) == PCSX_IO_DIRTY);
+		assert(pcsx_pico_card_ack(slot, stale_revision) == PCSX_IO_DIRTY);
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &restored_revision));
+		assert(restored_revision > stale_revision && serial_receive() == gold[0]);
+		for (unsigned i = 71; i < 138; i++) assert(serial_exchange(tx[i]) == gold[i - 70]);
+		assert(!memcmp(expected, (slot ? Mcd2Data : Mcd1Data) + sector * 128, 128));
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &end_revision));
+		assert(end_revision == restored_revision + !corrupt);
+		if (!corrupt) assert(pcsx_pico_card_ack(slot, restored_revision) == PCSX_IO_DIRTY);
+	}
+	for (unsigned slot = 0; slot < 2; slot++) {
+		uint8_t tx[140] = {0x81, 0x52, 0, 0}, gold[120];
+		tx[5] = 100 + slot;
+		serial_select(slot);
+		for (unsigned i = 0; i < 20; i++) (void)serial_exchange(tx[i]);
+		serial_send(tx[20]);
+		capture_io(record, n);
+		psxRegisters cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+		gold[0] = serial_receive();
+		for (unsigned i = 21; i < 140; i++) gold[i - 20] = serial_exchange(tx[i]);
+		serial_select(slot ^ 1);
+		(void)serial_exchange(1); (void)serial_exchange(0x42);
+		psxRegs = cpu; memcpy(psxRegs.ptrs.psxH, hw, 0x10000);
+		assert(!pcsx_pico_io_snapshot_restore(record, n));
+		assert(serial_receive() == gold[0]);
+		for (unsigned i = 21; i < 140; i++) assert(serial_exchange(tx[i]) == gold[i - 20]);
+		/* Read past the final byte before consuming it: this used to advance
+		 * an unbounded mcdst=5 cursor into memory beyond buf[256]. */
+		serial_select(slot);
+		for (unsigned i = 0; i < 7; i++) (void)serial_exchange(tx[i]);
+		for (unsigned i = 0; i < 600; i++) psxMemWrite8(&psxRegs, 0x1f801040, 0);
+		capture_io(check, n);
+	}
+	/* The native 32-frame replug delay is continuation, not a reason to run
+	 * padChanged during load. A later successful poll must not erase it. */
+	serial_select(0); assert(!pcsx_pico_pad_set(0, 0x4018, 1));
+	padChanged();
+	unsigned saved_frame = frame_counter;
+	capture_io(record, n);
+	psxRegisters replug_cpu = psxRegs; memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+	frame_counter += 40;
+	(void)serial_exchange(1); assert(serial_exchange(0x42) == 0xff); /* consumes delay boundary */
+	serial_select(0); (void)serial_exchange(1); assert(serial_exchange(0x42) == 0x41);
+	frame_counter = saved_frame; psxRegs = replug_cpu; memcpy(psxRegs.ptrs.psxH, hw, 0x10000);
+	assert(!pcsx_pico_io_snapshot_restore(record, n));
+	capture_io(check, n); assert(!memcmp(record + pad_at, check + pad_at, n - pad_at));
+	(void)serial_exchange(1); assert(serial_exchange(0x42) == 0xff);
+	/* Return the real pad to a clean cold protocol for subsequent tests. */
+	padReset();
+	serial_select(0);
+	capture_io(record, n);
+	/* Every rejected load preserves a different current input/card/protocol. */
+	assert(!pcsx_pico_pad_set(0, 0xeeee, 1)); (void)serial_exchange(1);
+	memcpy(hw, psxRegs.ptrs.psxH, 0x10000);
+	reject_io(record, n, PCSX_IO_ARGUMENT, before, after); /* SIO HW mismatch */
+	serial_select(0);
+	const struct { size_t offset; uint32_t value; } invalid[] = {
+		{0, 0}, {4, 0}, {8, 4}, {12, 4}, {16, 1}, {20, 0x10000}, {28, 2}, {36, 1}, {60, 1},
+		{sio_at, 0}, {sio_at + offsetof(PcsxNativeSioState, bufcount), 256},
+		{sio_at + offsetof(PcsxNativeSioState, parp), 255},
+		{sio_at + offsetof(PcsxNativeSioState, mcdst), 6},
+		{sio_at + offsetof(PcsxNativeSioState, rdwr), 3},
+		{sio_at + offsetof(PcsxNativeSioState, padst), 3},
+		{pad_at, 0}, {pad_at + 4, 257},
+		{pad_at + offsetof(PcsxNativePadState, pads) + offsetof(PadDataS, portMultitap), 1},
+		{pad_at + offsetof(PcsxNativePadState, pads) + offsetof(PadDataS, requestPadIndex), 8}
+	};
+	for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+		memcpy(check, record, n); memcpy(check + invalid[i].offset, &invalid[i].value, 4);
+		assert(pcsx_pico_io_snapshot_check(check, n) == PCSX_IO_FORMAT);
+		reject_io(check, n, PCSX_IO_FORMAT, before, after);
+	}
+	const size_t bad_byte[] = {56, 58, sio_at + offsetof(PcsxNativeSioState, stat),
+		sio_at + offsetof(PcsxNativeSioState, mode) + 1,
+		pad_at + 12 + offsetof(PadDataS, controllerType),
+		pad_at + 12 + offsetof(PadDataS, respSize),
+		pad_at + 12 + offsetof(PadDataS, reserved1)};
+	for (unsigned i = 0; i < sizeof(bad_byte) / sizeof(bad_byte[0]); i++) {
+		memcpy(check, record, n); check[bad_byte[i]] = 0x80;
+		reject_io(check, n, PCSX_IO_FORMAT, before, after);
+	}
+	reject_io(record, n - 1, PCSX_IO_ARGUMENT, before, after);
+	void *token = NULL; size_t used = 123;
+	assert(pcsx_pico_state_begin(Mcd1Data, MCD_SIZE, PCSX_STATE_WRITE, &token) == PCSX_STATE_ARGUMENT);
+	assert(pcsx_pico_state_begin(McdFlag, 2, PCSX_STATE_WRITE, &token) == PCSX_STATE_ARGUMENT);
+	assert(pcsx_pico_io_snapshot_restore(Mcd1Data, n) == PCSX_IO_ARGUMENT);
+	assert(pcsx_pico_io_snapshot_restore(psxRegs.ptrs.psxM, n) == PCSX_IO_ARGUMENT);
+	assert(pcsx_pico_io_snapshot_restore(&Config, n) == PCSX_IO_ARGUMENT);
+	assert(!pcsx_pico_state_begin(check, 8, PCSX_STATE_WRITE, &token));
+	assert(pcsx_pico_state_scratch(Mcd2Data, MCD_SIZE) == PCSX_STATE_ARGUMENT);
+	assert(pcsx_pico_io_snapshot_restore(record, n) == PCSX_IO_BUSY);
+	assert(pcsx_pico_io_capture(token) == PCSX_IO_ENGINE);
+	assert(pcsx_pico_state_finish(token, &used) == PCSX_STATE_BOUNDS && used == 123);
+	assert(!pcsx_pico_state_begin(check, n, PCSX_STATE_READ, &token));
+	assert(pcsx_pico_io_capture(token) == PCSX_IO_ENGINE);
+	assert(pcsx_pico_state_finish(token, &used) == PCSX_STATE_ARGUMENT);
+	psxRegs.cpuInRecursion = 1;
+	assert(pcsx_pico_io_capture(NULL) == PCSX_IO_BUSY);
+	assert(pcsx_pico_io_snapshot_restore(record, n) == PCSX_IO_BUSY);
+	psxRegs.cpuInRecursion = 0;
+	/* UINT64_MAX is a valid final revision; exhausted requires that exact
+	 * value. Pure inspection does not poison future live card sessions. */
+	PcsxNativeIoState header; memcpy(&header, record, sizeof(header));
+	header.revisions[0] = UINT64_MAX; header.meta[3] |= 1; header.meta[4] |= 1;
+	memcpy(check, record, n); memcpy(check, &header, sizeof(header));
+	assert(!pcsx_pico_io_snapshot_check(check, n));
+	header.revisions[0]--; memcpy(check, &header, sizeof(header));
+	assert(pcsx_pico_io_snapshot_check(check, n) == PCSX_IO_FORMAT);
+	/* Disabled card slots have canonical zero payload and never accept a
+	 * pending card transaction. Other slot masks reject before mutation. */
+	memcpy(check, record, n); memcpy(&header, record, sizeof(header));
+	header.meta[2] = 1; header.meta[3] &= 1; header.meta[4] &= 1; header.disabled[1] = 1;
+	memcpy(check, &header, sizeof(header));
+	memset(check + sizeof(header) + PCSX_CARD_BYTES, 0, PCSX_CARD_BYTES);
+	assert(!pcsx_pico_io_snapshot_check(check, n));
+	reject_io(check, n, PCSX_IO_ARGUMENT, before, after);
+	check[sizeof(header) + PCSX_CARD_BYTES] = 1;
+	assert(pcsx_pico_io_snapshot_check(check, n) == PCSX_IO_FORMAT);
+	/* Excess card clocks abort without indexing past the serial buffer or
+	 * committing data. Extra pad clocks likewise terminate a pending poll. */
+	serial_select(0);
+	(void)serial_exchange(0x81); (void)serial_exchange(0x52);
+	for (unsigned i = 0; i < 600; i++) psxMemWrite8(&psxRegs, 0x1f801040, 0);
+	capture_io(check, n);
+	serial_select(0); (void)serial_exchange(1);
+	for (unsigned i = 0; i < 600; i++) psxMemWrite8(&psxRegs, 0x1f801040, 0x42);
+	capture_io(check, n);
+	assert(raw[0] == 0xcc && raw[n + 1] == 0xcc);
+	clean_cards(vol, image);
+	free(hw); free(raw); free(check); free(before); free(after);
+	printf("PCSX typed SIO/pad/card partial-transfer/IRQ replay and monotonic dirty revisions passed: bytes=%zu\n", n);
 }
 
 void pcsx_probe_io_test(fat_vol *vol)
@@ -171,6 +437,9 @@ void pcsx_probe_io_test(fat_vol *vol)
 	for (unsigned i = 0; i < PCSX_CARD_BYTES; i++) assert(images[0][i] == 0xcc);
 	assert(!pcsx_pico_card_copy(0, images[0], PCSX_CARD_BYTES, &revision));
 	assert(!ps1_card_sd_write(vol, 0, images[0], PCSX_CARD_BYTES));
+	snapshot_io_test(vol, images[0]);
+	/* Reload both current images for the existing close/reopen persistence test. */
+	for (unsigned i = 0; i < 2; i++) assert(!pcsx_pico_card_copy(i, images[i], PCSX_CARD_BYTES, &revision));
 	psxMemWrite16(&psxRegs, 0x1f80104a, 0); psxMemWrite16(&psxRegs, 0x1f80104a, 0x1003);
 	psxMemWrite8(&psxRegs, 0x1f801040, 1); /* close during a partial poll */
 	assert(psxRegs.interrupt & (1u << PSXINT_SIO));

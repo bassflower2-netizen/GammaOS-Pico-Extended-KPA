@@ -55,5 +55,96 @@ replace("void sioReset() {", """void sioReset() {
 \tbufcount = parp = mcdst = rdwr = padst = 0;
 \tadrH = adrL = 0;
 \tModeReg = BaudReg = 0;""")
-out.write_text("/* PS1 native adaptation; see prepare_sio.py and upstream.json. */\n" + text)
-print("Pinned SIO serial/IRQ transport adapted; desktop I/O excluded, card bounds/checksum/reset enforced")
+# Extra clocks before the final read must not leave the serial cursor outside
+# its actual response (or overrun buf after an unfinished memory-card read).
+guard = """\t\t\tif (parp >= bufcount || parp >= sizeof(buf) - 1) {
+\t\t\t\tpadst = mcdst = rdwr = 0; parp = bufcount = 0; buf[0] = 0xff;
+\t\t\t\treturn;
+\t\t\t}
+"""
+replace("\t\tcase 2:\n\t\t\tif (parp < 255)", "\t\tcase 2:\n" + guard + "\t\t\tif (parp < 255)")
+replace("\t\tcase 5:\n\t\t\tparp++;", "\t\tcase 5:\n" + guard + "\t\t\tparp++;")
+replace("\t\t\tif (rdwr) { parp++; return; }",
+        "\t\t\tif (rdwr) {\n" + guard + "\t\t\t\tparp++; return;\n\t\t\t}")
+layout = """
+#define PCSX_NATIVE_SIO_TAG 0x314f4953u
+typedef struct {
+	u32 tag;
+	u8 buf[256];
+	u16 stat, mode, ctrl, baud;
+	u32 bufcount, parp, mcdst, rdwr, padst;
+	u8 adrH, adrL;
+	u16 reserved;
+} PcsxNativeSioState;
+typedef char sio_state_size[(sizeof(PcsxNativeSioState) == 292) ? 1 : -1];
+"""
+codec = r"""
+size_t pcsx_backend_sio_state_bytes(void) { return sizeof(PcsxNativeSioState); }
+int pcsx_backend_sio_state_check(const void *buffer, size_t bytes, unsigned enabled)
+{
+	PcsxNativeSioState s;
+	if (!buffer || bytes != sizeof(s) || enabled > 3) return -1;
+	memcpy(&s, buffer, sizeof(s));
+	if (s.tag != PCSX_NATIVE_SIO_TAG || s.reserved ||
+		(s.stat & ~0x207u) || (s.stat & 5u) != 5u || (s.mode & ~0x013fu) ||
+		(s.ctrl & ~0x3f2fu) || s.bufcount >= sizeof(s.buf) || s.parp > s.bufcount ||
+		s.mcdst > 5 || s.rdwr > 2 || s.padst > 2 || (s.mcdst && s.padst)) return -1;
+	if ((s.mcdst || s.padst) && !(s.ctrl & CTRL_SEL)) return -1;
+	if (s.mcdst && !(enabled & (1u << ((s.ctrl >> 13) & 1)))) return -1;
+	if (s.mcdst >= 2 && !s.rdwr) return -1;
+	if (s.mcdst >= 4 && ((s.adrH << 8) | s.adrL) >= MCD_SIZE / 128) return -1;
+	if (s.mcdst == 1 && (s.bufcount != 3 || (!s.rdwr && s.parp))) return -1;
+	if (s.mcdst == 2 && (s.bufcount != 3 || s.parp != 3)) return -1;
+	if ((s.mcdst == 3 || s.mcdst == 4) && (s.bufcount != 1 || s.parp)) return -1;
+	if (s.mcdst == 5 && s.bufcount != (s.rdwr == 1 ? 133u : 131u)) return -1;
+	if (s.padst == 1 && (s.bufcount != 1 || s.parp)) return -1;
+	if (s.padst == 2 && (!s.parp || s.bufcount > 8)) return -1;
+	return 0;
+}
+int pcsx_backend_sio_state_compatible(const void *buffer, size_t bytes)
+{
+	PcsxNativeSioState s;
+	if (!buffer || bytes != sizeof(s)) return -1;
+	memcpy(&s, buffer, sizeof(s));
+	return s.stat != SWAPu16(StatReg) || s.mode != SWAPu16(ModeReg) ||
+		s.ctrl != SWAPu16(CtrlReg) || s.baud != SWAPu16(BaudReg) ? -1 : 0;
+}
+int pcsx_backend_sio_capture(void *token, unsigned enabled)
+{
+	PcsxNativeSioState s;
+	memset(&s, 0, sizeof(s)); s.tag = PCSX_NATIVE_SIO_TAG;
+	memcpy(s.buf, buf, sizeof(buf));
+	s.stat = SWAPu16(StatReg); s.mode = SWAPu16(ModeReg);
+	s.ctrl = SWAPu16(CtrlReg); s.baud = SWAPu16(BaudReg);
+	s.bufcount = bufcount; s.parp = parp; s.mcdst = mcdst; s.rdwr = rdwr; s.padst = padst;
+	s.adrH = adrH; s.adrL = adrL;
+	if (pcsx_backend_sio_state_check(&s, sizeof(s), enabled)) return -1;
+	return SaveFuncs.write(token, &s, sizeof(s)) == sizeof(s) ? 0 : -1;
+}
+int pcsx_backend_sio_state_restore(const void *buffer, size_t bytes, unsigned enabled)
+{
+	PcsxNativeSioState s;
+	if (pcsx_backend_sio_state_check(buffer, bytes, enabled) ||
+		pcsx_backend_sio_state_compatible(buffer, bytes)) return -1;
+	memcpy(&s, buffer, sizeof(s)); memcpy(buf, s.buf, sizeof(buf));
+	bufcount = s.bufcount; parp = s.parp; mcdst = s.mcdst; rdwr = s.rdwr; padst = s.padst;
+	adrH = s.adrH; adrL = s.adrL;
+	return 0; /* CPU/HW/event deadlines belong to the machine coordinator. */
+}
+int pcsx_backend_sio_overlaps(const void *ptr, size_t bytes)
+{
+	uintptr_t x = (uintptr_t)ptr;
+#define SIO_OVERLAP(v) do { uintptr_t y = (uintptr_t)&(v); \
+	if (bytes && (x <= y ? y - x < bytes : x - y < sizeof(v))) return 1; } while (0)
+	SIO_OVERLAP(buf); SIO_OVERLAP(bufcount); SIO_OVERLAP(parp); SIO_OVERLAP(mcdst);
+	SIO_OVERLAP(rdwr); SIO_OVERLAP(padst); SIO_OVERLAP(adrH); SIO_OVERLAP(adrL);
+#undef SIO_OVERLAP
+	return 0;
+}
+"""
+out.with_name("sio_state_layout.h").write_text(
+    "/* Generated from the pinned SIO engine; native same-build layout. */\n"
+    "#include \"psxcommon.h\"\n" + layout)
+out.write_text("/* PS1 native adaptation; see prepare_sio.py and upstream.json. */\n"
+               + text + "\n#include <stdint.h>\n" + layout + codec)
+print("Pinned SIO serial/IRQ transport: typed continuation, bounded clocks, card checksum/reset")

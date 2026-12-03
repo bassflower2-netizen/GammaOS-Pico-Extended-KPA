@@ -26,7 +26,11 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_spu_snapshot_bytes", "pcsx_pico_spu_snapshot_scratch_bytes", "pcsx_pico_spu_snapshot_capture",
             "pcsx_pico_spu_snapshot_check", "pcsx_pico_spu_snapshot_restore", "pcsx_backend_SPUextra_bytes",
             "pcsx_backend_SPUcheck", "pcsx_backend_SPUxa_reset", "pcsx_backend_SPUxa_state", "pcsx_pico_state_scratch",
-            "pcsx_pico_io_capture", "pcsx_pico_cd_capture", "pcsx_pico_cd_busy",
+            "pcsx_pico_io_capture", "pcsx_pico_io_snapshot_bytes", "pcsx_pico_io_snapshot_check", "pcsx_pico_io_snapshot_restore", "pcsx_pico_io_overlaps",
+            "pcsx_backend_sio_state_bytes", "pcsx_backend_sio_capture", "pcsx_backend_sio_state_check",
+            "pcsx_backend_sio_state_compatible", "pcsx_backend_sio_state_restore", "pcsx_backend_sio_overlaps",
+            "pcsx_backend_pad_state_bytes", "pcsx_backend_pad_capture", "pcsx_backend_pad_state_check",
+            "pcsx_backend_pad_state_restore", "pcsx_backend_pad_overlaps", "pcsx_pico_cd_capture", "pcsx_pico_cd_busy",
             "SaveFuncs", "pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_state_abort",
             "pcsx_pico_state_live", "pcsx_pico_runtime_busy",
             "Config", "EmuUpdate", "SysPrintf", "SysMessage", "pcsx_pico_runtime_open", "pcsx_pico_runtime_close",
@@ -82,7 +86,7 @@ if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "gzopen", 
 if not {"pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_spu_capture", "pcsx_pico_gpu_snapshot_capture", "pcsx_pico_gpu_snapshot_check", "pcsx_pico_bios_capture",
         "pcsx_pico_spu_snapshot_capture", "pcsx_pico_spu_snapshot_check", "pcsx_pico_io_capture", "pcsx_pico_cd_capture",
         "pcsx_pico_cache_capture", "pcsx_pico_cache_check", "pcsx_pico_bios_snapshot_check",
-        "pcsx_pico_mdec_snapshot_capture", "pcsx_pico_mdec_snapshot_check", "crc32"}.issubset(snapshot_imports):
+        "pcsx_pico_mdec_snapshot_capture", "pcsx_pico_mdec_snapshot_check", "pcsx_pico_io_snapshot_check", "crc32"}.issubset(snapshot_imports):
     raise SystemExit("Coordinated snapshot lost real participant/transport/checksum bindings")
 gpu_state_imports = {line.split()[-1] for line in (out / "gpu-state-imports.txt").read_text().splitlines()
                      if line.strip() and not line.endswith(":")}
@@ -120,7 +124,7 @@ state_imports = {line.split()[-1] for line in (out / "state-imports.txt").read_t
                  if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "gzopen", "gzread", "gzwrite", "pthread_create"}.intersection(state_imports):
     raise SystemExit("State transport bypasses bounded caller-owned storage")
-if not {"pcsx_pico_memory_state", "pcsx_pico_memory_overlaps", "pcsx_pico_runtime_busy"}.issubset(state_imports):
+if not {"pcsx_pico_memory_state", "pcsx_pico_memory_overlaps", "pcsx_pico_io_overlaps", "pcsx_pico_runtime_busy"}.issubset(state_imports):
     raise SystemExit("State transport lost CPU lease/callback admission")
 if {"Config", "EmuUpdate", "SysPrintf", "SysMessage"}.intersection(imports):
     raise SystemExit("Native config/frame/diagnostic providers remain unresolved")
@@ -190,6 +194,16 @@ io_imports = {line.split()[-1] for line in (out / "io-imports.txt").read_text().
               if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fseek", "fclose", "fputc", "stat", "unlink"}.intersection(io_imports):
     raise SystemExit("SIO/card transport bypasses bounded snapshots and FAT persistence")
+io_state_imports = {line.split()[-1] for line in (out / "io-state-imports.txt").read_text().splitlines()
+                    if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "pthread_create"}.intersection(io_state_imports):
+    raise SystemExit("SIO/pad/card state bypasses bounded caller-owned storage")
+if not {"pcsx_backend_sio_capture", "pcsx_backend_sio_state_bytes", "pcsx_backend_sio_state_check",
+        "pcsx_backend_sio_state_compatible", "pcsx_backend_sio_state_restore", "pcsx_backend_sio_overlaps",
+        "pcsx_backend_pad_capture", "pcsx_backend_pad_state_bytes", "pcsx_backend_pad_state_check",
+        "pcsx_backend_pad_state_restore", "pcsx_backend_pad_overlaps", "pcsx_pico_state_begin",
+        "pcsx_pico_state_abort", "pcsx_pico_memory_state", "pcsx_pico_runtime_busy", "pcsx_pico_cd_busy"}.issubset(io_state_imports):
+    raise SystemExit("Actual SIO/pad/card state lost typed continuation, ownership or lifecycle admission")
 resolved_mdec = {"mdecInit", "mdecRead0", "mdecRead1", "mdecWrite0", "mdecWrite1", "psxDma0", "psxDma1",
                  "mdec0Interrupt", "mdec1Interrupt", "mdecFreeze"}
 if resolved_mdec.intersection(imports):
@@ -246,9 +260,10 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_snapshot": "pinned real v5 header/extra/RAM plus native CD volume/clear/dead/start/loop flags; complete XA/CDDA physical FIFOs/cursors and Gaussian history; canonical inactive slots and zero legacy packet; saved-CPU clock/typed private validation, owned scratch and exact queued/future XA/CDDA PCM replay; no full-machine or external-file loader",
     "gpu_snapshot": "actual header, GPUREAD latch and 1 MiB VRAM; native typed header/slot validation, guarded quiescent device restore with real renderer/default-mode/output-cache rebuild; no CPU mutation, pending pipeline or complete machine load",
-    "interpreter_cache": "source-pinned actual 256 tag/four-word entries; pointer-free 5120-byte native payload; typed slot/tag check, guarded same-build component restore after Config/AFTER_LOAD_STATE; version-7 CPU snapshot section; no full-machine restore or external-state permission",
-    "snapshot_capture": "nine native sections: core/cache, memory, timers, GPU/GP0/VRAM, SPU/RAM/native flags/full XA/CDDA FIFOs/history, tagged HLE service metadata, typed MDEC, SIO/pads/cards, CD; bounded version-7 framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check inspects framing, typed cache tags, GPU, SPU, HLE and MDEC payloads without mutation, not all backend fields or complete restore validation",
+    "interpreter_cache": "source-pinned actual 256 tag/four-word entries; pointer-free 5120-byte native payload; typed slot/tag check, guarded same-build component restore after Config/AFTER_LOAD_STATE; version-8 CPU snapshot section; no full-machine restore or external-state permission",
+    "snapshot_capture": "nine native sections: core/cache, memory, timers, GPU/GP0/VRAM, SPU/RAM/native flags/full XA/CDDA FIFOs/history, tagged HLE service metadata, typed MDEC and SIO/pads/cards, CD; bounded version-8 framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check inspects framing, typed cache tags, GPU, SPU, HLE, MDEC and SIO/pad/card payloads without mutation, not all backend fields or complete restore validation",
     "mdec_snapshot": "pinned real decoder registers/RAM offsets/partial pixel buffer/pending DMA/quantization tables; pure typed status, cursor, span and exact prescale-lattice checks; owned component restore without CPU/RAM/HW/event writes or output; real pending/partial DMA and pixel continuation tests; no complete-machine or external-file loader",
+    "io_snapshot": "tagged frontend input/raw cards/flags/revisions and pinned actual serial buffer/cursor/registers plus digital-pad request/replug continuation; pure bounded inspection, owned same-slot/HW-compatible component restore; enabled cards dirty with monotonic revisions invalidate prior persistence acknowledgements; no CPU/HW/event writes or artificial replug; no full-machine or external-file loader",
     "hle_snapshot": "real pinned FileDesc/card iterator/directory/delay plus log/branch history and bounded guest strtok cursor; pure typed check and guarded component restore without RAM/ROM staging, execution or callbacks; cold reset owns process globals; no full-machine or external-file loader",
     "state_transport": "production fileless SaveFuncs; one parked-owner stream, 32 MiB cap, complete bounded transfers, checked seek/backpatch, sticky errors and exact read consumption; CD/MDEC trusted replay uses it; framed capture exists; typed restore/full machine state remain pending",
     "guest_console": "native has no debug terminal: getchar 0x7f, gets 0 without RAM writes, guest output discarded with pinned disabled-console returns; no guest printf/puts/stack parsing or stdout byte walk; cards and digital-pad input retain actual paths",

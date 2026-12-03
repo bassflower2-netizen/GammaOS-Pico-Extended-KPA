@@ -5,6 +5,7 @@
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
 #include "pcsx_bios.h"
+#include "pcsx_io.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include <string.h>
@@ -81,6 +82,7 @@ struct PcsxSaveFuncs SaveFuncs = {no_file, read_bytes, write_bytes, seek_bytes, 
 static int owned(const void *ptr, size_t bytes)
 {
 	return pcsx_pico_memory_overlaps(ptr, bytes) || pcsx_pico_gpu_overlaps(ptr, bytes) || pcsx_pico_spu_overlaps(ptr, bytes) ||
+		pcsx_pico_io_overlaps(ptr, bytes) ||
 		overlaps(ptr, bytes, &stream, sizeof(stream)) || overlaps(ptr, bytes, &SaveFuncs, sizeof(SaveFuncs)) ||
 		overlaps(ptr, bytes, &psxRegs, sizeof(psxRegs)) || overlaps(ptr, bytes, &Config, sizeof(Config));
 }

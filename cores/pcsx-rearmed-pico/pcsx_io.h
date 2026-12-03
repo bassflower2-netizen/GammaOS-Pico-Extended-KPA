@@ -5,10 +5,20 @@
 #include <stdint.h>
 
 #define PCSX_CARD_BYTES (128u * 1024u)
-/* Parked owned CPU and production state write token. Captures frontend card/
- * pad metadata and both raw card arrays; actual SIO/pad protocol is separate. */
+/* Parked owned CPU and production state write token. Captures frontend input,
+ * raw cards, revisions, actual serial cursor and digital-pad continuation. */
 int pcsx_pico_io_capture(void *token);
-enum { PCSX_IO_OK = 0, PCSX_IO_ARGUMENT = -1, PCSX_IO_BUSY = -2, PCSX_IO_DIRTY = -3 };
+enum { PCSX_IO_OK = 0, PCSX_IO_ARGUMENT = -1, PCSX_IO_BUSY = -2, PCSX_IO_DIRTY = -3,
+	PCSX_IO_FORMAT = -4, PCSX_IO_ENGINE = -5 };
+size_t pcsx_pico_io_snapshot_bytes(void);
+/* Pure, unaligned-safe inspection; no admission to external state files. */
+int pcsx_pico_io_snapshot_check(const void *buffer, size_t bytes);
+/* Same-build component only. Caller has already restored CPU/HW/event state.
+ * Requires the same enabled slots and exactly matching SIO HW registers.
+ * No events, reset, callbacks or disk writes. All enabled cards become dirty
+ * with monotonic revisions, invalidating every pre-load save acknowledgement. */
+int pcsx_pico_io_snapshot_restore(const void *buffer, size_t bytes);
+int pcsx_pico_io_overlaps(const void *ptr, size_t bytes);
 /* Parked, exclusively owned CPU required for all calls. No host callbacks,
  * allocations or disk access occur here. Ports are zero based. Only digital
  * pads are exposed; buttons use active-high native PS1 bits (select bit 0,

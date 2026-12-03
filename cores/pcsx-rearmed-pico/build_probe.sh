@@ -40,7 +40,8 @@ objects+=("$out/psxinterpreter.o")
 python3 cores/pcsx-rearmed-pico/prepare_memory.py "$src/libpcsxcore/psxmem.c" "$out/psxmem_native.c"
 "$compiler" "${arch[@]}" "${common[@]}" -c "$out/psxmem_native.c" -o "$out/psxmem.o"
 objects+=("$out/psxmem.o")
-"$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/pad.c" -o "$out/pad.o"
+python3 cores/pcsx-rearmed-pico/prepare_pad.py "$src/libpcsxcore/pad.c" "$out/pad_native.c"
+"$compiler" "${arch[@]}" "${common[@]}" -c "$out/pad_native.c" -o "$out/pad.o"
 python3 cores/pcsx-rearmed-pico/prepare_sio.py "$src/libpcsxcore/sio.c" "$out/sio_native.c"
 "$compiler" "${arch[@]}" "${common[@]}" -c "$out/sio_native.c" -o "$out/sio.o"
 objects+=("$out/pad.o" "$out/sio.o"); io_objects+=("$out/pad.o" "$out/sio.o")
@@ -138,6 +139,7 @@ if [[ "$mode" == native ]]; then
   "${prefix}nm" -u "$out/pcsx_snapshot.o" > "$out/snapshot-imports.txt"
   "${prefix}nm" -u "$out/pcsx_cache.o" > "$out/cache-imports.txt"
   "${prefix}nm" -u "${io_objects[@]}" > "$out/io-imports.txt"
+  "${prefix}nm" -u "$out/pcsx_io.o" > "$out/io-state-imports.txt"
   "${prefix}nm" -u "$out/mdec.o" > "$out/mdec-imports.txt"
   "${prefix}nm" -u "$out/pcsx_mdec.o" > "$out/mdec-state-imports.txt"
   "${prefix}nm" -u "$out/cdrom.o" "$out/pcsx_cd.o" "$out/ps1_disc.o" "$out/ps1_iso.o" "$out/ps1_media.o" "$out/decode_xa.o" > "$out/cd-imports.txt"
