@@ -37,5 +37,16 @@ for old, new in patches:
     if text.count(old) != 1:
         raise SystemExit("CD Mode-1 FIFO/filter adaptation anchor changed")
     text = text.replace(old, new)
+# This frontend admits only contiguous INDEX-01 spans without actual pregaps.
+# Use the declared starts rather than the desktop backend's assumed 150 frames.
+for old, new in [
+    ("\t\tif (sect - current >= 150)", "\t\tif (current < sect)"),
+    ("\t\tpregap = 150;", "\t\tpregap = 0;"),
+    ("\tif (next_s - this_s < pregap && cdr.CurTrack <= cdr.ResultTN[1])",
+     "\tif (next_s - this_s <= pregap && cdr.CurTrack <= cdr.ResultTN[1])"),
+]:
+    if text.count(old) != 1:
+        raise SystemExit("CD normalized TOC/sub-Q adaptation anchor changed")
+    text = text.replace(old, new)
 out.write_text("/* Native adaptation; see prepare_cdrom.py and upstream.json. */\n" + text)
-print("Pinned CD controller command/FIFO/IRQ/DMA3 retained; raw Mode-1 FIFO/filter and complete RAM bounds enforced")
+print("Pinned CD controller retained; Mode-1 FIFO, bounded DMA and declared no-gap TOC/sub-Q enforced")

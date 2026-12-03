@@ -13,7 +13,7 @@
 #include "psxhle.h"
 #include <string.h>
 
-static struct ps1_disc image;
+static struct ps1_media medium;
 static uint8_t sector[PS1_DISC_SECTOR_BYTES];
 static uint32_t cached_lba;
 static int live, busy, cached;
@@ -77,32 +77,35 @@ static int open_ready(void)
 	return psxCpu == &psxInt && psxRegs.ptrs.psxM && psxRegs.ptrs.psxH &&
 		pcsx_pico_gpu_state() == PCSX_GPU_OPEN && pcsx_pico_spu_state() == PCSX_SPU_OPEN;
 }
-static int bind_disc(const struct ps1_disc *candidate)
+static int bind_medium(const struct ps1_media *candidate)
 {
-	if (ps1_disc_read(candidate, 0, sector, sizeof(sector))) return PCSX_CD_MEDIA;
-	image = *candidate; cached = 1; cached_lba = 0; live = 1;
+	if (ps1_disc_read(&candidate->data, 0, sector, sizeof(sector))) return PCSX_CD_MEDIA;
+	medium = *candidate; cached = 1; cached_lba = 0; live = 1;
 	clear_identity();
 	cdrReset(); cancel();
 	return PCSX_CD_OK;
 }
 int pcsx_pico_cd_open(const fat_file *file)
 {
-	struct ps1_disc candidate;
+	struct ps1_media candidate;
 	int rc;
 	if (live || busy || transition()) return PCSX_CD_BUSY;
-	if (!open_ready() || ps1_disc_open(file, &candidate)) return PCSX_CD_ARGUMENT;
-	busy = 1; rc = bind_disc(&candidate); busy = 0;
+	memset(&candidate, 0, sizeof(candidate));
+	if (!open_ready() || ps1_disc_open(file, &candidate.data)) return PCSX_CD_ARGUMENT;
+	candidate.track_count = 1; candidate.sectors = candidate.track[0].sectors = candidate.data.sectors;
+	candidate.track[0].mode = candidate.data.mode;
+	busy = 1; rc = bind_medium(&candidate); busy = 0;
 	return rc;
 }
 int pcsx_pico_cd_open_path(fat_vol *vol, const char *path)
 {
-	struct ps1_disc candidate;
+	struct ps1_media candidate;
 	int rc;
 	if (live || busy || transition()) return PCSX_CD_BUSY;
 	if (!open_ready() || !vol || !path) return PCSX_CD_ARGUMENT;
 	busy = 1;
-	rc = ps1_media_open(vol, path, &candidate);
-	if (!rc) rc = bind_disc(&candidate);
+	rc = ps1_media_open_toc(vol, path, &candidate);
+	if (!rc) rc = bind_medium(&candidate);
 	else rc = rc == PS1_ISO_ARGUMENT ? PCSX_CD_ARGUMENT : PCSX_CD_MEDIA;
 	busy = 0; return rc;
 }
@@ -111,7 +114,7 @@ int pcsx_pico_cd_close(void)
 	if (busy || transition()) return PCSX_CD_BUSY;
 	if (!live) return PCSX_CD_OK;
 	busy = 1; live = cached = 0;
-	memset(sector, 0, sizeof(sector)); memset(&image, 0, sizeof(image));
+	memset(sector, 0, sizeof(sector)); memset(&medium, 0, sizeof(medium));
 	clear_identity();
 	cdrReset(); cancel(); busy = 0;
 	return PCSX_CD_OK;
@@ -125,7 +128,7 @@ int CheckCdrom(void)
 	if (!live || busy || transition() || !Config.HLE || psxCpu != &psxInt ||
 		pcsx_pico_bios_state() == PCSX_BIOS_CLOSED) { identity_result = PS1_ISO_ARGUMENT; return -1; }
 	busy = 1;
-	rc = ps1_iso_mount(&image, &iso);
+	rc = ps1_iso_mount(&medium.data, &iso);
 	if (!rc) rc = ps1_iso_boot_inspect(&iso, &boot);
 	if (!rc && boot.region && Config.PsxAuto &&
 		Config.PsxType != (boot.region == PS1_ISO_REGION_EU ? PSX_TYPE_PAL : PSX_TYPE_NTSC))
@@ -149,7 +152,7 @@ int pcsx_pico_cd_load_boot(void)
 	if (!ready() || (boot_phase != PCSX_CD_BOOT_IDLE && boot_phase != PCSX_CD_BOOT_LOADING))
 		return PS1_ISO_ARGUMENT;
 	busy = 1;
-	rc = ps1_iso_mount(&image, &iso);
+	rc = ps1_iso_mount(&medium.data, &iso);
 	if (!rc) rc = ps1_iso_load_boot(&iso, psxRegs.ptrs.psxM, PS1_RAM_BYTES, &info);
 	if (!rc) {
 		/* Fixed supported TCB/EVENT counts were validated before any body read.
@@ -232,7 +235,7 @@ int LoadCdromFile(const char *path, int full, EXE_HEADER *head, u8 *time)
 	while (length < PS1_ISO_PATH_BYTES && path[length]) length++;
 	if (!length || length == PS1_ISO_PATH_BYTES) return -1;
 	busy = 1;
-	rc = ps1_iso_mount(&image, &iso);
+	rc = ps1_iso_mount(&medium.data, &iso);
 	if (!rc) rc = ps1_iso_find(&iso, path, &file);
 	if (!rc && file.bytes < sizeof(header)) rc = PS1_ISO_EXE;
 	if (!rc) rc = ps1_iso_read(&iso, &file, 0, header, sizeof(header));
@@ -261,20 +264,20 @@ static int lba_from_msf(const unsigned char *time, uint32_t *lba)
 	unsigned absolute;
 	if (!live || !time || time[0] >= 100 || time[1] >= 60 || time[2] >= 75) return -1;
 	absolute = ((time[0] * 60u + time[1]) * 75u) + time[2]; /* binary MSF at cdra boundary */
-	if (absolute < 150u || absolute - 150u >= image.sectors) return -1;
+	if (absolute < 150u || absolute - 150u >= medium.sectors) return -1;
 	*lba = absolute - 150u;
 	return 0;
 }
 int cdra_getTN(unsigned char *tn)
 {
 	if (!tn || !live) return -1;
-	tn[0] = tn[1] = 1; return 0;
+	tn[0] = 1; tn[1] = medium.track_count; return 0;
 }
 int cdra_getTD(int track, unsigned char *time)
 {
 	unsigned absolute;
-	if (!live || !time || track < 0 || track > 1) return -1;
-	absolute = track ? 150u : image.sectors + 150u;
+	if (!live || !time || track < 0 || (unsigned)track > medium.track_count) return -1;
+	absolute = 150u + (track ? medium.track[track - 1].start : medium.sectors);
 	time[0] = absolute / 4500u; time[1] = absolute / 75u % 60u; time[2] = absolute % 75u;
 	return 0;
 }
@@ -285,7 +288,7 @@ int cdra_getStatus(struct CdrStat *status)
 	status->Type = live ? CDRT_DATA : CDRT_UNKNOWN;
 	status->Status = live ? 0 : 0x10;
 	status->nodisk = !live;
-	status->mode1 = live && image.mode == PS1_DISC_MODE1;
+	status->mode1 = live && medium.data.mode == PS1_DISC_MODE1;
 	return 0;
 }
 int cdra_readTrack(const unsigned char *time)
@@ -293,10 +296,10 @@ int cdra_readTrack(const unsigned char *time)
 	uint32_t lba;
 	int rc;
 	if (busy) return -1;
-	if (lba_from_msf(time, &lba)) { cached = 0; memset(sector, 0, sizeof(sector)); return -1; }
+	if (lba_from_msf(time, &lba) || lba >= medium.data.sectors) { cached = 0; memset(sector, 0, sizeof(sector)); return -1; }
 	if (cached && cached_lba == lba) return 0;
 	busy = 1; cached = 0;
-	rc = ps1_disc_read(&image, lba, sector, sizeof(sector));
+	rc = ps1_disc_read(&medium.data, lba, sector, sizeof(sector));
 	if (!rc) { cached = 1; cached_lba = lba; }
 	busy = 0;
 	return rc ? -1 : 0;
@@ -306,16 +309,23 @@ int cdra_prefetch(unsigned char m, unsigned char s, unsigned char f, int audio)
 {
 	const unsigned char time[] = {m, s, f};
 	uint32_t lba;
-	if (audio || lba_from_msf(time, &lba)) return -1;
+	if (lba_from_msf(time, &lba)) return -1;
+	if (audio) return lba >= medium.data.sectors ? 0 : -1;
+	if (lba >= medium.data.sectors) return -1;
 	return cached && cached_lba == lba; /* hint only; no speculative I/O */
 }
 int cdra_readSub(const unsigned char *time, void *buffer)
 { (void)time; (void)buffer; return -1; } /* controller generates its real TOC-derived sub-Q */
 int cdra_readCDDA(const unsigned char *time, void *buffer)
 {
-	(void)time;
-	if (buffer) memset(buffer, 0, PS1_DISC_SECTOR_BYTES);
-	return -1; /* audio tracks are not represented by this media interface */
+	uint32_t lba;
+	int rc;
+	if (!buffer || (uintptr_t)buffer > (uintptr_t)-1 - PS1_DISC_SECTOR_BYTES) return -1;
+	if (busy || transition() || lba_from_msf(time, &lba)) {
+		memset(buffer, 0, PS1_DISC_SECTOR_BYTES); return -1;
+	}
+	busy = 1; rc = ps1_media_read_cdda(&medium, lba, buffer, PS1_DISC_SECTOR_BYTES); busy = 0;
+	return rc ? -1 : 0;
 }
 void CheckPPFCache(unsigned char *data, unsigned char m, unsigned char s, unsigned char f)
 { (void)data; (void)m; (void)s; (void)f; } /* optional patches are disabled */

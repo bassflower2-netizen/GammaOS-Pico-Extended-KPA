@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `6df315fd8f4d637fcfbddc07d33968e54507df0b`.
-[Extended run 46989174517](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46989174517)
-passed raw Mode-1/2 CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `48c943dda69c3ca0c0da17ce3b82cf1952877231`.
+[Extended run 46997632630](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/46997632630)
+passed raw/cooked Mode-1/2 CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -69,7 +69,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 168 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
+packaging. The inventory now requires 170 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -292,15 +292,15 @@ short reads and out-of-range sectors, and clears failed sector output before
 publishing a cache entry. The cdra boundary uses binary MSF; guest commands
 still use the actual controller's BCD validation. Prefetch is a synchronous
 cache hint. The bounded CUE selection and media/region identification below
-reuse this raw track interface; mixed/audio tracks remain unsupported. The explicit ISO boot API below now loads an executable, but
+reuse this raw track interface; the bounded mixed/audio extension is described below. The explicit ISO boot API below now loads an executable, but
 `CheckCdrom` and the disc identity globals now use the checked preflight below.
 The main-EXE callback is now bound through the checked ROM bootstrap below.
 
 The real SPU CD/XA/volume callbacks are now bound with the same busy/cycle guards
-as the existing device callbacks. The current media interface does not expose
-audio tracks; unsupported CDDA reads fail with cleared audio output. Compiling
-the real XA decoder and bindings prepares the next formats without claiming
-audio-track support in this stage.
+as the existing device callbacks. The mixed-media interface below now supplies
+CDDA from declared AUDIO spans. Unsupported or failed audio reads clear the
+whole output buffer. XA Form-2 media remains unsupported, although the actual
+XA decoder and callbacks are compiled and bound.
 
 Startup is: initialize CPU/HLE; open GPU and SPU; open the data CD on a parked,
 exclusively owned interpreter; then execute. CD open validates its first sector
@@ -428,7 +428,7 @@ native inventory and Geolith in
 Its full firmware was still running when that independent follow-up was
 prepared. The HLE CD follow-up and complete firmware/SD are now fully green
 at `cd706f3`; the disc-identity follow-up `1a543bb` and managed ROM bootstrap
-`8ba09f5` subsequently passed complete CI. Raw Mode-1 follow-up `6df315f` is now the
+`8ba09f5` subsequently passed complete CI. Cooked-ISO follow-up `48c943d` is now the
 fully green fallback above.
 
 ## Disc preflight, identity and actual controller GetID
@@ -541,7 +541,8 @@ workflow. All earlier core/device regressions remain mandatory.
 `emu/ps1/ps1_media.c` now opens canonical absolute FAT `.cue`, `.bin` or `.iso` paths.
 Its CUE subset accepts at most 4096 bytes, 384 bytes per line and one relative
 `FILE ... BINARY` with `TRACK 01 MODE1/2048`, `MODE1/2352` or `MODE2/2352` and a mandatory
-`INDEX 01 mm:ss:ff`.
+`INDEX 01 mm:ss:ff`. Raw input may then declare up to 98 AUDIO tracks in the
+same BINARY file, as detailed below; cooked input remains a single data track.
 Quoted filenames, spaces, relative subdirectories, CR/LF, tabs, UTF-8 BOM,
 case-insensitive keywords and REM/TITLE/PERFORMER metadata are covered. Paths
 are bounded to 255 bytes, normalize CUE backslashes and stay beneath the CUE
@@ -560,8 +561,8 @@ before cold machine preparation.
 
 Only `PREGAP 00:00:00` is accepted. `INDEX 00` and a nonzero declared PREGAP
 shift TOC geometry in the pinned engine and explicitly reject in this subset.
-Multiple files/tracks, audio/CDDA, MODE2/2048, MODE2/2336 and other sector
-formats also reject. This is normalized single-data-track CUE support, not a
+Multiple FILEs, extra data tracks, audio-first discs, MODE2/2048, MODE2/2336 and
+other sector formats reject. This is a bounded normalized CUE subset, not a
 general CUE reader or game compatibility claim. The upstream desktop CUE
 parser is not linked: the new implementation uses bounded stack storage and
 the existing FAT reader, with no stdio, heap, I/O thread or writable disc path.
@@ -676,28 +677,82 @@ cooked CUE boot the actual HLE ROM in NTSC/PAL on FAT16/32. The partial-load
 fault verifies that the first text block has reached RAM before failing the
 second; the whole range is then cleared, CPU stopped and retry blocked until
 cold recovery. All prior raw Mode-1/2 and core/device regressions remain active.
-The new exported provider is required by native inventory as export 168.
+The exported cooked provider remains required by native inventory.
 Local strict host, LK-header/loader, production-only link/import, source-pin,
 syntax and mode checks pass; actual ARM/native/full KPA results follow the push.
 No commercial disc, ROM or BIOS data is present in any fixture.
+
+## Bounded mixed data/audio TOC and actual CDDA playback
+
+`ps1_cue_parse` now accepts one raw Mode-1/2 data track followed by AUDIO tracks
+in the same BINARY file, up to 99 tracks total within the existing 4 KiB CUE
+limit. Track numbers must be sequential, each track must have exactly one
+INDEX 01, and file-sector indices must strictly increase. Only zero PREGAP is
+accepted; INDEX 00, nonzero gaps, multiple files, extra data tracks, audio-first
+and cooked mixed layouts still reject. No implicit pregap or silent source
+reinterpretation is introduced. Capacity/ordinal/index failure preserves output.
+
+`ps1_media_open_toc` validates every contiguous span against the file, source
+width and MSF limit before publishing. The disc retains the full TOC and
+lead-out separately from its first data track. Existing `ps1_media_open` and
+boot/identity APIs still return/use only that bounded data slice, so ISO
+descriptors and EXE reads cannot run into PCM sectors. A skipped file prefix
+does not shift logical disc MSF. Legacy raw BIN and cooked ISO remain one-track
+media, and failed opens preserve the previous descriptor.
+
+`ps1_media_read_cdda` validates the complete table and reads exactly one audio
+sector into disjoint caller storage, preserving little-endian signed stereo
+bytes. Data/lead-out/invalid spans reject, and a valid output buffer is cleared
+on failure. There is no heap, audio file decoder, I/O thread or background cache.
+The owned controller now binds this TOC to actual `cdra_getTN`/`cdra_getTD`,
+CDDA and prefetch callbacks. CDDA I/O is guarded against lifecycle and output
+reentry. Close clears the entire medium and identity. Ordinary ReadN still
+rejects audio and invalidates its data cache. GetID retains the data track's
+mode and checked identity.
+
+The pinned controller adaptation checks three additional unique anchors.
+Track lookup and generated sub-Q use the declared contiguous starts, removing
+the desktop backend's assumed 150-frame gaps. Track changes occur at the exact
+declared boundary, allowing the actual Play/AutoPause/lead-out state machine
+and SPU CDDA backend to operate together. A failed CDDA read feeds silence;
+the existing engine does not expose a new audio-read error IRQ. This is the
+documented synchronous read-failure contract, not invented media recovery.
+
+Original FAT16/32 fixtures cover a skipped prefix, all audio sectors around
+two track boundaries, invalid data/audio access, malformed EOF spans, guards,
+failed-output clearing and the 99-track limit. Track 100 rejects without
+publication; the native callback also resolves track 99 correctly and clears
+that larger TOC on reuse. A real MIPS program issues GetTN, Play and GetlocP,
+observes AutoPause and lead-out IRQs and configures the actual SPU through MMIO.
+Both positive and negative samples reach each stereo channel. An injected SD
+failure produces silence, while clocks, commands and teardown still complete.
+The audio callback also verifies blocked CDDA I/O/close reentry. Mixed CUE
+fixtures boot through the real HLE ROM in NTSC/PAL, including partial-image
+failure, range clearing, stop/no-retry and cold recovery. All previous raw,
+cooked and device regressions remain active. No real disc/ROM/BIOS/audio asset
+is included. Local strict host, LK-header/loader, production-only link/import,
+source-pin, syntax and mode checks pass. Native inventory requires both new
+media providers as exports 169/170; actual ARM/native/full KPA results follow
+this push. PS1 hardware overlay/worker/menu integration remains unfinished.
 
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
 an entry inside that text and first-window 2 MiB KUSEG/KSEG0/KSEG1 RAM. Nonzero
 separate data/BSS sizes are rejected. Explicit raw Mode-1 and Mode-2/Form-1 and a bounded primary
-ISO executable boot, cooked Mode-1 reconstruction, normalized single-track CUE selection and managed ROM
-bootstrap now work. Actual pregaps, multitrack/CDDA and other sector formats
+ISO executable boot, cooked Mode-1 reconstruction, bounded same-file mixed
+CUE/CDDA selection and managed ROM bootstrap now work. Actual pregaps,
+multi-file tracks, XA Form-2 and other sector formats
 remain unsupported; general game/homebrew compatibility is unclaimed.
 State replay here uses only state just
 produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: represent a bounded multi-track TOC with declared pregaps and explicit
-data/audio file spans, then bind `cdra_getTN`/`cdra_getTD` and bounded CDDA reads
-to it. Keep logical MSF separate from each file's source-sector width and test
-track/lead-out transitions before enabling audio tracks. Preserve the checked ISO, real
+Next: extend the bounded TOC to explicit per-track FILE spans and declared
+INDEX 00/PREGAP geometry. Replace the no-gap controller assumption with checked
+TOC gap metadata; test seek, sub-Q index/countdown and AutoPause around each
+boundary without mixing source offsets and logical MSF. Preserve the checked ISO, real
 controller and managed bootstrap lifecycle. Keep unsupported layouts explicit
 and cover TOC/seek boundaries and media failures with original generated tracks
 before claiming wider disc compatibility. Then add supported CNF thread/event
