@@ -614,6 +614,81 @@ static void snapshot_frame(void *ctx, unsigned frame, unsigned cycle)
 		&c->id, &c->result) == PCSX_SNAPSHOT_BUSY && c->result == 123);
 }
 void pcsx_probe_cpu_snapshot_test(const void *prefix, size_t bytes);
+static void repair_section(uint8_t *p, unsigned section)
+{
+	uint8_t *d = p + 112 + section * 16u;
+	put32(d + 12, crc32(0, p + snapshot_word(d + 4), snapshot_word(d + 8)));
+	put32(p + 24, 0); put32(p + 24, crc32(0, p, 256));
+}
+static void snapshot_joint_test(const struct snapshot_call *c)
+{
+	uint8_t *bad = malloc(c->result + 1); assert(bad);
+	unsigned cpu = snapshot_word(c->record + 112 + 4), cpu_bytes = snapshot_word(c->record + 112 + 8);
+	unsigned memory = snapshot_word(c->record + 128 + 4), memory_bytes = snapshot_word(c->record + 128 + 8);
+	unsigned cache = cpu + cpu_bytes - PCSX_CACHE_BYTES;
+	assert(memory_bytes == 0x2a0000u);
+	psxRegisters live = psxRegs; PcsxConfig cfg = Config; unsigned frame = frame_counter;
+	uint8_t live_hw[8]; memcpy(live_hw, psxRegs.ptrs.psxH + 0x1070, sizeof(live_hw));
+	/* Shift every subsequent section and recompute framing CRCs, so rejection
+	 * exercises the actual memory extent rather than an incidental bad offset. */
+	for (int delta = -1; delta <= 1; delta += 2) {
+		memcpy(bad, c->record, c->result);
+		unsigned tail = memory + memory_bytes;
+		memmove(bad + tail + delta, bad + tail, c->result - tail);
+		if (delta > 0) bad[tail] = 0xa5;
+		put32(bad + 128 + 8, memory_bytes + delta);
+		for (unsigned i = 2; i < PCSX_SNAPSHOT_SECTIONS; i++) {
+			uint8_t *d = bad + 112 + i * 16u;
+			put32(d + 4, snapshot_word(d + 4) + delta);
+		}
+		put32(bad + 12, c->result + delta); repair_section(bad, 1);
+		assert(pcsx_pico_snapshot_check(bad, c->result + delta, &c->id) == PCSX_SNAPSHOT_FORMAT);
+	}
+	/* Both CPU prefix and cache tags pass their own typed checks. Their
+	 * combined disabled-mode payload must still be the native all-ones image. */
+	memcpy(bad, c->record, c->result);
+	bad[cpu + offsetof(psxRegisters, ptrs) + offsetof(PcsxConfig, icache_emulation)] = 0;
+	memset(bad + cache, 0xff, PCSX_CACHE_BYTES); put32(bad + cache, 0x80030000u);
+	assert(!pcsx_pico_cpu_snapshot_check(bad + cpu, pcsx_pico_cpu_snapshot_bytes()));
+	assert(!pcsx_pico_cache_check(bad + cache, PCSX_CACHE_BYTES)); repair_section(bad, 0);
+	assert(pcsx_pico_snapshot_check(bad, c->result, &c->id) == PCSX_SNAPSHOT_FORMAT);
+	bad[cpu + offsetof(psxRegisters, ptrs) + offsetof(PcsxConfig, icache_emulation)] = 1;
+	repair_section(bad, 0); assert(!pcsx_pico_snapshot_check(bad, c->result, &c->id));
+	bad[cpu + offsetof(psxRegisters, ptrs) + offsetof(PcsxConfig, icache_emulation)] = 0;
+	memset(bad + cache, 0xff, PCSX_CACHE_BYTES); bad[cache + 4] = 0;
+	assert(!pcsx_pico_cache_check(bad + cache, PCSX_CACHE_BYTES)); repair_section(bad, 0);
+	assert(pcsx_pico_snapshot_check(bad, c->result, &c->id) == PCSX_SNAPSHOT_FORMAT);
+	bad[cache + 4] = 0xff; repair_section(bad, 0);
+	assert(!pcsx_pico_snapshot_check(bad, c->result, &c->id));
+	/* irq_test/MMIO writes synchronize IP2, while a device assertion or the
+	 * actual HLE StopRCnt direct mask clear can leave its CPU latch pending. */
+	memcpy(bad, c->record, c->result);
+	unsigned cause = cpu + offsetof(psxRegisters, CP0.n.Cause);
+	unsigned branch = cpu + offsetof(psxRegisters, branchSeen);
+	unsigned hw = memory + 0x210000u + 0x1070u;
+	uint32_t saved_cause = snapshot_word(bad + cause);
+	put32(bad + cause, saved_cause | 0x400u); bad[branch] = 0;
+	put32(bad + hw, 0); put32(bad + hw + 4, 0);
+	repair_section(bad, 0); repair_section(bad, 1);
+	assert(!pcsx_pico_cpu_snapshot_check(bad + cpu, pcsx_pico_cpu_snapshot_bytes()));
+	assert(pcsx_pico_snapshot_check(bad, c->result, &c->id) == PCSX_SNAPSHOT_FORMAT);
+	put32(psxRegs.ptrs.psxH + 0x1070, 0x10); put32(psxRegs.ptrs.psxH + 0x1074, 0x10);
+	assert(pcsx_pico_snapshot_check(bad, c->result, &c->id) == PCSX_SNAPSHOT_FORMAT);
+	memcpy(psxRegs.ptrs.psxH + 0x1070, live_hw, sizeof(live_hw));
+	bad[branch] = R3000A_BRANCH_HLE_RETURN; repair_section(bad, 0);
+	assert(!pcsx_pico_snapshot_check(bad, c->result, &c->id)); /* native lazy clear */
+	bad[branch] = 0; put32(bad + cause, saved_cause & ~0x400u);
+	put32(bad + hw, 0x10); put32(bad + hw + 4, 0x10);
+	repair_section(bad, 0); repair_section(bad, 1);
+	assert(!pcsx_pico_snapshot_check(bad, c->result, &c->id)); /* native lazy assert */
+	put32(bad + cause, saved_cause | 0x400u); repair_section(bad, 0);
+	assert(!pcsx_pico_snapshot_check(bad, c->result, &c->id)); /* latched matching HW */
+	assert(!memcmp(&live, &psxRegs, sizeof(live)) && !memcmp(&cfg, &Config, sizeof(cfg)) &&
+		frame_counter == frame && !memcmp(live_hw, psxRegs.ptrs.psxH + 0x1070, sizeof(live_hw)));
+	assert(!pcsx_pico_snapshot_check(c->record, c->result, &c->id));
+	puts("PCSX joint CPU/cache-mode/exact-memory/IRQ-HW and native lazy-phase inspection passed");
+	free(bad);
+}
 static void snapshot_capture_test(unsigned pal, int selected)
 {
 	struct snapshot_call c = {0};
@@ -655,6 +730,7 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	psxRegs.stop = old_stop;
 	assert(c.result > 0x400000u && c.result < cap && !pcsx_pico_state_live());
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
+	snapshot_joint_test(&c);
 	assert(snapshot_word(c.record + 4) == 10);
 	put32(c.record + 4, 9); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
 	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);

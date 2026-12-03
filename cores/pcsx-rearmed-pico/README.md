@@ -1086,7 +1086,7 @@ wrong build/media identities, changed payloads, truncation and a directory
 corruption with a correctly recomputed header CRC. Inspection preserves CPU
 context. All previous device, card, disc, loader and ownership tests remain.
 
-The production-only host link now resolves 285 required exports in 51 objects
+The production-only host link now resolves 286 required exports in 51 objects
 and retains 20 explicit pending host imports. Native inventory requires the
 actual capture participants and checks/uploads `snapshot-imports.txt`, rejecting
 snapshot heap/file/thread dependencies. Local strict host, LK-header/loader,
@@ -1777,6 +1777,52 @@ The fully green fallback is
 including [ARM-QEMU, native ARM, Neo Geo and firmware/SD packaging](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47200990881).
 Actual ARM and full-image validation of this change follows its push.
 
+## Joint CPU/cache/memory admission and Neo Geo build dependencies
+
+`pcsx_pico_cpu_section_check` now validates the complete CPU/Config/frame/cache
+section as one pure participant, used by both coordinated inspection and CPU
+restoration. It retains all existing typed prefix/tag checks and also requires
+the actual all-ones cache image when saved Config disables instruction caching.
+A correctly slotted tag or hidden data under an invalid tag is individually
+well formed, but incompatible with that applied native mode. The check reads
+saved Config only and accepts unaligned input; it never consults/rebinds the
+live CPU or cache.
+
+The coordinated checker now requires the exact 0x2a0000-byte RAM/PIO/HW/ROM
+section, before reading its hardware context. CRC-valid shorter/longer memory
+images with all later offsets repaired no longer pass. Saved CPU Cause.IP2 is
+checked against saved I_STAT/I_MASK: an asserted CPU bit needs masked hardware
+or the native HLE-return phase. Device IRQ assertion can precede irq_test, and
+HLE StopRCnt clears I_MASK directly without irq_test; both legitimate lazy
+latch phases remain accepted. No IRQ test, normalization, guest code, output
+or state mutation runs during inspection. These checks are partial cross-field
+validation, not complete DMA/device/ROM compatibility or file-load permission.
+
+Eight original managed-CD captures across FAT16/32 now reject repaired-CRC memory
+extent, cache-mode and impossible IRQ pairs. They accept matching hardware,
+lazy assertion and HLE-return lazy clear, even with different live hardware.
+Both original CPU prefix and cache tag validators are shown to accept the
+individually valid fields of the rejected pair. The checked CPU restore uses
+the same joint validator and preserves different live state on rejection.
+All prior 64 MIPS continuations, 153-check CPU suites, device/media fixtures and
+83 pinned source/license hashes remain. The production link retains 51 real
+objects and 20 pending host imports, now requiring 286 exports. Version 10,
+section count, whole fixture size and scratch requirements stay unchanged.
+
+The [80fc948 integration run](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47212390749)
+passed host, ARM-QEMU and native PS1 checks. Its Neo Geo dependency was cancelled
+in the 20-minute toolchain installation, while fetching recommended
+libstdc++-arm-none-eabi-newlib (347 MB); the firmware job therefore did not run.
+The reusable Neo Geo workflow now installs only requested dependencies, keeps
+newlib and ARM Linux development headers explicit, and uses three APT retries
+with 30-second idle/connection timeouts. Its native and runtime builds are C;
+all build/QEMU/FAT/SD/newlib tests, job limits and packaging gates are retained.
+The main firmware's explicitly requested C++ dependencies remain unchanged.
+The last fully green firmware fallback is
+[c74a481](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/c74a481a27397c2d2f78184278e192a26b9c7696),
+with [its complete firmware/SD build](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47200990881).
+Actual pipeline results for this repair and integration follow the new push.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -1801,9 +1847,9 @@ its saved clock/frame/region context. Checked CPU/cache component restoration
 now preserves the owned map, applies native Config/SR/isolation, installs cache
 after notifications and retains exact clocks/events/frame, with actual MIPS/IRQ/
 exception/wrap continuation. Next add complete-container preflight and cross-field
-constraints: exact memory extent, CPU/HW interrupt and DMA/device event agreement,
-cache-mode consistency, BIOS/generated-ROM consistency and all participant
-identity compatibility. Then implement the complete same-selection load
+constraints: exact memory extent, cache-mode consistency and saved IRQ/lazy-phase
+checks are now implemented. Next cover CPU/HW DMA/device event agreement,
+BIOS/generated-ROM consistency and all participant identity compatibility. Then implement the complete same-selection load
 coordinator in dependency order, with all checks before the first destructive
 copy and explicit cold-reset handling of any unexpected engine failure.
 Cover quiescent and pending serial/device phases and reopened-media identity/rebind

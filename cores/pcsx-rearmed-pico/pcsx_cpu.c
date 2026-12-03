@@ -121,6 +121,20 @@ int pcsx_pico_cpu_snapshot_check(const void *buffer, size_t bytes)
 	memcpy(&config, (const uint8_t *)buffer + PREFIX, sizeof(config));
 	return config_ok(&config) && cpu_ok(&cpu, &config) ? PCSX_CPU_OK : PCSX_CPU_FORMAT;
 }
+int pcsx_pico_cpu_section_check(const void *buffer, size_t bytes)
+{
+	const uint8_t *p = buffer;
+	size_t prefix = pcsx_pico_cpu_snapshot_bytes();
+	if (!buffer || bytes != prefix + PCSX_CACHE_BYTES || bytes > (uintptr_t)-1 - (uintptr_t)buffer)
+		return PCSX_CPU_ARGUMENT;
+	int rc = pcsx_pico_cpu_snapshot_check(buffer, prefix);
+	if (rc) return rc;
+	if (pcsx_pico_cache_check(p + prefix, PCSX_CACHE_BYTES)) return PCSX_CPU_FORMAT;
+	if (!p[PREFIX + offsetof(PcsxConfig, icache_emulation)])
+		for (size_t i = 0; i < PCSX_CACHE_BYTES; i++)
+			if (p[prefix + i] != 0xff) return PCSX_CPU_FORMAT;
+	return PCSX_CPU_OK;
+}
 int pcsx_pico_cpu_capture(void *token)
 {
 	if (blocked()) return PCSX_CPU_BUSY;
@@ -143,8 +157,7 @@ int pcsx_pico_cpu_restore(const void *buffer, size_t bytes)
 	if (!buffer || bytes != prefix + PCSX_CACHE_BYTES || bytes > (uintptr_t)-1 - (uintptr_t)buffer ||
 		!pcsx_pico_memory_bound()) return PCSX_CPU_ARGUMENT;
 	if (pcsx_pico_state_begin((void *)buffer, bytes, PCSX_STATE_READ, &token)) return PCSX_CPU_ARGUMENT;
-	int rc = pcsx_pico_cpu_snapshot_check(buffer, prefix);
-	if (!rc && pcsx_pico_cache_check(p + prefix, PCSX_CACHE_BYTES)) rc = PCSX_CPU_FORMAT;
+	int rc = pcsx_pico_cpu_section_check(buffer, bytes);
 	if (pcsx_pico_state_abort(token)) return PCSX_CPU_BUSY;
 	if (rc) return rc;
 	memcpy(&frame, p + prefix - sizeof(frame), sizeof(frame));

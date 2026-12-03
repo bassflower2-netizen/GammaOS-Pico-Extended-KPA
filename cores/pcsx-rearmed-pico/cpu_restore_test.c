@@ -38,7 +38,7 @@ static void capture(uint8_t *out)
 	assert(!pcsx_pico_state_begin(out, RECORD, PCSX_STATE_WRITE, &token));
 	assert(!pcsx_pico_cpu_capture(token) && !pcsx_pico_cache_capture(token));
 	assert(!pcsx_pico_state_finish(token, &used) && used == RECORD);
-	assert(!pcsx_pico_cpu_snapshot_check(out, CPU_BYTES));
+	assert(!pcsx_pico_cpu_section_check(out, RECORD));
 }
 static void timer_capture(uint8_t *out)
 {
@@ -149,6 +149,15 @@ static void case_test(unsigned profile, unsigned isolated, unsigned wrap)
 		rejected(bad, RECORD, PCSX_CPU_FORMAT);
 		memcpy(bad, record, RECORD); put(bad + CPU_BYTES, 0xa0000000);
 		rejected(bad, RECORD, PCSX_CPU_FORMAT);
+		/* This tag is independently valid, but not for the saved disabled
+		 * cache mode. Neither inspection nor restore may use live Config. */
+		memcpy(bad, record, RECORD); put(bad + CPU_BYTES, LOOP);
+		assert(!pcsx_pico_cpu_snapshot_check(bad, CPU_BYTES));
+		assert(!pcsx_pico_cache_check(bad + CPU_BYTES, PCSX_CACHE_BYTES));
+		assert(pcsx_pico_cpu_section_check(bad, RECORD) == PCSX_CPU_FORMAT);
+		rejected(bad, RECORD, PCSX_CPU_FORMAT);
+		assert(pcsx_pico_cpu_section_check(record, RECORD - 1) == PCSX_CPU_ARGUMENT);
+		assert(pcsx_pico_cpu_section_check(NULL, RECORD) == PCSX_CPU_ARGUMENT);
 		uint8_t *map = psxRegs.ptrs.psxM; psxRegs.ptrs.psxM++;
 		rejected(record, RECORD, PCSX_CPU_ARGUMENT); psxRegs.ptrs.psxM = map;
 		void (*notify)(enum R3000Anote, void *) = psxInt.Notify; psxInt.Notify = NULL;

@@ -24,6 +24,9 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 /* Nonmutating framing/identity/CRC and typed CPU/Config/cache, GPU, SPU, HLE,
  * MDEC, IO, CD and timer inspection. Saved CPU/Config/frame supply independent
  * clock and timer context; no native pointer or dispatch table is serialized.
+ * Checks also bind cache-disabled Config to its all-ones cache, require exact
+ * RAM/PIO/HW/ROM extent and bind asserted IP2 to saved HW or native HLE return.
+ * Lazy device-assert/HLE-mask-clear phases remain; no irq_test/normalization runs.
  * Success is NOT complete backend-field
  * validation or permission to restore arbitrary external bytes. Typed restore
  * validation and a complete load coordinator remain a separate integration. */

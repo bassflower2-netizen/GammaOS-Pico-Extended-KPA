@@ -48,8 +48,10 @@ jobs:
           persist-credentials: false
       - name: Install test compilers
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabi qemu-user zlib1g-dev dosfstools mtools
+          set -eu
+          apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user zlib1g-dev dosfstools mtools
           if [ "${{ matrix.arch }}" = arm-linux-soft ]; then
             cd zlib-upstream
             CC="arm-linux-gnueabi-gcc" CFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=soft -marm" ./configure --static --prefix="$RUNNER_TEMP/zlib-arm"
@@ -151,8 +153,12 @@ jobs:
           persist-credentials: false
       - name: Install bare-metal toolchain
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi binutils-arm-none-eabi qemu-user gcc-arm-linux-gnueabi libc6-dev-armel-cross dosfstools mtools
+          set -eu
+          # The native engine and probes are C. Keep newlib/ARM Linux headers
+          # explicit; do not download the recommended 347 MB C++ newlib runtime.
+          apt_options=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
+          sudo apt-get "${apt_options[@]}" update
+          sudo apt-get "${apt_options[@]}" install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libnewlib-dev binutils-arm-none-eabi qemu-user gcc-arm-linux-gnueabi libc6-dev-armel-cross dosfstools mtools
       - name: Build native static zlib
         run: |
           set -eu

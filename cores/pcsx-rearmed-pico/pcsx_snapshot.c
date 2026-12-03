@@ -28,6 +28,8 @@
 #define DIR 112u
 #define SPU_OFFSET 1088u
 #define EXTRA_OFFSET 1664u
+#define MEMORY_BYTES 0x2a0000u
+#define HW_OFFSET 0x210000u
 typedef char snapshot_spu_scratch_fits[(sizeof(SPUFreeze_t) <= EXTRA_OFFSET - SPU_OFFSET) ? 1 : -1];
 size_t pcsx_pico_snapshot_scratch_bytes(void) { return EXTRA_OFFSET + SPUFREEZE_F2_MAX_SIZE; }
 static uint32_t get(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -67,11 +69,23 @@ static int preflight(void *p, size_t n)
 	if (!rc) rc = pcsx_pico_state_abort(token);
 	return rc;
 }
+static int memory_check(const uint8_t *p, size_t bytes, const psxRegisters *cpu)
+{
+	if (bytes != MEMORY_BYTES) return 0;
+	uint32_t istat = get(p + HW_OFFSET + 0x1070) & 0xffffu;
+	uint32_t imask = get(p + HW_OFFSET + 0x1074) & 0xffffu;
+	/* Devices assert I_STAT before irq_test latches Cause.IP2. HLE StopRCnt
+	 * also clears I_MASK directly and returns without irq_test. Preserve both
+	 * lazy native phases; outside HLE return, asserted IP2 needs masked HW. */
+	return !(cpu->CP0.n.Cause & 0x400u) || (istat & imask) ||
+		cpu->branchSeen == R3000A_BRANCH_HLE_RETURN;
+}
 int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx_pico_snapshot_id *id)
 {
 	const uint8_t *p = buffer;
 	size_t end = HEADER;
 	uint32_t cpu_cycle = 0;
+	psxRegisters cpu = {0};
 	struct pcsx_pico_timing_context timing = {0};
 	if (bytes < HEADER || bytes > PCSX_STATE_MAX_BYTES || !range(buffer, bytes) || !identity_ok(id) ||
 		overlap(buffer, bytes, id, sizeof(*id))) return PCSX_SNAPSHOT_ARGUMENT;
@@ -85,11 +99,8 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 		uint32_t at = get(d + 4), n = get(d + 8);
 		if (get(d) != i + 1u || at != end || !n || n > bytes - end || get(d + 12) != crc32(0, p + at, n))
 			return PCSX_SNAPSHOT_FORMAT;
-		if (i == 0 && (n != pcsx_pico_cpu_snapshot_bytes() + PCSX_CACHE_BYTES ||
-			pcsx_pico_cpu_snapshot_check(p + at, pcsx_pico_cpu_snapshot_bytes()) ||
-			pcsx_pico_cache_check(p + at + n - PCSX_CACHE_BYTES, PCSX_CACHE_BYTES))) return PCSX_SNAPSHOT_FORMAT;
+		if (i == 0 && pcsx_pico_cpu_section_check(p + at, n)) return PCSX_SNAPSHOT_FORMAT;
 		if (i == 0) {
-			psxRegisters cpu;
 			PcsxConfig cfg;
 			memcpy(&cpu, p + at, offsetof(psxRegisters, ptrs));
 			memcpy(&cfg, p + at + offsetof(psxRegisters, ptrs), sizeof(cfg));
@@ -102,6 +113,7 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 			timing.root_event = cpu.event_cycles[PSXINT_RCNT];
 			timing.root_pending = !!(cpu.interrupt & (1u << PSXINT_RCNT));
 		}
+		if (i == 1 && !memory_check(p + at, n, &cpu)) return PCSX_SNAPSHOT_FORMAT;
 		if (i == 2 && pcsx_pico_timing_snapshot_check(p + at, n, &timing)) return PCSX_SNAPSHOT_FORMAT;
 		if (i == 3 && pcsx_pico_gpu_snapshot_check(p + at, n)) return PCSX_SNAPSHOT_FORMAT;
 		if (i == 4 && pcsx_pico_spu_snapshot_check(p + at, n, cpu_cycle)) return PCSX_SNAPSHOT_FORMAT;

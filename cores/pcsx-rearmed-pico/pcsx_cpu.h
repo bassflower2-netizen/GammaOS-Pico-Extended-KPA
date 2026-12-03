@@ -11,6 +11,10 @@ size_t pcsx_pico_cpu_snapshot_bytes(void);
  * rebind native dispatch or authorize a complete machine/external-file load.
  * Delay loads must already be flushed by the real BEFORE_SAVE notification. */
 int pcsx_pico_cpu_snapshot_check(const void *buffer, size_t bytes);
+/* Pure inspection of the full CPU section: prefix plus PCSX_CACHE_BYTES.
+ * An applied cache-disabled interpreter has the native all-ones cache image;
+ * individually valid cache tags cannot conceal an incompatible Config. */
+int pcsx_pico_cpu_section_check(const void *buffer, size_t bytes);
 /* Parked owned HLE interpreter and active WRITE lease. Caller normalizes the
  * CPU first. Rejects unapplied Config/native fetch/execute bindings, recursive
  * HLE and callbacks before writing any prefix. Does not execute or rebind. */
