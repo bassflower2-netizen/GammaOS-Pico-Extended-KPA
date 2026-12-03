@@ -12,7 +12,7 @@ enum { PCSX_SNAPSHOT_OK = 0, PCSX_SNAPSHOT_ARGUMENT = -1, PCSX_SNAPSHOT_BUSY = -
 size_t pcsx_pico_snapshot_scratch_bytes(void);
 /* Parked owned HLE-ready interpreter, open GPU/SPU/CD. Captures nine bounded
  * sections including the real interpreter cache into a caller-owned buffer
- * with version-4 little-endian framing, build/media
+ * with version-5 little-endian framing, build/media
  * identities and per-section/header CRCs. Scratch is 64-byte aligned and
  * disjoint from the record/core/output length. Identity must come from the
  * actual build and selected media; all-zero placeholder identities reject.

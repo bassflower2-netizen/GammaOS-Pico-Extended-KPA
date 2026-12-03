@@ -18,7 +18,7 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_gpu_snapshot_bytes", "pcsx_pico_gpu_snapshot_capture", "pcsx_pico_gpu_snapshot_check", "pcsx_pico_gpu_snapshot_restore",
             "pcsx_pico_spu_snapshot_bytes", "pcsx_pico_spu_snapshot_scratch_bytes", "pcsx_pico_spu_snapshot_capture",
             "pcsx_pico_spu_snapshot_check", "pcsx_pico_spu_snapshot_restore", "pcsx_backend_SPUextra_bytes",
-            "pcsx_backend_SPUcheck", "pcsx_backend_SPUxa_reset", "pcsx_pico_state_scratch",
+            "pcsx_backend_SPUcheck", "pcsx_backend_SPUxa_reset", "pcsx_backend_SPUxa_state", "pcsx_pico_state_scratch",
             "pcsx_pico_io_capture", "pcsx_pico_cd_capture", "pcsx_pico_cd_busy",
             "SaveFuncs", "pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_state_abort",
             "pcsx_pico_state_live", "pcsx_pico_runtime_busy",
@@ -87,7 +87,7 @@ spu_state_imports = {line.split()[-1] for line in (out / "spu-state-imports.txt"
                      if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "pthread_create"}.intersection(spu_state_imports):
     raise SystemExit("SPU state bypasses bounded caller-owned storage")
-if not {"pcsx_backend_SPUfreeze", "pcsx_backend_SPUcheck", "pcsx_backend_SPUextra_bytes", "pcsx_backend_SPUxa_reset",
+if not {"pcsx_backend_SPUfreeze", "pcsx_backend_SPUcheck", "pcsx_backend_SPUextra_bytes", "pcsx_backend_SPUxa_reset", "pcsx_backend_SPUxa_state",
         "pcsx_pico_state_begin", "pcsx_pico_state_abort", "pcsx_pico_state_scratch", "SaveFuncs",
         "pcsx_pico_runtime_busy", "pcsx_pico_cd_busy"}.issubset(spu_state_imports):
     raise SystemExit("Actual SPU state lost typed private fields, owned scratch or lifecycle bindings")
@@ -220,10 +220,10 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
     "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap/nine-section capture; typed restore/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
-    "spu_snapshot": "pinned real v5 header/extra/RAM plus native CD volume/clear/dead/start/loop flags; typed private fields and saved-CPU clock check; owned scratch and real PCM replay; XA continuation and overlarge CDDA queues reject; native cold/restore XA history reset; no full-machine or external-file loader",
+    "spu_snapshot": "pinned real v5 header/extra/RAM plus native CD volume/clear/dead/start/loop flags; complete XA/CDDA physical FIFOs/cursors and Gaussian history; canonical inactive slots and zero legacy packet; saved-CPU clock/typed private validation, owned scratch and exact queued/future XA/CDDA PCM replay; no full-machine or external-file loader",
     "gpu_snapshot": "actual header, GPUREAD latch and 1 MiB VRAM; native typed header/slot validation, guarded quiescent device restore with real renderer/default-mode/output-cache rebuild; no CPU mutation, pending pipeline or complete machine load",
-    "interpreter_cache": "source-pinned actual 256 tag/four-word entries; pointer-free 5120-byte native payload; typed slot/tag check, guarded same-build component restore after Config/AFTER_LOAD_STATE; version-4 CPU snapshot section; no full-machine restore or external-state permission",
-    "snapshot_capture": "nine native sections: core/cache, memory, timers, GPU/GP0/VRAM, SPU/RAM/native runtime flags, HLE metadata, MDEC, SIO/pads/cards, CD; bounded version-4 framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check inspects framing, typed cache tags, GPU and SPU payloads without mutation, not all backend fields or complete restore validation",
+    "interpreter_cache": "source-pinned actual 256 tag/four-word entries; pointer-free 5120-byte native payload; typed slot/tag check, guarded same-build component restore after Config/AFTER_LOAD_STATE; version-5 CPU snapshot section; no full-machine restore or external-state permission",
+    "snapshot_capture": "nine native sections: core/cache, memory, timers, GPU/GP0/VRAM, SPU/RAM/native flags/full XA/CDDA FIFOs/history, HLE metadata, MDEC, SIO/pads/cards, CD; bounded version-5 framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check inspects framing, typed cache tags, GPU and SPU payloads without mutation, not all backend fields or complete restore validation",
     "state_transport": "production fileless SaveFuncs; one parked-owner stream, 32 MiB cap, complete bounded transfers, checked seek/backpatch, sticky errors and exact read consumption; CD/MDEC trusted replay uses it; framed capture exists; typed restore/full machine state remain pending",
     "guest_console": "native has no debug terminal: getchar 0x7f, gets 0 without RAM writes, guest output discarded with pinned disabled-console returns; no guest printf/puts/stack parsing or stdout byte walk; cards and digital-pad input retain actual paths",
     "frontend_binding": "production Config and synchronous frame/256-byte diagnostic callbacks; runtime lease retains CPU memory, callback reentry rejects, missing/reentrant frames stop CPU; HLE debug stdio and full state/overlay remain unported",

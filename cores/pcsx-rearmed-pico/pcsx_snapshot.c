@@ -70,7 +70,7 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 	uint32_t cpu_cycle = 0;
 	if (bytes < HEADER || bytes > PCSX_STATE_MAX_BYTES || !range(buffer, bytes) || !identity_ok(id) ||
 		overlap(buffer, bytes, id, sizeof(*id))) return PCSX_SNAPSHOT_ARGUMENT;
-	if (memcmp(p, "PSN1", 4) || get(p + 4) != 4 || get(p + 8) != HEADER || get(p + 12) != bytes ||
+	if (memcmp(p, "PSN1", 4) || get(p + 4) != 5 || get(p + 8) != HEADER || get(p + 12) != bytes ||
 		get(p + 16) != PCSX_SNAPSHOT_SECTIONS || get(p + 20) != layout() || get(p + 24) != header_crc(p) || get(p + 28))
 		return PCSX_SNAPSHOT_FORMAT;
 	for (unsigned i = 96; i < DIR; i++) if (p[i]) return PCSX_SNAPSHOT_FORMAT;
@@ -151,7 +151,7 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 	}
 	long end = SaveFuncs.seek(token, 0, 1);
 	if (end < 0) goto failed;
-	memcpy(header, "PSN1", 4); put(header + 4, 4); put(header + 8, HEADER); put(header + 12, (uint32_t)end);
+	memcpy(header, "PSN1", 4); put(header + 4, 5); put(header + 8, HEADER); put(header + 12, (uint32_t)end);
 	put(header + 16, PCSX_SNAPSHOT_SECTIONS); put(header + 20, layout()); memcpy(header + 32, &identity, sizeof(identity));
 	put(header + 24, header_crc(header));
 	if (SaveFuncs.seek(token, 0, 0) != 0 || !write_bytes(token, header, sizeof(header))) goto failed;

@@ -28,6 +28,18 @@ text = text.replace(old, old + """
        (pFO->s_chan[i].iCurr == 0x80010 && (((pFO->s_chan[i].bIgnoreLoop >> 1) ^ 2) & 1)))
      spu.s_chan[i].pCurr = spu.spuMemC + pFO->s_chan[i].iCurr;""")
 
+# Native mode 3 saves voices/registers without dereferencing the last caller's
+# XA decoder or serializing the legacy truncated/re-fed queue representation.
+# Its complete physical FIFOs and interpolation history are separate fields.
+for old, new in (
+    ("   if (ulFreezeMode == 1)\n", "   if (ulFreezeMode != 2)\n"),
+    ("   if(spu.xapGlobal && spu.XAPlay!=spu.XAFeed)",
+     "   if (ulFreezeMode == 3)\n    memset(&pFO->xa, 0, sizeof(pFO->xa));\n   else if(spu.xapGlobal && spu.XAPlay!=spu.XAFeed)"),
+):
+    if text.count(old) != 1:
+        raise SystemExit("SPU native queue capture anchor changed")
+    text = text.replace(old, new)
+
 # Tests inspect the exact private structs, extracted from this pinned unit.
 # No alternate audio engine or test-only runtime provider is introduced.
 first = text.index("typedef struct\n{")
@@ -55,7 +67,9 @@ int pcsx_backend_SPUcheck(const SPUFreeze_t *h, const void *extra, size_t bytes,
      s.decode_pos >= 512 || s.rvb_cur >= 0x40000u ||
      (s.decode_dirty_ch & ~0xffffffu) || s.interpolation < -1 || s.interpolation > 3 ||
      (int32_t)(cycle - s.cycles_played) < -1536 || (int32_t)(cycle - s.cycles_played) > 1535 ||
-     s.xa_left || s.xa.nsamples || s.XARepeat || s.cdda_left > sizeof(s.xa.pcm) / 4) return -1;
+     s.xa_left || s.cdda_left || s.XARepeat > 3) return -1;
+ /* The legacy packet field is canonical zero; never replay/resample it. */
+ for (i = 0; i < sizeof(s.xa); i++) if (((const unsigned char *)&s.xa)[i]) return -1;
  for (i = 0; i < MAXCHAN; i++) {
   const SPUCHAN_orig *c = &s.s_chan[i];
   const ADSRInfoEx_orig *a = &c->ADSRX;
@@ -83,14 +97,27 @@ int pcsx_backend_SPUcheck(const SPUFreeze_t *h, const void *extra, size_t bytes,
 '''
 out.write_text("/* Native state validation; pinned mixer/freeze retained, see prepare_spu_state.py. */\n" + text)
 core += '''
-/* A supported native checkpoint has no prior XA history. Cold sessions and
- * restores of those checkpoints must reset this otherwise process-global
- * resampler, including when rewinding a machine that has since played XA. */
+/* Cold open and typed native state own the actual process-global resampler. */
 void pcsx_backend_SPUxa_reset(void)
 {
  gauss_ptr = 0;
  memset(gauss_window, 0, sizeof(gauss_window));
 }
+int pcsx_backend_SPUxa_state(uint32_t *position, int32_t history[8], int restore)
+{
+ unsigned i;
+ if (!position || !history || (unsigned)restore > 1) return -1;
+ if (restore) {
+  if (*position > 3) return -1;
+  for (i = 0; i < 8; i++) if (history[i] < -32768 || history[i] > 32767) return -1;
+  gauss_ptr = *position;
+  for (i = 0; i < 8; i++) gauss_window[i] = history[i];
+ } else {
+  *position = gauss_ptr;
+  for (i = 0; i < 8; i++) history[i] = gauss_window[i];
+ }
+ return 0;
+}
 '''
-out.with_name("spu_native.c").write_text("/* Native XA-history reset; pinned mixer retained. */\n" + core)
+out.with_name("spu_native.c").write_text("/* Native XA-history persistence; pinned mixer retained. */\n" + core)
 print("Pinned SPU state layout retained; native typed preflight and exact cycle/terminal-cursor restore exposed")

@@ -7,6 +7,7 @@
 #include "pcsx_exe.h"
 #include "pcsx_state.h"
 #include "spu_state_layout.h"
+#include "spu_audio_state.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxhw.h"
@@ -17,7 +18,7 @@
 #include <string.h>
 
 struct pcm_capture {
-	int16_t samples[8192 * 2];
+	int16_t samples[24576 * 2];
 	unsigned frames, calls, rejected;
 	int reenter;
 	void *arena;
@@ -27,7 +28,7 @@ struct pcm_capture {
 static void capture(void *ctx, const int16_t *samples, unsigned frames)
 {
 	struct pcm_capture *p = ctx;
-	assert(samples && frames && p->frames + frames <= 8192);
+	assert(samples && frames && p->frames + frames <= 24576);
 	memcpy(p->samples + p->frames * 2, samples, frames * 4u);
 	p->frames += frames; p->calls++;
 	if (p->reenter) {
@@ -76,6 +77,7 @@ static void snapshot_rejections(const uint8_t *record, size_t bytes, uint8_t *ba
 	void *scratch, size_t scratch_bytes)
 {
 	size_t at = sizeof(SPUFreeze_t) + 4u;
+	size_t audio = at + sizeof(SPUOSSFreeze_t) + 0x80000u;
 	const struct { size_t offset; uint32_t value; } fields[] = {
 		{0, 0x58585858u}, {offsetof(SPUFreeze_t, PluginVersion), 6},
 		{offsetof(SPUFreeze_t, Size), 1}, {sizeof(SPUFreeze_t), 0},
@@ -89,6 +91,21 @@ static void snapshot_rejections(const uint8_t *record, size_t bytes, uint8_t *ba
 		{at + offsetof(SPUOSSFreeze_t, s_chan[0].ADSRX.AttackRate), 128},
 		{at + offsetof(SPUOSSFreeze_t, s_chan[0].SB[63]), 0},
 		{at + offsetof(SPUOSSFreeze_t, cycles_played), psxRegs.cycle + 0x1000000u},
+		{at + offsetof(SPUOSSFreeze_t, xa_left), 1},
+		{at + offsetof(SPUOSSFreeze_t, cdda_left), 1},
+		{at + offsetof(SPUOSSFreeze_t, xa.freq), 18900},
+		{at + offsetof(SPUOSSFreeze_t, xa.pcm[0]), 1},
+		{at + offsetof(SPUOSSFreeze_t, XARepeat), 4},
+		{audio + offsetof(struct pcsx_spu_audio_state, tag), 0},
+		{audio + offsetof(struct pcsx_spu_audio_state, xa_play), PCSX_SPU_XA_FRAMES},
+		{audio + offsetof(struct pcsx_spu_audio_state, xa_feed), PCSX_SPU_XA_FRAMES},
+		{audio + offsetof(struct pcsx_spu_audio_state, cdda_play), PCSX_SPU_CDDA_FRAMES},
+		{audio + offsetof(struct pcsx_spu_audio_state, cdda_feed), PCSX_SPU_CDDA_FRAMES},
+		{audio + offsetof(struct pcsx_spu_audio_state, gauss_pos), 4},
+		{audio + offsetof(struct pcsx_spu_audio_state, history[0]), 32768},
+		{audio + offsetof(struct pcsx_spu_audio_state, history[7]), 0xffff7fffu},
+		{audio + sizeof(struct pcsx_spu_audio_state), 1}, /* inactive XA slot */
+		{audio + sizeof(struct pcsx_spu_audio_state) + PCSX_SPU_XA_FRAMES * 4u, 1},
 		{bytes - 4, 1u << 31},
 	};
 	snapshot_capture(current, bytes, scratch, scratch_bytes);
@@ -102,13 +119,94 @@ static void snapshot_rejections(const uint8_t *record, size_t bytes, uint8_t *ba
 		assert(!memcmp(bad, current, bytes));
 	}
 }
-static void snapshot_unsupported(uint8_t *record, size_t bytes, void *scratch, size_t scratch_bytes)
+static void audio_advance(unsigned frames)
 {
-	void *token = NULL; size_t used = 123;
-	memset(record, 0xcc, bytes);
-	assert(!pcsx_pico_state_begin(record, bytes, PCSX_STATE_WRITE, &token));
-	assert(pcsx_pico_spu_snapshot_capture(token, scratch, scratch_bytes) == PCSX_SPU_BUSY);
-	assert(record[0] == 0xcc && !pcsx_pico_state_finish(token, &used) && !used);
+	while (frames) {
+		unsigned n = frames > 256 ? 256 : frames;
+		psxRegs.cycle += n * 768u;
+		assert(!pcsx_pico_spu_flush(psxRegs.cycle)); frames -= n;
+	}
+}
+static void xa_pattern(xa_decode_t *xa, int mono, unsigned seed)
+{
+	memset(xa, 0, sizeof(*xa));
+	xa->freq = mono ? 37800 : 18900; xa->nsamples = 373; xa->stereo = !mono; xa->nbits = 4;
+	for (unsigned i = 0; i < (unsigned)xa->nsamples * (mono ? 1u : 2u); i++)
+		xa->pcm[i] = (int16_t)((i * 331u + seed * 1777u) % 20001u - 10000);
+}
+static struct pcsx_spu_audio_state audio_header(const uint8_t *record)
+{
+	struct pcsx_spu_audio_state s;
+	memcpy(&s, record + sizeof(SPUFreeze_t) + 4u + sizeof(SPUOSSFreeze_t) + 0x80000u, sizeof(s));
+	return s;
+}
+static void queue_replay(struct pcm_capture *pcm, int16_t *expected, uint8_t *record, uint8_t *current,
+	size_t bytes, void *scratch, size_t scratch_bytes)
+{
+	int16_t cd[512 * 2];
+	/* Two long CDDA continuations cross the physical ring boundary; both
+	 * checkpoints exceed the legacy 8192-frame truncation limit. */
+	for (unsigned pass = 0; pass < 2; pass++) {
+		for (unsigned packet = 0; packet < 20; packet++) {
+			for (unsigned i = 0; i < 1024; i++) cd[i] = (int16_t)((i * 13 + packet * 997 + pass * 51) % 18001 - 9000);
+			assert(!SPU_playCDDAchannel(cd, sizeof(cd), psxRegs.cycle, 0));
+		}
+		snapshot_capture(record, bytes, scratch, scratch_bytes);
+		struct pcsx_spu_audio_state s = audio_header(record);
+		unsigned queued = (s.cdda_feed + PCSX_SPU_CDDA_FRAMES - s.cdda_play) % PCSX_SPU_CDDA_FRAMES;
+		assert(queued > 8192 && (!pass || s.cdda_feed < s.cdda_play));
+		uint32_t cycle = psxRegs.cycle;
+		pcm->frames = pcm->calls = 0; audio_advance(11000);
+		unsigned count = pcm->frames; assert(count > 8192);
+		memcpy(expected, pcm->samples, count * 4u);
+		SPU_setCDvol(0, 128, 128, 0, psxRegs.cycle); psxRegs.cycle = cycle;
+		assert(!pcsx_pico_spu_snapshot_restore(record, bytes, scratch, scratch_bytes));
+		pcm->frames = pcm->calls = 0; audio_advance(11000);
+		assert(pcm->frames == count && !memcmp(expected, pcm->samples, count * 4u));
+	}
+	/* The first XA checkpoint wraps with two different queued packets. The
+	 * continuation feeds a third packet, proving restored Gaussian history
+	 * as well as replay of already resampled audio. Also cover mono/37.8kHz. */
+	for (unsigned mono = 0; mono < 2; mono++) {
+		xa_decode_t *xa = malloc(sizeof(*xa)); assert(xa); xa_pattern(xa, mono, 1);
+		if (!mono) for (unsigned packet = 0; packet < 49; packet++) {
+			SPU_playADPCMchannel(xa, psxRegs.cycle, !packet);
+			pcm->frames = pcm->calls = 0; audio_advance(1000);
+			assert(spu.XAPlay == spu.XAFeed);
+		}
+		SPU_playADPCMchannel(xa, psxRegs.cycle, mono);
+		xa_pattern(xa, mono, 2); SPU_playADPCMchannel(xa, psxRegs.cycle, 0);
+		snapshot_capture(record, bytes, scratch, scratch_bytes);
+		struct pcsx_spu_audio_state s = audio_header(record);
+		assert(s.xa_play != s.xa_feed && (mono || s.xa_feed < s.xa_play));
+		unsigned history = 0; for (unsigned i = 0; i < 8; i++) history |= s.history[i] != 0;
+		assert(history && s.gauss_pos <= 3);
+		/* The feeder consumes the packet synchronously. A typed capture must
+		 * never dereference the legacy last-caller pointer after its lifetime. */
+		free(xa); snapshot_capture(current, bytes, scratch, scratch_bytes);
+		assert(!memcmp(record, current, bytes));
+		xa = malloc(sizeof(*xa)); assert(xa); xa_pattern(xa, mono, 3);
+		uint32_t cycle = psxRegs.cycle;
+		pcm->frames = pcm->calls = 0; audio_advance(200);
+		SPU_playADPCMchannel(xa, psxRegs.cycle, 0); audio_advance(3200);
+		unsigned count = pcm->frames; memcpy(expected, pcm->samples, count * 4u);
+		xa_pattern(xa, !mono, 4); SPU_playADPCMchannel(xa, psxRegs.cycle, 1);
+		psxRegs.cycle = cycle; unsigned calls = pcm->calls;
+		assert(!pcsx_pico_spu_snapshot_restore(record, bytes, scratch, scratch_bytes) && pcm->calls == calls);
+		pcm->frames = pcm->calls = 0; audio_advance(200);
+		xa_pattern(xa, mono, 3); SPU_playADPCMchannel(xa, psxRegs.cycle, 0); audio_advance(3200);
+		assert(pcm->frames == count && !memcmp(expected, pcm->samples, count * 4u));
+		/* Empty FIFO with an active last-sample repeat is a valid checkpoint. */
+		SPU_playADPCMchannel(xa, psxRegs.cycle, 1);
+		while (spu.XAPlay != spu.XAFeed) { pcm->frames = pcm->calls = 0; audio_advance(256); }
+		assert(spu.XARepeat > 0);
+		snapshot_capture(record, bytes, scratch, scratch_bytes); cycle = psxRegs.cycle;
+		pcm->frames = pcm->calls = 0; audio_advance(1024); count = pcm->frames;
+		memcpy(expected, pcm->samples, count * 4u); psxRegs.cycle = cycle;
+		assert(!pcsx_pico_spu_snapshot_restore(record, bytes, scratch, scratch_bytes));
+		pcm->frames = pcm->calls = 0; audio_advance(1024);
+		assert(pcm->frames == count && !memcmp(expected, pcm->samples, count * 4u)); free(xa);
+	}
 }
 
 void pcsx_probe_spu_test(fat_vol *vol)
@@ -254,16 +352,7 @@ void pcsx_probe_spu_test(fat_vol *vol)
 	pcm->frames = pcm->calls = 0; psxRegs.cycle = next_cycle;
 	assert(!pcsx_pico_spu_flush(next_cycle));
 	assert(pcm->frames == expected_frames && !memcmp(expected, pcm->samples, expected_frames * 4u));
-	/* Reject the legacy freeze's CDDA truncation case and XA-history loss. */
-	for (unsigned i = 0; i < 20; i++) assert(!SPU_playCDDAchannel(cd, sizeof(cd), psxRegs.cycle, 0));
-	snapshot_unsupported(bad, state_bytes, scratch, scratch_bytes);
-	psxRegs.cycle = saved_cycle;
-	assert(!pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes));
-	xa_decode_t *xa = calloc(1, sizeof(*xa)); assert(xa);
-	xa->freq = 18900; xa->nsamples = 28; xa->stereo = 1; xa->nbits = 4;
-	SPU_playADPCMchannel(xa, psxRegs.cycle, 1);
-	snapshot_unsupported(bad, state_bytes, scratch, scratch_bytes);
-	assert(!pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes)); free(xa);
+	queue_replay(pcm, expected, bad, current, state_bytes, scratch, scratch_bytes);
 	void *token = NULL; size_t used = 123;
 	assert(!pcsx_pico_state_begin(bad, state_bytes - 1, PCSX_STATE_WRITE, &token));
 	assert(pcsx_pico_spu_snapshot_capture(token, scratch, scratch_bytes) == PCSX_SPU_ENGINE);
@@ -300,7 +389,7 @@ void pcsx_probe_spu_test(fat_vol *vol)
 	for (unsigned i = 0; i < 17; i++) assert(state_raw[i] == 0xcc);
 	for (unsigned i = 0; i < 16; i++) assert(state_raw[17 + state_bytes + i] == 0xcc);
 	for (unsigned i = 0; i < 64; i++) assert(scratch[-64 + (int)i] == 0xcc && scratch[scratch_bytes + i] == 0xcc);
-	puts("PCSX production SPU typed preflight/owned scratch, ADPCM/CDDA exact PCM, terminal/zero-cycle replay, malformed-state rejection and unsupported-XA/large-queue admission passed");
+	puts("PCSX production SPU typed preflight/owned scratch, exact ADPCM/wrapped large CDDA/XA FIFO and future stereo/mono Gaussian continuation, repeat/terminal/zero-cycle replay and malformed-state rejection passed");
 	printf("PCSX real SPU ADPCM/stereo, DMA4/6, RAM IRQ and state replay passed: %u nonzero frames, %zu workspace bytes\n", nonzero, bytes);
 	free(current); free(bad); free(work_raw); free(state_raw);
 	free(saved_ram); free(extra); free(state); free(expected); free(pcm); free(raw);

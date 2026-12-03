@@ -4,6 +4,7 @@
 #include "pcsx_bios.h"
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
+#include "spu_audio_state.h"
 #include "pcsx_snapshot.h"
 #include "pcsx_cache.h"
 #include "pcsx_state.h"
@@ -614,13 +615,24 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	assert(!pcsx_pico_runtime_close()); pcsx_probe_allow_frames(1);
 	uint32_t rom_crc = crc32(0, psxRegs.ptrs.psxR, 0x80000);
 	unsigned old_stop = psxRegs.stop; psxRegs.stop = 1; /* the menu worker parks the CPU */
+	/* Original caller-owned PCM, not a disc/BIOS asset: the coordinated path
+	 * must retain both real queued audio sources and XA interpolation history. */
+	xa_decode_t *xa = calloc(1, sizeof(*xa)); assert(xa);
+	xa->freq = 18900; xa->nbits = 4; xa->stereo = 1; xa->nsamples = 373;
+	for (unsigned i = 0; i < 746; i++) xa->pcm[i] = (int16_t)((i * 331) % 12001 - 6000);
+	SPU_playADPCMchannel(xa, psxRegs.cycle, 1);
+	assert(!SPU_playCDDAchannel(xa->pcm, 746 * 2, psxRegs.cycle, 0));
+	free(xa); /* both synchronous feeders have finished with caller storage */
 	assert(!pcsx_pico_snapshot_capture(c.record, cap, c.scratch, sb, &c.id, &c.result));
 	unsigned cpu_at = snapshot_word(c.record + 112 + 4);
 	assert(!memcmp(c.record + cpu_at, &psxRegs, offsetof(psxRegisters, ptrs)));
 	assert(psxRegs.stop == 1); psxRegs.stop = old_stop;
 	assert(c.result > 0x400000u && c.result < cap && !pcsx_pico_state_live());
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
-	assert(snapshot_word(c.record + 4) == 4);
+	assert(snapshot_word(c.record + 4) == 5);
+	put32(c.record + 4, 4); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	put32(c.record + 4, 5); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
 	/* Even independently valid CRCs cannot conceal a malformed cache tag. */
 	unsigned cpu = snapshot_word(c.record + 112 + 4), cpu_bytes = snapshot_word(c.record + 112 + 8);
 	uint8_t *cache = c.record + cpu + cpu_bytes - PCSX_CACHE_BYTES, old_tag[4];
@@ -655,6 +667,17 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	uint32_t saved_cycle; memcpy(&saved_cycle, c.record + cpu_at + offsetof(psxRegisters, cycle), sizeof(saved_cycle));
 	assert(sound_bytes == pcsx_pico_spu_snapshot_bytes());
 	assert(!pcsx_pico_spu_snapshot_check(c.record + sound, sound_bytes, saved_cycle));
+	unsigned audio = sound + sound_bytes - 20u - (PCSX_SPU_XA_FRAMES + PCSX_SPU_CDDA_FRAMES) * 4u - sizeof(struct pcsx_spu_audio_state);
+	struct pcsx_spu_audio_state a; memcpy(&a, c.record + audio, sizeof(a));
+	assert(a.tag == PCSX_SPU_AUDIO_TAG && a.xa_play != a.xa_feed && a.cdda_play != a.cdda_feed);
+	/* Recomputed framing checksums cannot conceal a malformed FIFO cursor. */
+	put32(c.record + audio + offsetof(struct pcsx_spu_audio_state, xa_feed), PCSX_SPU_XA_FRAMES);
+	put32(sd + 12, crc32(0, c.record + sound, sound_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	memcpy(c.record + audio, &a, sizeof(a));
+	put32(sd + 12, crc32(0, c.record + sound, sound_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
 	c.record[sound] ^= 1;
 	put32(sd + 12, crc32(0, c.record + sound, sound_bytes));
 	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
