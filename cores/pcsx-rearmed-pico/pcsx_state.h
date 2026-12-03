@@ -22,4 +22,8 @@ int pcsx_pico_state_begin(void *buffer, size_t bytes, unsigned mode, void **toke
 int pcsx_pico_state_finish(void *token, size_t *bytes);
 int pcsx_pico_state_abort(void *token);
 int pcsx_pico_state_live(void);
+/* Admit writable participant scratch during an active transaction. Rejects
+ * overlap with the entire bound stream, live arenas or provider metadata;
+ * does not transfer bytes or change the transaction's sticky error/position. */
+int pcsx_pico_state_scratch(void *buffer, size_t bytes);
 #endif

@@ -84,6 +84,13 @@ static int owned(const void *ptr, size_t bytes)
 		overlaps(ptr, bytes, &stream, sizeof(stream)) || overlaps(ptr, bytes, &SaveFuncs, sizeof(SaveFuncs)) ||
 		overlaps(ptr, bytes, &psxRegs, sizeof(psxRegs)) || overlaps(ptr, bytes, &Config, sizeof(Config));
 }
+int pcsx_pico_state_scratch(void *buffer, size_t bytes)
+{
+	if (blocked()) return PCSX_STATE_BUSY;
+	if (!stream.live || !buffer || !bytes || bytes > PCSX_STATE_MAX_BYTES || !range(buffer, bytes) ||
+		owned(buffer, bytes) || overlaps(buffer, bytes, stream.base, stream.capacity)) return PCSX_STATE_ARGUMENT;
+	return PCSX_STATE_OK;
+}
 int pcsx_pico_state_begin(void *buffer, size_t bytes, unsigned mode, void **token)
 {
 	if (stream.live || blocked()) return PCSX_STATE_BUSY;

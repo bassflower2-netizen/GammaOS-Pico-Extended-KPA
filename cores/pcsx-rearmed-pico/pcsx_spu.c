@@ -2,6 +2,10 @@
 #include "pcsx_spu.h"
 #include "pcsx_gpu.h"
 #include "pcsx_cd.h"
+#include "pcsx_bios.h"
+#include "pcsx_memory.h"
+#include "pcsx_runtime.h"
+#include "pcsx_state.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxevents.h"
@@ -114,6 +118,7 @@ static int sound_init(void) { return 0; }
 static void sound_finish(void) {}
 static int sound_busy(void) { return 0; }
 static struct out_driver driver = {"pico-callback", sound_init, sound_finish, sound_busy, feed};
+void pcsx_backend_SPUxa_reset(void);
 struct out_driver *out_current;
 void SetupSound(void) { out_current = &driver; }
 
@@ -198,6 +203,7 @@ int pcsx_pico_spu_open(void *arena, size_t bytes, pcsx_pico_pcm_fn sink, void *c
 	memset(&spu_config, 0, sizeof(spu_config));
 	spu_config.iVolume = 1024; spu_config.iUseReverb = 1; spu_config.iUseInterpolation = 2;
 	pcsx_backend_SPUinit();
+	pcsx_backend_SPUxa_reset();
 	assert(allocated == 7);
 	pcsx_backend_SPUregisterCallback(SPUirq);
 	pcsx_backend_SPUregisterScheduleCb(SPUschedule);
@@ -231,6 +237,113 @@ int pcsx_pico_spu_capture(struct SPUFreeze *header, uint16_t **ram, void *extra,
 	if (!advance_audio(cycle, 1)) { busy = 0; return PCSX_SPU_ENGINE; }
 	rc = pcsx_backend_SPUfreeze(1, header, ram, extra, cycle); busy = 0;
 	return rc == 1 && !fault ? PCSX_SPU_OK : PCSX_SPU_ENGINE;
+}
+
+size_t pcsx_backend_SPUextra_bytes(void);
+int pcsx_backend_SPUcheck(const SPUFreeze_t *header, const void *extra, size_t bytes, uint32_t cycle);
+struct native_spu_meta {
+	uint8_t cdv[4];
+	int32_t clear_samples;
+	uint32_t dead, starting, ignore_loop;
+};
+#define STATE_EXTRA_OFFSET 576u
+typedef char state_header_fits[(sizeof(SPUFreeze_t) <= STATE_EXTRA_OFFSET) ? 1 : -1];
+typedef char state_meta_fixed[(sizeof(struct native_spu_meta) == 20 && sizeof(spu.cdv) == 4) ? 1 : -1];
+size_t pcsx_pico_spu_snapshot_bytes(void)
+{
+	return sizeof(SPUFreeze_t) + 4u + pcsx_backend_SPUextra_bytes() + 0x80000u + sizeof(struct native_spu_meta);
+}
+size_t pcsx_pico_spu_snapshot_scratch_bytes(void) { return STATE_EXTRA_OFFSET + SPUFREEZE_F2_MAX_SIZE; }
+static int state_blocked(void)
+{
+	return busy || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() ||
+		pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION || pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION;
+}
+static int scratch_ok(void *scratch, size_t bytes)
+{
+	return bytes >= pcsx_pico_spu_snapshot_scratch_bytes() && !((uintptr_t)scratch & 63u) &&
+		!pcsx_pico_state_scratch(scratch, pcsx_pico_spu_snapshot_scratch_bytes());
+}
+int pcsx_pico_spu_snapshot_check(const void *buffer, size_t bytes, uint32_t cycle)
+{
+	SPUFreeze_t h;
+	struct native_spu_meta meta;
+	uint32_t extra;
+	if (!buffer || bytes != pcsx_pico_spu_snapshot_bytes() || bytes > (uintptr_t)-1 - (uintptr_t)buffer)
+		return PCSX_SPU_ARGUMENT;
+	memcpy(&h, buffer, sizeof(h));
+	memcpy(&extra, (const uint8_t *)buffer + sizeof(h), sizeof(extra));
+	if (extra != pcsx_backend_SPUextra_bytes() || extra > SPUFREEZE_F2_MAX_SIZE ||
+		pcsx_backend_SPUcheck(&h, (const uint8_t *)buffer + sizeof(h) + 4u, extra, cycle)) return PCSX_SPU_FORMAT;
+	memcpy(&meta, (const uint8_t *)buffer + bytes - sizeof(meta), sizeof(meta));
+	if (meta.clear_samples < -NSSIZE || meta.clear_samples > 512 ||
+		((meta.dead | meta.starting | meta.ignore_loop) & ~0xffffffu)) return PCSX_SPU_FORMAT;
+	return PCSX_SPU_OK;
+}
+int pcsx_pico_spu_snapshot_capture(void *token, void *scratch, size_t scratch_bytes)
+{
+	SPUFreeze_t *h = scratch;
+	struct native_spu_meta meta = {{0}, 0, 0, 0, 0};
+	uint16_t *ram = NULL;
+	uint32_t extra = (uint32_t)pcsx_backend_SPUextra_bytes();
+	if (state_blocked()) return PCSX_SPU_BUSY;
+	if (!live || !token || !pcsx_pico_state_live() || psxCpu != &psxInt ||
+		pcsx_pico_memory_state() != PCSX_MEMORY_OPEN || !scratch_ok(scratch, scratch_bytes)) return PCSX_SPU_ARGUMENT;
+	/* V5 cannot retain the XA resampler history or all queued CDDA samples.
+	 * Admit only the domain that this participant actually restores exactly. */
+	if (spu.xapGlobal || spu.XAPlay != spu.XAFeed || spu.XARepeat) return PCSX_SPU_BUSY;
+	memset(scratch, 0, pcsx_pico_spu_snapshot_scratch_bytes());
+	int rc = pcsx_pico_spu_capture(h, &ram, (uint8_t *)scratch + STATE_EXTRA_OFFSET, psxRegs.cycle);
+	if (rc) return rc;
+	int queued = (int)(spu.CDDAFeed - spu.CDDAPlay);
+	if (queued < 0) queued += (int)(spu.CDDAEnd - spu.CDDAStart);
+	if ((unsigned)queued > sizeof(((xa_decode_t *)0)->pcm) / 4u) return PCSX_SPU_BUSY;
+	if (pcsx_backend_SPUcheck(h, (uint8_t *)scratch + STATE_EXTRA_OFFSET, extra, psxRegs.cycle)) return PCSX_SPU_FORMAT;
+	memcpy(meta.cdv, &spu.cdv, sizeof(meta.cdv)); meta.clear_samples = spu.cdClearSamples; meta.dead = spu.dwChannelDead;
+	for (unsigned i = 0; i < MAXCHAN; i++) {
+		if (spu.s_chan[i].bStarting) meta.starting |= 1u << i;
+		if (spu.s_chan[i].bIgnoreLoop) meta.ignore_loop |= 1u << i;
+	}
+	if (SaveFuncs.write(token, h, sizeof(*h)) != (int)sizeof(*h) ||
+		SaveFuncs.write(token, &extra, sizeof(extra)) != (int)sizeof(extra) ||
+		SaveFuncs.write(token, (uint8_t *)scratch + STATE_EXTRA_OFFSET, extra) != (int)extra ||
+		SaveFuncs.write(token, ram, 0x80000u) != 0x80000 ||
+		SaveFuncs.write(token, &meta, sizeof(meta)) != (int)sizeof(meta)) return PCSX_SPU_ENGINE;
+	return PCSX_SPU_OK;
+}
+int pcsx_pico_spu_snapshot_restore(const void *buffer, size_t bytes, void *scratch, size_t scratch_bytes)
+{
+	SPUFreeze_t *h = scratch;
+	struct native_spu_meta meta;
+	uint16_t *ram = NULL;
+	void *token = NULL;
+	size_t extra = pcsx_backend_SPUextra_bytes();
+	if (state_blocked() || pcsx_pico_state_live()) return PCSX_SPU_BUSY;
+	if (!live || !buffer || bytes != pcsx_pico_spu_snapshot_bytes() || psxCpu != &psxInt ||
+		pcsx_pico_memory_state() != PCSX_MEMORY_OPEN) return PCSX_SPU_ARGUMENT;
+	if (fault) return PCSX_SPU_ENGINE;
+	if (pcsx_pico_state_begin((void *)buffer, bytes, PCSX_STATE_READ, &token)) return PCSX_SPU_ARGUMENT;
+	if (!scratch_ok(scratch, scratch_bytes)) { (void)pcsx_pico_state_abort(token); return PCSX_SPU_ARGUMENT; }
+	int rc = pcsx_pico_spu_snapshot_check(buffer, bytes, psxRegs.cycle);
+	if (rc) { (void)pcsx_pico_state_abort(token); return rc; }
+	memcpy(h, buffer, sizeof(*h));
+	memcpy((uint8_t *)scratch + STATE_EXTRA_OFFSET, (const uint8_t *)buffer + sizeof(*h) + 4u, extra);
+	memcpy(&meta, (const uint8_t *)buffer + bytes - sizeof(meta), sizeof(meta));
+	if (pcsx_pico_state_abort(token)) return PCSX_SPU_BUSY;
+	busy = 1;
+	memcpy(spu.spuMemC, (const uint8_t *)buffer + sizeof(*h) + 4u + extra, 0x80000u);
+	memset(spu.spuMemC + 0x80000u, 0, 16); spu.spuMemC[0x80001u] = 1; /* end/mute guard */
+	long result = pcsx_backend_SPUfreeze(0, h, &ram, (uint8_t *)scratch + STATE_EXTRA_OFFSET, psxRegs.cycle);
+	if (result != 1 || ram != spu.spuMem) { fault = 1; busy = 0; return PCSX_SPU_ENGINE; }
+	memcpy(&spu.cdv, meta.cdv, sizeof(meta.cdv)); spu.cdClearSamples = meta.clear_samples; spu.dwChannelDead = meta.dead;
+	for (unsigned i = 0; i < MAXCHAN; i++) {
+		spu.s_chan[i].bStarting = !!(meta.starting & (1u << i));
+		spu.s_chan[i].bIgnoreLoop = !!(meta.ignore_loop & (1u << i));
+	}
+	spu.xapGlobal = NULL;
+	pcsx_backend_SPUxa_reset();
+	busy = 0;
+	return fault ? PCSX_SPU_ENGINE : PCSX_SPU_OK;
 }
 
 int pcsx_pico_spu_close(void)

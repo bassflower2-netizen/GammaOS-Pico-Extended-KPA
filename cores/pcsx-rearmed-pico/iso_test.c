@@ -615,10 +615,12 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	uint32_t rom_crc = crc32(0, psxRegs.ptrs.psxR, 0x80000);
 	unsigned old_stop = psxRegs.stop; psxRegs.stop = 1; /* the menu worker parks the CPU */
 	assert(!pcsx_pico_snapshot_capture(c.record, cap, c.scratch, sb, &c.id, &c.result));
+	unsigned cpu_at = snapshot_word(c.record + 112 + 4);
+	assert(!memcmp(c.record + cpu_at, &psxRegs, offsetof(psxRegisters, ptrs)));
 	assert(psxRegs.stop == 1); psxRegs.stop = old_stop;
 	assert(c.result > 0x400000u && c.result < cap && !pcsx_pico_state_live());
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
-	assert(snapshot_word(c.record + 4) == 3);
+	assert(snapshot_word(c.record + 4) == 4);
 	/* Even independently valid CRCs cannot conceal a malformed cache tag. */
 	unsigned cpu = snapshot_word(c.record + 112 + 4), cpu_bytes = snapshot_word(c.record + 112 + 8);
 	uint8_t *cache = c.record + cpu + cpu_bytes - PCSX_CACHE_BYTES, old_tag[4];
@@ -646,6 +648,21 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
 	assert(crc32(0, psxRegs.ptrs.psxR, 0x80000) == rom_crc); /* HLE capture does not stage into ROM */
+	/* Typed SPU inspection is bound to the saved CPU clock, not live globals,
+	 * and a recomputed CRC cannot make an unknown plugin descriptor valid. */
+	uint8_t *sd = c.record + 112 + 4u * 16u;
+	unsigned sound = snapshot_word(sd + 4), sound_bytes = snapshot_word(sd + 8);
+	uint32_t saved_cycle; memcpy(&saved_cycle, c.record + cpu_at + offsetof(psxRegisters, cycle), sizeof(saved_cycle));
+	assert(sound_bytes == pcsx_pico_spu_snapshot_bytes());
+	assert(!pcsx_pico_spu_snapshot_check(c.record + sound, sound_bytes, saved_cycle));
+	c.record[sound] ^= 1;
+	put32(sd + 12, crc32(0, c.record + sound, sound_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	c.record[sound] ^= 1;
+	put32(sd + 12, crc32(0, c.record + sound, sound_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
 	unsigned memory = snapshot_word(c.record + 112 + 16 + 4);
 	assert(!memcmp(c.record + memory, psxRegs.ptrs.psxM, 0x210000));
 	assert(!memcmp(c.record + memory + 0x210000, psxRegs.ptrs.psxH, 0x10000));
@@ -664,7 +681,7 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id) && !memcmp(&before, &psxRegs, sizeof(before)));
 	for (unsigned i = 0; i < 16; i++) assert(raw[i] == 0xcc && raw[cap + 16 + i] == 0xcc);
 	for (unsigned i = 0; i < 64; i++) assert(c.scratch[-64 + (int)i] == 0xcc && c.scratch[sb + i] == 0xcc);
-	printf("PCSX coordinated nine-section snapshot capture/identity/CRC/cache-tag/GPU/nonmutating inspection passed: PAL=%u media=%d bytes=%zu\n", pal, selected, c.result);
+	printf("PCSX coordinated nine-section snapshot capture/identity/CRC/cache-tag/GPU/SPU/nonmutating inspection passed: PAL=%u media=%d bytes=%zu\n", pal, selected, c.result);
 	free(work); free(raw);
 }
 static unsigned bootstrap_read(void *ctx, uint32_t lba, uint32_t n, void *dst)

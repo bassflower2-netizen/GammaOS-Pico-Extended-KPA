@@ -86,10 +86,14 @@ done
   -include "$root/cores/pcsx-rearmed-pico/gpu_backend_names.h" \
   -c "$src/plugins/dfxvideo/gpulib_if.c" -o "$out/peops.o"
 objects+=("$out/peops.o"); gpu_objects+=("$out/peops.o")
+python3 cores/pcsx-rearmed-pico/prepare_spu_state.py "$src/plugins/dfsound/freeze.c" "$out/spu_freeze_native.c"
 for unit in spu dma registers freeze; do
-  "$compiler" "${arch[@]}" "${common[@]}" \
+  source_path="$src/plugins/dfsound/$unit.c"
+  if [[ "$unit" == spu ]]; then source_path="$out/spu_native.c"; fi
+  if [[ "$unit" == freeze ]]; then source_path="$out/spu_freeze_native.c"; fi
+  "$compiler" "${arch[@]}" -I"$src/plugins/dfsound" "${common[@]}" \
     -include "$root/cores/pcsx-rearmed-pico/spu_backend_names.h" \
-    -c "$src/plugins/dfsound/$unit.c" -o "$out/dfsound_$unit.o"
+    -c "$source_path" -o "$out/dfsound_$unit.o"
   objects+=("$out/dfsound_$unit.o")
   spu_objects+=("$out/dfsound_$unit.o")
 done
@@ -121,6 +125,7 @@ if [[ "$mode" == native ]]; then
   "${prefix}ld" -r "${objects[@]}" -o "$out/pcsx-cpu-NOT-FOR-FLASHING.o"
   "${prefix}nm" -u "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/imports.txt"
   "${prefix}nm" -u "${spu_objects[@]}" > "$out/spu-imports.txt"
+  "${prefix}nm" -u "$out/pcsx_spu.o" > "$out/spu-state-imports.txt"
   "${prefix}nm" -u "${gpu_objects[@]}" > "$out/gpu-imports.txt"
   "${prefix}nm" -u "$out/pcsx_gpu.o" > "$out/gpu-state-imports.txt"
   "${prefix}nm" -u "${font_objects[@]}" > "$out/font-imports.txt"

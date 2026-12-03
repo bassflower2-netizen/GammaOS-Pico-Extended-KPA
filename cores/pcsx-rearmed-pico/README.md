@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `ab02c2e728a8b703be7201069df92502d01ee52d`.
-[Extended run 47064847580](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47064847580)
-passed actual interpreter-cache capture/validation/stale-code replay and coordinated nine-section snapshot capture/inspection, the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `53b0e619ddb5dd59d76680b1def767838cedba48`.
+[Extended run 47070669213](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47070669213)
+passed typed GPU header/GPUREAD/VRAM restore with 16/24-bit/default-mode replay, actual interpreter-cache capture/validation/stale-code replay and coordinated nine-section snapshot capture/inspection, the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -1040,7 +1040,7 @@ callbacks and an existing state transaction reject admission before mutation.
 
 The nine sections contain the actual CPU registers/deadlines, native Config,
 frame counter and interpreter instruction cache; RAM/PIO/HW/generated ROM; real timers; GPU freeze plus GPUREAD latch and VRAM;
-SPU freeze/extra plus sound RAM; HLE service metadata; actual MDEC state;
+SPU freeze/extra, sound RAM and native runtime flags; HLE service metadata; actual MDEC state;
 native pad/card metadata and raw cards plus SIO/pad protocol state; native CD
 identity/cache/bootstrap metadata plus the actual controller. CPU memory LUTs,
 backend workspace pointers and host FAT handles are not serialized. HLE capture
@@ -1057,20 +1057,20 @@ commands or image transfers reject because the existing GPU freeze ABI cannot
 represent that pipeline state. This does not yet promise capture at every
 possible instruction or GPU phase.
 
-The 256-byte `PSN1` header has little-endian version 3, total size, native layout
+The 256-byte `PSN1` header has little-endian version 4, total size, native layout
 cookie, section directory and independent 32-byte build/media identities. The
 frontend must supply identities derived from the actual build and complete
 selected medium; all-zero placeholders reject. Header and each contiguous
 section carry CRC32. Native section payloads are tied to the exact build,
 pointer width and endianness rather than a portable cross-build state ABI.
 Failure invalidates the header and never publishes a length. A successful host
-fixture capture currently occupies 4,684,257 bytes, including the 5,120-byte cache
-and the four-byte GPU read latch.
+fixture capture currently occupies 4,684,277 bytes, including the 5,120-byte cache,
+four-byte GPU read latch and 20-byte native SPU runtime extension.
 
 `pcsx_pico_snapshot_check` inspects framing, independent expected identities,
 section ordering/bounds and CRCs, plus the exact CPU-section length, typed
-cache tags and GPU payload, without calling backend load routines or mutating
-the engine. A
+cache tags, GPU and SPU payloads, without calling backend load routines or
+mutating the engine. SPU inspection uses the saved CPU cycle, not live globals. A
 valid CRC does not validate the remaining backend fields, authenticate a file
 or make arbitrary external bytes safe to restore. There is deliberately no
 complete snapshot restore entry yet. Other payload validators and full in-flight
@@ -1085,7 +1085,7 @@ wrong build/media identities, changed payloads, truncation and a directory
 corruption with a correctly recomputed header CRC. Inspection preserves CPU
 context. All previous device, card, disc, loader and ownership tests remain.
 
-The production-only host link now resolves 216 required exports in 49 objects
+The production-only host link now resolves 225 required exports in 49 objects
 and retains 21 explicit pending host imports. Native inventory requires the
 actual capture participants and checks/uploads `snapshot-imports.txt`, rejecting
 snapshot heap/file/thread dependencies. Local strict host, LK-header/loader,
@@ -1199,6 +1199,74 @@ source pins, syntax, whitespace and modes pass. Actual ARM/native/full KPA
 results follow the push. Existing cores and all 83 upstream hashes are retained.
 No ROM, BIOS, disc or recorded audio is supplied.
 
+## Typed SPU participant, real PCM replay and explicit admission limits
+
+`prepare_spu_state.py` independently verifies the pinned mixer and freeze
+sources before generating either native unit. It retains the actual mixer,
+ADSR, decoder, CDDA and v5 freeze implementation and adds type-aware inspection
+inside the private freeze translation unit. The test layout is extracted from
+those exact private structs; no replacement audio provider is linked. All 83
+upstream hashes remain unchanged. The native v5 load now preserves cycle zero
+and legal terminal ADPCM cursors at the owned RAM's end/mute guard instead of
+folding them into ordinary sound RAM. The terminal one-past-guard cursor also
+requires the saved stop/loop flag before it is accepted.
+
+The native SPU section contains its actual v5 header, exact private-extra length,
+private data and 512 KiB sound RAM, followed by 20 bytes of native runtime data:
+CD-controller mixing volumes, capture-buffer clearing count, dead-channel mask,
+and per-channel start/ignore-loop flags absent from legacy freeze. Container
+version 4 includes this extension and rejects the older incomplete layout.
+Typed inspection checks the exact descriptor/size, private addresses and cursor
+alignment, sample/pitch/interpolation bounds, ADSR state/rates/booleans, sample
+buffer marker, supported CD queue domain and native masks. The played-cycle
+must be within the engine's two-sample rounding window of the independently
+saved CPU cycle. Inspection copies unaligned source data and never calls load.
+The complete container now checks CPU-cache, GPU and SPU data; the remaining
+payload validators and full-machine restore are still pending.
+
+Capture uses an active production write token and caller-owned 64-byte-aligned
+scratch (49,728 bytes for this participant; the coordinator keeps 50,816 bytes).
+The new transaction scratch admission rejects overlap with the whole stream,
+active CPU/GPU/SPU arenas and provider metadata without changing stream position
+or its sticky error. Restore admits the whole source and scratch before reading
+or writing device data, checks all supported fields, copies sound RAM/guard and
+runs the actual register/channel/reverb/CDDA restore. It then restores native
+runtime flags. Bindings remain attached and restore emits no PCM; SPU IRQ
+deadlines may be regenerated, so the eventual complete loader still owns final
+CPU/event reconciliation. Failures after backend mutation require cold reopen.
+
+There are explicit remaining audio-state limits. The legacy v5 XA state omits
+resampler history and can fail to reproduce older queued packets. A machine
+with prior XA history therefore rejects capture; serialized queued XA/repeat
+states reject typed validation. The process-global XA interpolation window is
+reset on native cold open and on restore of a supported pre-XA checkpoint, so
+rewinding from later XA playback cannot contaminate that checkpoint. Full XA
+continuation needs its own complete history/ring extension before general game
+state compatibility can be claimed. CDDA queues that exceed the v5 PCM array's
+capacity also reject capture rather than silently accepting its truncated copy.
+Bounded CDDA queues are retained and have exact stereo replay coverage.
+
+Both FAT16 and FAT32 now exercise the production participant against the real
+engine: exact ADPCM PCM replay after muting/overwriting the live sound RAM;
+queued original CDDA samples and restored controller volume matrix; unaligned
+guarded records; scratch aliases/misalignment; malformed header, private pointer,
+ADSR/sample/rate/clock/mask rejection with byte-identical recapture of the current
+device; callback/active-token admission; short transfers; terminal cursors and
+cycle zero with a fractional CPU lead. Real XA playback and an overlarge CDDA
+queue are specifically rejected without publishing a state. Existing trusted
+v5 replay, DMA4/6, RAM IRQ, clock-wrap and every prior device check remain active.
+All eight NTSC/PAL raw/cooked managed-CD snapshots validate the SPU section and
+CPU timing, and reject a malformed descriptor even with recomputed CRCs.
+
+The production-only host link keeps 49 objects and 21 explicit pending imports,
+resolving 225 required exports. Native inventory requires the real private SPU
+validator/history reset, owned scratch and participant APIs; it checks/uploads
+`spu-state-imports.txt` and rejects state heap/file/thread imports. Local strict
+host, LK-header/loader, production-only link/imports, foreign mixer/freeze
+rejection, syntax, whitespace and modes pass. Actual ARM/native/full KPA results
+follow the push. Existing cores remain built. No ROM, BIOS, disc or recorded
+audio assets are supplied.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -1214,10 +1282,10 @@ machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
 Next: add typed, nonmutating validation for all nine payloads and a checked
-restore coordinator over the version-3 container. Cache and quiescent GPU
-capture/typed validation/component restore are connected; validate SPU, HLE,
-MDEC, SIO/cards, CD and CPU/Config cross-field constraints, then cover pending
-GPU/serial/device phases
+restore coordinator over the version-4 container. Cache, quiescent GPU and the
+supported SPU domain have capture/typed validation/component restore. Add full
+XA history/queues, then validate HLE, MDEC, SIO/cards, CD and CPU/Config cross-field
+constraints and cover pending GPU/serial/device phases
 before claiming complete machine round-trips. Validate lengths, offsets and supported fields before any
 destructive backend load; reject a failed load and cold-reset the machine.
 Preserve

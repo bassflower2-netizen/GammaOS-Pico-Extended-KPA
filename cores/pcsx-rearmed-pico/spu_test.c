@@ -5,6 +5,8 @@
 #include "pcsx_gpu.h"
 #include "pcsx_timing.h"
 #include "pcsx_exe.h"
+#include "pcsx_state.h"
+#include "spu_state_layout.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxhw.h"
@@ -38,8 +40,11 @@ static void capture(void *ctx, const int16_t *samples, unsigned frames)
 		assert(pcsx_pico_timing_reset(0, 0) < 0 && pcsx_pico_timing_restore() < 0);
 		assert(pcsx_pico_boot_exe(p->file, 0, 0) == PS1_EXE_ARGUMENT);
 		assert(pcsx_pico_gpu_close() == PCSX_GPU_BUSY && pcsx_pico_gpu_present() == PCSX_GPU_BUSY);
+		assert(pcsx_pico_spu_snapshot_capture(NULL, NULL, 0) == PCSX_SPU_BUSY);
+		assert(pcsx_pico_spu_snapshot_restore(NULL, 0, NULL, 0) == PCSX_SPU_BUSY);
+		assert(pcsx_pico_state_scratch(NULL, 0) == PCSX_STATE_BUSY);
 		assert(!memcmp(&old, &psxRegs, sizeof(old)) && !memcmp(&config, &Config, sizeof(config)));
-		p->rejected += 8;
+		p->rejected += 11;
 	}
 }
 static void reg16(u32 reg, u16 value) { psxMemWrite16(&psxRegs, reg, value); }
@@ -55,6 +60,56 @@ static void dma_done(void)
 	reg32(0x1f8010f4, 0x10900000u); /* acknowledge DMA4, retain its IRQ enable */
 	reg16(0x1f801070, 0);
 }
+static void snapshot_capture(uint8_t *record, size_t bytes, void *scratch, size_t scratch_bytes)
+{
+	void *token = NULL; size_t used = 123;
+	assert(!pcsx_pico_state_begin(record, bytes, PCSX_STATE_WRITE, &token));
+	assert(pcsx_pico_state_scratch(record, 32) == PCSX_STATE_ARGUMENT);
+	assert(pcsx_pico_state_scratch(&psxRegs, sizeof(psxRegs)) == PCSX_STATE_ARGUMENT);
+	assert(pcsx_pico_spu_snapshot_capture(token, (uint8_t *)scratch + 1, scratch_bytes) == PCSX_SPU_ARGUMENT);
+	assert(pcsx_pico_spu_snapshot_restore(record, bytes, scratch, scratch_bytes) == PCSX_SPU_BUSY);
+	assert(!pcsx_pico_spu_snapshot_capture(token, scratch, scratch_bytes));
+	assert(!pcsx_pico_state_finish(token, &used) && used == bytes);
+	assert(!pcsx_pico_spu_snapshot_check(record, bytes, psxRegs.cycle));
+}
+static void snapshot_rejections(const uint8_t *record, size_t bytes, uint8_t *bad, uint8_t *current,
+	void *scratch, size_t scratch_bytes)
+{
+	size_t at = sizeof(SPUFreeze_t) + 4u;
+	const struct { size_t offset; uint32_t value; } fields[] = {
+		{0, 0x58585858u}, {offsetof(SPUFreeze_t, PluginVersion), 6},
+		{offsetof(SPUFreeze_t, Size), 1}, {sizeof(SPUFreeze_t), 0},
+		{at + offsetof(SPUOSSFreeze_t, pSpuIrq), 0x80000},
+		{at + offsetof(SPUOSSFreeze_t, spuAddr), 0},
+		{at + offsetof(SPUOSSFreeze_t, rvb_cur), 0x40000},
+		{at + offsetof(SPUOSSFreeze_t, s_chan[0].iCurr), 0x80020},
+		{at + offsetof(SPUOSSFreeze_t, s_chan[0].iSBPos), 28},
+		{at + offsetof(SPUOSSFreeze_t, s_chan[0].sinc), 0x7fffffffu},
+		{at + offsetof(SPUOSSFreeze_t, s_chan[0].ADSRX.State), 4},
+		{at + offsetof(SPUOSSFreeze_t, s_chan[0].ADSRX.AttackRate), 128},
+		{at + offsetof(SPUOSSFreeze_t, s_chan[0].SB[63]), 0},
+		{at + offsetof(SPUOSSFreeze_t, cycles_played), psxRegs.cycle + 0x1000000u},
+		{bytes - 4, 1u << 31},
+	};
+	snapshot_capture(current, bytes, scratch, scratch_bytes);
+	for (unsigned i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+		memcpy(bad, record, bytes); memcpy(bad + fields[i].offset, &fields[i].value, 4);
+		psxRegisters before = psxRegs; PcsxConfig config = Config;
+		assert(pcsx_pico_spu_snapshot_check(bad, bytes, psxRegs.cycle) == PCSX_SPU_FORMAT);
+		assert(pcsx_pico_spu_snapshot_restore(bad, bytes, scratch, scratch_bytes) == PCSX_SPU_FORMAT);
+		assert(!memcmp(&before, &psxRegs, sizeof(before)) && !memcmp(&config, &Config, sizeof(config)));
+		snapshot_capture(bad, bytes, scratch, scratch_bytes);
+		assert(!memcmp(bad, current, bytes));
+	}
+}
+static void snapshot_unsupported(uint8_t *record, size_t bytes, void *scratch, size_t scratch_bytes)
+{
+	void *token = NULL; size_t used = 123;
+	memset(record, 0xcc, bytes);
+	assert(!pcsx_pico_state_begin(record, bytes, PCSX_STATE_WRITE, &token));
+	assert(pcsx_pico_spu_snapshot_capture(token, scratch, scratch_bytes) == PCSX_SPU_BUSY);
+	assert(record[0] == 0xcc && !pcsx_pico_state_finish(token, &used) && !used);
+}
 
 void pcsx_probe_spu_test(fat_vol *vol)
 {
@@ -66,12 +121,17 @@ void pcsx_probe_spu_test(fat_vol *vol)
 	int16_t *expected = malloc(sizeof(pcm->samples));
 	SPUFreeze_t *state = calloc(1, sizeof(*state));
 	uint8_t *extra = calloc(1, SPUFREEZE_F2_MAX_SIZE), *saved_ram = malloc(0x80000);
+	size_t state_bytes = pcsx_pico_spu_snapshot_bytes(), scratch_bytes = pcsx_pico_spu_snapshot_scratch_bytes();
+	uint8_t *state_raw = malloc(state_bytes + 33), *work_raw = malloc(scratch_bytes + 192);
+	uint8_t *record = state_raw ? state_raw + 17 : NULL, *bad = malloc(state_bytes), *current = malloc(state_bytes);
+	uint8_t *scratch = (uint8_t *)(((uintptr_t)work_raw + 127u) & ~(uintptr_t)63u);
 	u16 *spu_ram;
 	u32 saved_cycle, next_cycle;
 	unsigned expected_frames, nonzero = 0;
 	uint64_t left = 0, right = 0;
 	fat_file file;
-	assert(raw && pcm && expected && state && extra && saved_ram);
+	assert(raw && pcm && expected && state && extra && saved_ram && state_raw && work_raw && bad && current);
+	memset(state_raw, 0xcc, state_bytes + 33); memset(scratch - 64, 0xcc, scratch_bytes + 128);
 	arena = (uint8_t *)(((uintptr_t)raw + 31u) & ~(uintptr_t)15u);
 	memset(raw, 0xcc, bytes + 64);
 	assert(!pcsx_pico_timing_reset(PSX_TYPE_NTSC, 0));
@@ -125,7 +185,7 @@ void pcsx_probe_spu_test(fat_vol *vol)
 	reg16(0x1f801daa, 0xc000); reg16(0x1f801d88, 1);
 	psxRegs.cycle += 256u * 768u;
 	assert(!pcsx_pico_spu_flush(psxRegs.cycle));
-	assert(pcm->calls == 1 && pcm->frames >= 254 && pcm->frames <= 258 && pcm->rejected == 8);
+	assert(pcm->calls == 1 && pcm->frames >= 254 && pcm->frames <= 258 && pcm->rejected == 11);
 	for (unsigned i = 0; i < pcm->frames; i++) {
 		int l = pcm->samples[i * 2], r = pcm->samples[i * 2 + 1];
 		nonzero += l != 0 || r != 0;
@@ -137,6 +197,14 @@ void pcsx_probe_spu_test(fat_vol *vol)
 	assert(SPU_freeze(1, state, &spu_ram, extra, saved_cycle) == 1);
 	assert(!strcmp(state->PluginName, "PBOSS") && state->PluginVersion == 5);
 	memcpy(saved_ram, spu_ram, 0x80000);
+	snapshot_capture(record, state_bytes, scratch, scratch_bytes);
+	assert(pcsx_pico_spu_snapshot_check(record, state_bytes - 1, saved_cycle) == PCSX_SPU_ARGUMENT);
+	assert(pcsx_pico_spu_snapshot_check(record, state_bytes, saved_cycle + 0x1000000u) == PCSX_SPU_FORMAT);
+	assert(pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch + 1, scratch_bytes) == PCSX_SPU_ARGUMENT);
+	assert(pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes - 1) == PCSX_SPU_ARGUMENT);
+	void *alias = (void *)(((uintptr_t)record + 63u) & ~(uintptr_t)63u);
+	assert(pcsx_pico_spu_snapshot_restore(record, state_bytes, alias, scratch_bytes) == PCSX_SPU_ARGUMENT);
+	assert(pcsx_pico_spu_snapshot_restore(record, state_bytes, psxRegs.ptrs.psxM, scratch_bytes) == PCSX_SPU_ARGUMENT);
 	pcm->frames = pcm->calls = 0; pcm->reenter = 0;
 	next_cycle = saved_cycle + 256u * 768u; psxRegs.cycle = next_cycle;
 	assert(!pcsx_pico_spu_flush(next_cycle));
@@ -147,6 +215,59 @@ void pcsx_probe_spu_test(fat_vol *vol)
 	pcm->frames = pcm->calls = 0; psxRegs.cycle = next_cycle;
 	assert(!pcsx_pico_spu_flush(next_cycle));
 	assert(pcm->frames == expected_frames && !memcmp(expected, pcm->samples, expected_frames * 4u));
+	/* Production restore owns the real sound RAM, ports, channels and flags.
+	 * Reject malformed native fields before mutating a different live device. */
+	psxRegs.cycle = saved_cycle;
+	assert(!pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes));
+	reg16(0x1f801c00, 0); reg16(0x1f801c02, 0); memset(spu_ram, 0, 0x80000);
+	snapshot_rejections(record, state_bytes, bad, current, scratch, scratch_bytes);
+	psxRegisters before = psxRegs; unsigned old_calls = pcm->calls;
+	assert(!pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes));
+	assert(!memcmp(&before, &psxRegs, sizeof(before)) && pcm->calls == old_calls);
+	pcm->frames = pcm->calls = 0; psxRegs.cycle = next_cycle;
+	assert(!pcsx_pico_spu_flush(next_cycle));
+	assert(pcm->frames == expected_frames && !memcmp(expected, pcm->samples, expected_frames * 4u));
+	/* Preserve legal terminal cursors rather than folding them into RAM. */
+	psxRegs.cycle = saved_cycle;
+	for (uint32_t cursor = 0x80000; cursor <= 0x80010; cursor += 16) {
+		memcpy(bad, record, state_bytes);
+		size_t field = sizeof(SPUFreeze_t) + 4u + offsetof(SPUOSSFreeze_t, s_chan[0].iCurr);
+		memcpy(bad + field, &cursor, sizeof(cursor));
+		assert(!pcsx_pico_spu_snapshot_restore(bad, state_bytes, scratch, scratch_bytes));
+		snapshot_capture(current, state_bytes, scratch, scratch_bytes);
+		uint32_t restored; memcpy(&restored, current + field, sizeof(restored)); assert(restored == cursor);
+	}
+	assert(!pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes));
+	psxRegs.cycle = next_cycle;
+	/* Queued original stereo CDDA and its CD-controller mixing matrix replay. */
+	int16_t cd[512 * 2];
+	for (unsigned i = 0; i < 512; i++) { cd[i * 2] = (int16_t)(i * 3); cd[i * 2 + 1] = (int16_t)(-900 + (int)i); }
+	reg16(0x1f801db0, 0x7fff); reg16(0x1f801db2, 0x7fff); reg16(0x1f801daa, 0xc001);
+	SPU_setCDvol(128, 0, 0, 128, psxRegs.cycle);
+	assert(!SPU_playCDDAchannel(cd, sizeof(cd), psxRegs.cycle, 0));
+	saved_cycle = psxRegs.cycle; snapshot_capture(record, state_bytes, scratch, scratch_bytes);
+	pcm->frames = pcm->calls = 0; next_cycle = saved_cycle + 128u * 768u; psxRegs.cycle = next_cycle;
+	assert(!pcsx_pico_spu_flush(next_cycle)); expected_frames = pcm->frames;
+	memcpy(expected, pcm->samples, expected_frames * 4u);
+	SPU_setCDvol(0, 128, 128, 0, psxRegs.cycle); psxRegs.cycle = saved_cycle;
+	assert(!pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes));
+	pcm->frames = pcm->calls = 0; psxRegs.cycle = next_cycle;
+	assert(!pcsx_pico_spu_flush(next_cycle));
+	assert(pcm->frames == expected_frames && !memcmp(expected, pcm->samples, expected_frames * 4u));
+	/* Reject the legacy freeze's CDDA truncation case and XA-history loss. */
+	for (unsigned i = 0; i < 20; i++) assert(!SPU_playCDDAchannel(cd, sizeof(cd), psxRegs.cycle, 0));
+	snapshot_unsupported(bad, state_bytes, scratch, scratch_bytes);
+	psxRegs.cycle = saved_cycle;
+	assert(!pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes));
+	xa_decode_t *xa = calloc(1, sizeof(*xa)); assert(xa);
+	xa->freq = 18900; xa->nsamples = 28; xa->stereo = 1; xa->nbits = 4;
+	SPU_playADPCMchannel(xa, psxRegs.cycle, 1);
+	snapshot_unsupported(bad, state_bytes, scratch, scratch_bytes);
+	assert(!pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes)); free(xa);
+	void *token = NULL; size_t used = 123;
+	assert(!pcsx_pico_state_begin(bad, state_bytes - 1, PCSX_STATE_WRITE, &token));
+	assert(pcsx_pico_spu_snapshot_capture(token, scratch, scratch_bytes) == PCSX_SPU_ENGINE);
+	assert(pcsx_pico_state_finish(token, &used) == PCSX_STATE_BOUNDS && used == 123);
 	psxRegs.interrupt |= (1u << PSXINT_SPUDMA) | (1u << PSXINT_SPU_IRQ) | (1u << PSXINT_SPU_UPDATE);
 	HW_DMA4_CHCR |= SWAP32(0x01000000u);
 	HW_DMA_ICR |= SWAP32((1u << 28) | (1u << 26)); /* DMA4 plus an unrelated DMA2 flag */
@@ -164,6 +285,23 @@ void pcsx_probe_spu_test(fat_vol *vol)
 	psxRegs.cycle += 256u * 768u; assert(!pcsx_pico_spu_flush(psxRegs.cycle));
 	for (unsigned i = 0; i < pcm->frames * 2; i++) assert(pcm->samples[i] == 0);
 	assert(!pcsx_pico_spu_close() && arena[-1] == 0xcc && arena[bytes] == 0xcc);
+	/* A valid saved played-cycle of zero must not become the CPU's fractional
+	 * one-sample lead when the legacy freeze's fallback used to run. */
+	assert(!pcsx_pico_timing_reset(PSX_TYPE_NTSC, 0)); pcm->frames = pcm->calls = 0;
+	assert(!pcsx_pico_spu_open(arena, bytes, capture, pcm)); psxRegs.cycle = 768;
+	snapshot_capture(record, state_bytes, scratch, scratch_bytes);
+	size_t clock_at = sizeof(SPUFreeze_t) + 4u + offsetof(SPUOSSFreeze_t, cycles_played);
+	uint32_t clock; memcpy(&clock, record + clock_at, sizeof(clock)); assert(!clock);
+	psxRegs.cycle += 4u * 768u; assert(!pcsx_pico_spu_flush(psxRegs.cycle)); psxRegs.cycle = 768;
+	assert(!pcsx_pico_spu_snapshot_restore(record, state_bytes, scratch, scratch_bytes));
+	snapshot_capture(current, state_bytes, scratch, scratch_bytes);
+	memcpy(&clock, current + clock_at, sizeof(clock)); assert(!clock);
+	assert(!pcsx_pico_spu_close());
+	for (unsigned i = 0; i < 17; i++) assert(state_raw[i] == 0xcc);
+	for (unsigned i = 0; i < 16; i++) assert(state_raw[17 + state_bytes + i] == 0xcc);
+	for (unsigned i = 0; i < 64; i++) assert(scratch[-64 + (int)i] == 0xcc && scratch[scratch_bytes + i] == 0xcc);
+	puts("PCSX production SPU typed preflight/owned scratch, ADPCM/CDDA exact PCM, terminal/zero-cycle replay, malformed-state rejection and unsupported-XA/large-queue admission passed");
 	printf("PCSX real SPU ADPCM/stereo, DMA4/6, RAM IRQ and state replay passed: %u nonzero frames, %zu workspace bytes\n", nonzero, bytes);
+	free(current); free(bad); free(work_raw); free(state_raw);
 	free(saved_ram); free(extra); free(state); free(expected); free(pcm); free(raw);
 }
