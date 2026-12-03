@@ -5,6 +5,7 @@
 #include "pcsx_spu.h"
 #include "pcsx_exe.h"
 #include "pcsx_timing.h"
+#include "pcsx_state.h"
 #include "probe_services.h"
 #include "../../emu/gba/fat_wr.h"
 #include "r3000a.h"
@@ -24,6 +25,8 @@ struct video_capture {
 	void *arena, *spu_arena;
 	size_t bytes, spu_bytes;
 	fat_file *file;
+	const uint8_t *state;
+	size_t state_bytes;
 };
 static void put32(uint8_t *p, u32 v)
 { p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24); }
@@ -52,8 +55,10 @@ static void frame_output(void *ctx, const struct pcsx_pico_frame *f)
 	assert(pcsx_pico_spu_open(p->spu_arena, p->spu_bytes, NULL, NULL) == PCSX_SPU_BUSY);
 	assert(pcsx_pico_timing_reset(0, 0) < 0 && pcsx_pico_timing_restore() < 0);
 	assert(pcsx_pico_boot_exe(p->file, 0, 0) == PS1_EXE_ARGUMENT);
+	assert(pcsx_pico_gpu_snapshot_capture(NULL) == PCSX_GPU_BUSY);
+	assert(pcsx_pico_gpu_snapshot_restore(p->state, p->state_bytes) == PCSX_GPU_BUSY);
 	assert(!memcmp(&old, &psxRegs, sizeof(old)) && !memcmp(&config, &Config, sizeof(config)));
-	p->rejections += 9;
+	p->rejections += 11;
 }
 struct audio_capture { unsigned frames, nonzero; };
 static void audio_output(void *ctx, const int16_t *samples, unsigned frames)
@@ -102,6 +107,44 @@ static void gp0(u32 value) { psxMemWrite32(&psxRegs, 0x1f801810, value); }
 static void gp1(u32 value) { psxMemWrite32(&psxRegs, 0x1f801814, value); }
 static u16 pixel(const struct video_capture *v, unsigned x, unsigned y)
 { return v->pixels[y * 1024 + x] & 0x7fff; }
+static void snapshot_capture(uint8_t *record, size_t bytes)
+{
+	void *token = NULL; size_t used = 123;
+	assert(!pcsx_pico_state_begin(record, bytes, PCSX_STATE_WRITE, &token));
+	assert(pcsx_pico_gpu_snapshot_restore(record, bytes) == PCSX_GPU_BUSY);
+	assert(!pcsx_pico_gpu_snapshot_capture(token));
+	assert(!pcsx_pico_state_finish(token, &used) && used == bytes);
+	assert(!pcsx_pico_gpu_snapshot_check(record, bytes));
+}
+static void snapshot_rejections(uint8_t *record, uint8_t *work, uint8_t *current, size_t bytes)
+{
+	const struct { size_t offset; uint32_t value; } bad[] = {
+		{offsetof(GPUFreeze_t, ulFreezeVersion), 2},
+		{offsetof(GPUFreeze_t, ulStatus), 1u << 27},
+		{offsetof(GPUFreeze_t, ulControl) + 20u * 4u, 1},
+		{offsetof(GPUFreeze_t, ulControl) + 3u * 4u, 0x08000000u},
+		{offsetof(GPUFreeze_t, ulControl) + 0xe1u * 4u, 0xe2000000u},
+	};
+	snapshot_capture(current, bytes);
+	for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+		memcpy(work, record, bytes); memcpy(work + bad[i].offset, &bad[i].value, 4);
+		psxRegisters before = psxRegs; PcsxConfig config = Config;
+		assert(pcsx_pico_gpu_snapshot_check(work, bytes) == PCSX_GPU_FORMAT);
+		assert(pcsx_pico_gpu_snapshot_restore(work, bytes) == PCSX_GPU_FORMAT);
+		assert(!memcmp(&before, &psxRegs, sizeof(before)) && !memcmp(&config, &Config, sizeof(config)));
+		snapshot_capture(work, bytes); assert(!memcmp(work, current, bytes));
+	}
+}
+static void snapshot_pending(uint8_t *work, size_t bytes)
+{
+	void *token = NULL; size_t used = 123;
+	psxRegisters before = psxRegs;
+	assert(pcsx_pico_gpu_snapshot_restore(work, bytes) == PCSX_GPU_BUSY);
+	assert(!pcsx_pico_state_begin(work, bytes, PCSX_STATE_WRITE, &token));
+	assert(pcsx_pico_gpu_snapshot_capture(token) == PCSX_GPU_BUSY);
+	assert(!pcsx_pico_state_finish(token, &used) && !used);
+	assert(!memcmp(&before, &psxRegs, sizeof(before)));
+}
 
 void pcsx_probe_gpu_test(fat_vol *vol)
 {
@@ -111,8 +154,12 @@ void pcsx_probe_gpu_test(fat_vol *vol)
 	struct audio_capture audio = {0};
 	uint16_t *saved = malloc(0x100000), *gold = malloc(sizeof(v->pixels)), *vram;
 	GPUFreeze_t state = {0};
+	size_t state_bytes = pcsx_pico_gpu_snapshot_bytes();
+	uint8_t *state_raw = malloc(state_bytes + 33), *work = malloc(state_bytes), *current = malloc(state_bytes);
+	uint8_t *record = state_raw ? state_raw + 17 : NULL; /* deliberately unaligned */
 	fat_file file;
-	assert(raw && spu_raw && v && saved && gold);
+	assert(raw && spu_raw && v && saved && gold && state_raw && work && current);
+	memset(state_raw, 0xcc, state_bytes + 33); v->state_bytes = state_bytes;
 	v->arena = (void *)(((uintptr_t)raw + 127u) & ~(uintptr_t)63u); v->bytes = bytes;
 	v->spu_arena = (void *)(((uintptr_t)spu_raw + 31u) & ~(uintptr_t)15u); v->spu_bytes = spu_bytes;
 	v->file = &file; program(vol, &file);
@@ -165,6 +212,14 @@ void pcsx_probe_gpu_test(fat_vol *vol)
 	assert(pixel(v,160,17) == 0x7c00 && pixel(v,161,17) == 0x7fff);
 	assert(GPU_freeze(1, &state, &vram) == 1);
 	memcpy(saved, vram, 0x100000); memcpy(gold, v->pixels, sizeof(v->pixels));
+	gp1(0x10000007u); assert(psxMemRead32(&psxRegs, 0x1f801810) == 2);
+	snapshot_capture(record, state_bytes); v->state = record;
+	assert(pcsx_pico_gpu_snapshot_capture(NULL) == PCSX_GPU_ARGUMENT);
+	assert(pcsx_pico_gpu_snapshot_check(record, state_bytes - 1) == PCSX_GPU_ARGUMENT);
+	assert(pcsx_pico_gpu_snapshot_restore(record, state_bytes - 1) == PCSX_GPU_ARGUMENT);
+	assert(pcsx_pico_gpu_snapshot_restore(vram, state_bytes) == PCSX_GPU_ARGUMENT);
+	assert(pcsx_pico_gpu_snapshot_restore(&Config, state_bytes) == PCSX_GPU_ARGUMENT);
+	assert(pcsx_pico_gpu_snapshot_check((void *)((uintptr_t)-64), state_bytes) == PCSX_GPU_ARGUMENT);
 	/* Native 24-bit bytes pass through the checked callback without conversion. */
 	gp0(0xa0000000u); gp0(256u<<16); gp0((1u<<16)|3u); gp0(0x44332211u); gp0(0x00006655u);
 	gp1(0x08000011u); gp1(0x05040000u); assert(!pcsx_pico_gpu_present());
@@ -174,10 +229,37 @@ void pcsx_probe_gpu_test(fat_vol *vol)
 	memset(vram, 0, 0x100000); memcpy(vram, saved, 0x100000);
 	assert(GPU_freeze(0, &state, &vram) == 1 && !pcsx_pico_gpu_present());
 	assert(!v->bgr24 && !memcmp(gold, v->pixels, sizeof(v->pixels)));
+	/* Production restore owns VRAM, the read latch and output-cache reset.
+	 * Reject malformed headers before touching a deliberately different GPU. */
+	gp1(0x08000011u); gp1(0x05040000u); gp1(0x10000003u);
+	assert(psxMemRead32(&psxRegs, 0x1f801810) == 0);
+	memset(vram, 0, 0x100000);
+	snapshot_rejections(record, work, current, state_bytes);
+	psxRegisters before = psxRegs; PcsxConfig config = Config; unsigned calls = v->calls;
+	assert(!pcsx_pico_gpu_snapshot_restore(record, state_bytes));
+	assert(!memcmp(&before, &psxRegs, sizeof(before)) && !memcmp(&config, &Config, sizeof(config)) && v->calls == calls);
+	assert(psxMemRead32(&psxRegs, 0x1f801810) == 2 && !pcsx_pico_gpu_present());
+	assert(!v->bgr24 && !memcmp(gold, v->pixels, sizeof(v->pixels)));
+	/* Round-trip the native 24-bit mode and exact pixels through this API too. */
+	gp0(0xa0000000u); gp0(256u<<16); gp0((1u<<16)|3u); gp0(0x44332211u); gp0(0x00006655u);
+	gp1(0x08000011u); gp1(0x05040000u); assert(!pcsx_pico_gpu_present());
+	snapshot_capture(work, state_bytes);
+	assert(!pcsx_pico_gpu_snapshot_restore(record, state_bytes) && !pcsx_pico_gpu_present());
+	assert(!pcsx_pico_gpu_snapshot_restore(work, state_bytes) && !pcsx_pico_gpu_present());
+	assert(v->bgr24 && !memcmp(v->first_bytes, rgb24, sizeof(rgb24)));
+	assert(!pcsx_pico_gpu_snapshot_restore(record, state_bytes) && !pcsx_pico_gpu_present());
+	assert(!v->bgr24 && !memcmp(gold, v->pixels, sizeof(v->pixels)));
+	void *token = NULL; size_t used = 123;
+	assert(!pcsx_pico_state_begin(work, sizeof(GPUFreeze_t) + 4u, PCSX_STATE_WRITE, &token));
+	assert(pcsx_pico_gpu_snapshot_capture(token) == PCSX_GPU_ENGINE);
+	assert(pcsx_pico_state_finish(token, &used) == PCSX_STATE_BOUNDS && used == 123);
+	/* Partial commands/transfers must not be silently discarded by restore. */
+	gp0(0x60ffffffu); snapshot_pending(work, state_bytes); gp1(0x01000000u);
 	assert(!pcsx_pico_spu_close());
 	assert(pcsx_pico_spu_open(v->arena, spu_bytes, audio_output, &audio) == PCSX_SPU_ARGUMENT);
 	/* Close a partial image upload with a pending GPU DMA, retain DMA4's flag. */
 	gp0(0xa0000000u); gp0(0); gp0((16u<<16)|16u); gp0(0x12345678u);
+	snapshot_pending(work, state_bytes);
 	HW_DMA2_CHCR |= SWAP32(0x01000000u); HW_DMA_ICR |= SWAP32((1u<<26)|(1u<<28));
 	psxRegs.interrupt |= 1u << PSXINT_GPUDMA;
 	assert(!pcsx_pico_gpu_close() && !pcsx_pico_gpu_close());
@@ -187,8 +269,18 @@ void pcsx_probe_gpu_test(fat_vol *vol)
 	assert(!pcsx_pico_gpu_open(v->arena, bytes, frame_output, v));
 	assert(GPU_freeze(1, &state, &vram) == 1);
 	for (unsigned i = 0; i < 1024u*512u; i++) assert(vram[i] == 0);
+	/* Unwritten GP1 ranges represent the real reset defaults, not zero ranges. */
+	gp1(0x03000000u); assert(!pcsx_pico_gpu_present() && v->w == 256 && v->h == 240);
+	snapshot_capture(work, state_bytes);
+	gp1(0x08000001u); gp1(0x06c60260u); gp1(0x07040010u); vram[0] = 0x7fff;
+	assert(!pcsx_pico_gpu_snapshot_restore(work, state_bytes) && !pcsx_pico_gpu_present());
+	assert(v->w == 256 && v->h == 240 && !v->bgr24 && pixel(v, 0, 0) == 0);
 	assert(!pcsx_pico_gpu_close()); pcsx_probe_allow_frames(0);
+	for (unsigned i = 0; i < 17; i++) assert(state_raw[i] == 0xcc);
+	for (unsigned i = 0; i < 16; i++) assert(state_raw[17 + state_bytes + i] == 0xcc);
 	printf("PCSX real MIPS GPU/SPU, primitives/texture/DMA2/24-bit/state replay passed: %u frame callbacks, %u nonzero audio samples\n",v->calls,audio.nonzero);
-	assert(v->rejections == v->calls * 9);
+	puts("PCSX production GPU header/GP0/VRAM restore, malformed-state rejection, pending-transfer guards and 16/24-bit/reset-mode replay passed");
+	assert(v->rejections == v->calls * 11);
+	free(current); free(work); free(state_raw);
 	free(gold); free(saved); free(v); free(spu_raw); free(raw);
 }

@@ -22,10 +22,8 @@
 
 #define HEADER PCSX_SNAPSHOT_HEADER_BYTES
 #define DIR 112u
-#define GPU_OFFSET 0u
 #define SPU_OFFSET 1088u
 #define EXTRA_OFFSET 1664u
-typedef char snapshot_gpu_scratch_fits[(sizeof(GPUFreeze_t) <= SPU_OFFSET) ? 1 : -1];
 typedef char snapshot_spu_scratch_fits[(sizeof(SPUFreeze_t) <= EXTRA_OFFSET - SPU_OFFSET) ? 1 : -1];
 size_t pcsx_pico_snapshot_scratch_bytes(void) { return EXTRA_OFFSET + SPUFREEZE_F2_MAX_SIZE; }
 static uint32_t get(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -71,7 +69,7 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 	size_t end = HEADER;
 	if (bytes < HEADER || bytes > PCSX_STATE_MAX_BYTES || !range(buffer, bytes) || !identity_ok(id) ||
 		overlap(buffer, bytes, id, sizeof(*id))) return PCSX_SNAPSHOT_ARGUMENT;
-	if (memcmp(p, "PSN1", 4) || get(p + 4) != 2 || get(p + 8) != HEADER || get(p + 12) != bytes ||
+	if (memcmp(p, "PSN1", 4) || get(p + 4) != 3 || get(p + 8) != HEADER || get(p + 12) != bytes ||
 		get(p + 16) != PCSX_SNAPSHOT_SECTIONS || get(p + 20) != layout() || get(p + 24) != header_crc(p) || get(p + 28))
 		return PCSX_SNAPSHOT_FORMAT;
 	for (unsigned i = 96; i < DIR; i++) if (p[i]) return PCSX_SNAPSHOT_FORMAT;
@@ -83,6 +81,7 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 			return PCSX_SNAPSHOT_FORMAT;
 		if (i == 0 && (n != offsetof(psxRegisters, ptrs) + sizeof(Config) + sizeof(frame_counter) + PCSX_CACHE_BYTES ||
 			pcsx_pico_cache_check(p + at + n - PCSX_CACHE_BYTES, PCSX_CACHE_BYTES))) return PCSX_SNAPSHOT_FORMAT;
+		if (i == 3 && pcsx_pico_gpu_snapshot_check(p + at, n)) return PCSX_SNAPSHOT_FORMAT;
 		end += n;
 	}
 	return end == bytes ? PCSX_SNAPSHOT_OK : PCSX_SNAPSHOT_FORMAT;
@@ -93,9 +92,8 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 	uint8_t header[HEADER] = {0}, *out = buffer, *work = scratch;
 	struct pcsx_pico_snapshot_id identity;
 	void *token = NULL;
-	uint16_t *vram = NULL, *sound_ram = NULL;
+	uint16_t *sound_ram = NULL;
 	size_t required = pcsx_pico_snapshot_scratch_bytes(), length = 0;
-	GPUFreeze_t *gpu = scratch;
 	SPUFreeze_t *spu = (SPUFreeze_t *)(work ? work + SPU_OFFSET : NULL);
 	uint32_t extra;
 	int rc = PCSX_SNAPSHOT_ENGINE;
@@ -119,8 +117,7 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 	memset(scratch, 0, required);
 	if (!write_bytes(token, header, sizeof(header))) goto failed;
 	psxCpu->Notify(R3000ACPU_NOTIFY_BEFORE_SAVE, NULL);
-	if (pcsx_pico_spu_capture(spu, &sound_ram, work + EXTRA_OFFSET, psxRegs.cycle) ||
-		pcsx_pico_gpu_capture(gpu, &vram) || !sound_ram || !vram) goto failed;
+	if (pcsx_pico_spu_capture(spu, &sound_ram, work + EXTRA_OFFSET, psxRegs.cycle) || !sound_ram) goto failed;
 	if (spu->Size < sizeof(*spu) + 0x80000u || spu->Size - sizeof(*spu) - 0x80000u > SPUFREEZE_F2_MAX_SIZE) goto failed;
 	extra = spu->Size - sizeof(*spu) - 0x80000u;
 	for (unsigned i = 0; i < PCSX_SNAPSHOT_SECTIONS; i++) {
@@ -136,7 +133,7 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 				!write_bytes(token, psxRegs.ptrs.psxR, 0x80000)) goto failed;
 			break;
 		case 2: if (psxRcntFreeze(token, 1)) goto failed; break;
-		case 3: if (!write_bytes(token, gpu, sizeof(*gpu)) || !write_bytes(token, vram, 0x100000)) goto failed; break;
+		case 3: if (pcsx_pico_gpu_snapshot_capture(token)) goto failed; break;
 		case 4:
 			if (!write_bytes(token, spu, sizeof(*spu)) || !write_bytes(token, &extra, sizeof(extra)) ||
 				!write_bytes(token, work + EXTRA_OFFSET, extra) || !write_bytes(token, sound_ram, 0x80000)) goto failed;
@@ -154,7 +151,7 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 	}
 	long end = SaveFuncs.seek(token, 0, 1);
 	if (end < 0) goto failed;
-	memcpy(header, "PSN1", 4); put(header + 4, 2); put(header + 8, HEADER); put(header + 12, (uint32_t)end);
+	memcpy(header, "PSN1", 4); put(header + 4, 3); put(header + 8, HEADER); put(header + 12, (uint32_t)end);
 	put(header + 16, PCSX_SNAPSHOT_SECTIONS); put(header + 20, layout()); memcpy(header + 32, &identity, sizeof(identity));
 	put(header + 24, header_crc(header));
 	if (SaveFuncs.seek(token, 0, 0) != 0 || !write_bytes(token, header, sizeof(header))) goto failed;

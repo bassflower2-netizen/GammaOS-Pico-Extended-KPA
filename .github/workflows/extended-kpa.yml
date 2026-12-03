@@ -69,6 +69,7 @@ jobs:
             ${{ runner.temp }}/ps1-probe/imports.txt
             ${{ runner.temp }}/ps1-probe/spu-imports.txt
             ${{ runner.temp }}/ps1-probe/gpu-imports.txt
+            ${{ runner.temp }}/ps1-probe/gpu-state-imports.txt
             ${{ runner.temp }}/ps1-probe/font-imports.txt
             ${{ runner.temp }}/ps1-probe/bios-imports.txt
             ${{ runner.temp }}/ps1-probe/memory-imports.txt

@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `07b8c9bfdc27d63353ce311c0c7cbf9c30cd1817`.
-[Extended run 47062649296](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47062649296)
-passed coordinated nine-section snapshot capture/inspection, the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `ab02c2e728a8b703be7201069df92502d01ee52d`.
+[Extended run 47064847580](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47064847580)
+passed actual interpreter-cache capture/validation/stale-code replay and coordinated nine-section snapshot capture/inspection, the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -1039,7 +1039,7 @@ introduced. Active transfers retain the existing CPU lease. Runtime/device
 callbacks and an existing state transaction reject admission before mutation.
 
 The nine sections contain the actual CPU registers/deadlines, native Config,
-frame counter and interpreter instruction cache; RAM/PIO/HW/generated ROM; real timers; GPU freeze plus VRAM;
+frame counter and interpreter instruction cache; RAM/PIO/HW/generated ROM; real timers; GPU freeze plus GPUREAD latch and VRAM;
 SPU freeze/extra plus sound RAM; HLE service metadata; actual MDEC state;
 native pad/card metadata and raw cards plus SIO/pad protocol state; native CD
 identity/cache/bootstrap metadata plus the actual controller. CPU memory LUTs,
@@ -1057,18 +1057,20 @@ commands or image transfers reject because the existing GPU freeze ABI cannot
 represent that pipeline state. This does not yet promise capture at every
 possible instruction or GPU phase.
 
-The 256-byte `PSN1` header has little-endian version 2, total size, native layout
+The 256-byte `PSN1` header has little-endian version 3, total size, native layout
 cookie, section directory and independent 32-byte build/media identities. The
 frontend must supply identities derived from the actual build and complete
 selected medium; all-zero placeholders reject. Header and each contiguous
 section carry CRC32. Native section payloads are tied to the exact build,
 pointer width and endianness rather than a portable cross-build state ABI.
 Failure invalidates the header and never publishes a length. A successful host
-fixture capture currently occupies 4,684,253 bytes, including the 5,120-byte cache.
+fixture capture currently occupies 4,684,257 bytes, including the 5,120-byte cache
+and the four-byte GPU read latch.
 
 `pcsx_pico_snapshot_check` inspects framing, independent expected identities,
-section ordering/bounds and CRCs, plus the exact CPU-section length and typed
-cache tags, without calling backend load routines or mutating the engine. A
+section ordering/bounds and CRCs, plus the exact CPU-section length, typed
+cache tags and GPU payload, without calling backend load routines or mutating
+the engine. A
 valid CRC does not validate the remaining backend fields, authenticate a file
 or make arbitrary external bytes safe to restore. There is deliberately no
 complete snapshot restore entry yet. Other payload validators and full in-flight
@@ -1083,7 +1085,7 @@ wrong build/media identities, changed payloads, truncation and a directory
 corruption with a correctly recomputed header CRC. Inspection preserves CPU
 context. All previous device, card, disc, loader and ownership tests remain.
 
-The production-only host link now resolves 212 required exports in 49 objects
+The production-only host link now resolves 216 required exports in 49 objects
 and retains 21 explicit pending host imports. Native inventory requires the
 actual capture participants and checks/uploads `snapshot-imports.txt`, rejecting
 snapshot heap/file/thread dependencies. Local strict host, LK-header/loader,
@@ -1139,6 +1141,64 @@ all five actual cache APIs and uploads `cache-imports.txt`; heap, file or thread
 imports in the participant reject. ARM/native/full KPA results follow the push.
 No ROM, BIOS, disc or recorded audio is supplied.
 
+## Typed GPU state participant and real renderer replay
+
+The production GPU binding now captures/checks/restores its own native section:
+the actual 1,032-byte GPUFreeze header, four-byte GPUREAD (`gpu.gp0`) latch and
+1 MiB of real VRAM. The legacy plugin freeze omitted the latch, so its header
+and pixels alone could not reproduce a subsequent GPU information/data read.
+Snapshot framing version 3 now includes it and rejects the earlier incomplete
+layout. The coordinator uses the production participant instead of open-coded
+VRAM writes. Caller scratch requirements stay unchanged at 50,816 bytes.
+
+The nonmutating GPU check requires the exact 1,049,612-byte native payload,
+freeze version 1, no active-image-read flag, canonical unused header words and
+matching GP1/drawing-register command slots. Native register values and VRAM
+are emulated data, never serialized backend pointers. Source alignment is not
+required. The complete container's inspector now calls this check as well as
+the CPU-cache validator; a malformed GPU header rejects even with correctly
+recomputed section/header CRCs. Other participant/CPU cross-field validators,
+complete load orchestration and arbitrary external-file safety remain pending.
+
+Restore is a same-build component participant for that future coordinator.
+It requires an owned parked interpreter and open fault-free GPU, admits the
+whole disjoint source through existing ownership/metadata checks, and validates
+all header fields before changing GPU state. Runtime/CD/device callbacks and
+active state transactions reject. Current pending primitive commands and image
+transfers also reject; this still does not support saves/loads at arbitrary
+GPU pipeline phases. Invalid admissions/headers preserve the current GPU/CPU.
+A backend ENGINE failure after mutation requires discard/cold reopen.
+
+A successful restore resets the quiescent GPU, clears its bound overdraw/front
+guards, copies actual VRAM, replays the real freeze/control/renderer path and
+restores the complete raw GP1 array and GPUREAD latch. Reset's unwritten GP1
+range sentinels must reconstruct the actual 256x240 defaults; replaying them as
+explicit zero ranges would lose the display. The wrapper reconstructs those
+defaults while preserving the original raw sentinels. Derived output caches
+are invalidated so the next explicit present delivers restored dimensions,
+format or blanking. No frame is emitted during restore and CPU/Config are not
+changed. The production path has no heap, file or render-thread dependency.
+
+The original MIPS graphics/sound regression retains its primitive, texture,
+DMA2, clipping, readback and original trusted plugin replay checks. It now also
+round-trips through production state transport and the new GPU participant:
+full 16-bit pixel comparison after changing VRAM/mode, exact 24-bit sample bytes,
+GPUREAD information value 2 after changing it to 0, and a cold-default 256x240
+round-trip. Unaligned guarded records, malformed version/transfer/unused-word/
+GP1/drawing-register fields, source aliases, short records/writes, active state
+transactions, output callbacks, partial commands and partial image uploads are
+checked. Rejected headers leave an independently recaptured current device
+byte-identical. Both FAT16 and FAT32 run all these checks. All eight NTSC/PAL
+raw/cooked multi-file coordinated captures also validate the typed GPU section.
+
+The production-only host link keeps 49 objects and 21 explicit pending imports
+while resolving 216 required exports. Native inventory requires all four GPU
+state APIs and checks/uploads `gpu-state-imports.txt`; heap/file/thread imports
+in the binding reject. Local strict host, LK-header/loader, production-only link,
+source pins, syntax, whitespace and modes pass. Actual ARM/native/full KPA
+results follow the push. Existing cores and all 83 upstream hashes are retained.
+No ROM, BIOS, disc or recorded audio is supplied.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -1154,9 +1214,10 @@ machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
 Next: add typed, nonmutating validation for all nine payloads and a checked
-restore coordinator over the version-2 container. Cache capture, tag validation
-and component restore are now connected; validate the other payloads and the
-CPU/Config cross-field constraints, then cover pending GPU/serial/device phases
+restore coordinator over the version-3 container. Cache and quiescent GPU
+capture/typed validation/component restore are connected; validate SPU, HLE,
+MDEC, SIO/cards, CD and CPU/Config cross-field constraints, then cover pending
+GPU/serial/device phases
 before claiming complete machine round-trips. Validate lengths, offsets and supported fields before any
 destructive backend load; reject a failed load and cold-reset the machine.
 Preserve

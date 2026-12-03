@@ -2,6 +2,10 @@
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
 #include "pcsx_cd.h"
+#include "pcsx_bios.h"
+#include "pcsx_memory.h"
+#include "pcsx_runtime.h"
+#include "pcsx_state.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxhw.h"
@@ -162,14 +166,99 @@ int pcsx_pico_gpu_present(void)
 	vblank(1, frame_counter & 1u);
 	return fault ? PCSX_GPU_ENGINE : PCSX_GPU_OK;
 }
+static int state_blocked(void)
+{
+	return busy || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() ||
+		pcsx_pico_spu_state() == PCSX_SPU_TRANSITION || pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION;
+}
 int pcsx_pico_gpu_capture(struct GPUFreeze *header, uint16_t **vram)
 {
 	long rc;
-	if (busy || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION || gpu.cmd_len || gpu.dma.h) return PCSX_GPU_BUSY;
+	if (state_blocked() || gpu.cmd_len || gpu.dma.h) return PCSX_GPU_BUSY;
 	if (!live || !header || !vram) return PCSX_GPU_ARGUMENT;
 	busy = 1; header->ulFreezeVersion = 1;
 	rc = pcsx_backend_GPUfreeze(1, header, vram); busy = 0;
 	return rc == 1 && !fault ? PCSX_GPU_OK : PCSX_GPU_ENGINE;
+}
+size_t pcsx_pico_gpu_snapshot_bytes(void) { return sizeof(GPUFreeze_t) + sizeof(uint32_t) + 0x100000u; }
+static int header_check(const GPUFreeze_t *h)
+{
+	if (h->ulFreezeVersion != 1 || (h->ulStatus & PSX_GPU_STATUS_IMG)) return PCSX_GPU_FORMAT;
+	for (unsigned i = 0; i < 256; i++) {
+		uint32_t r = h->ulControl[i];
+		if (i < 16) {
+			/* Reset leaves registers unwritten, except display-disable=1.
+			 * Written registers carry their actual GP1 command byte. */
+			if (r && !(i == 3 && r == 1) && (r >> 24) != i) return PCSX_GPU_FORMAT;
+		} else if (i >= 0xe0 && i < 0xe8) {
+			if ((r >> 24) != i) return PCSX_GPU_FORMAT;
+		} else if (r) return PCSX_GPU_FORMAT; /* canonical zeroed unused words */
+	}
+	return PCSX_GPU_OK;
+}
+int pcsx_pico_gpu_snapshot_check(const void *buffer, size_t bytes)
+{
+	GPUFreeze_t h;
+	if (!buffer || bytes != pcsx_pico_gpu_snapshot_bytes() || bytes > (uintptr_t)-1 - (uintptr_t)buffer)
+		return PCSX_GPU_ARGUMENT;
+	memcpy(&h, buffer, sizeof(h)); /* no alignment requirement on caller bytes */
+	return header_check(&h);
+}
+int pcsx_pico_gpu_snapshot_capture(void *token)
+{
+	GPUFreeze_t h = {0};
+	uint16_t *vram = NULL;
+	uint32_t gp0;
+	if (state_blocked() || gpu.cmd_len || gpu.dma.h) return PCSX_GPU_BUSY;
+	if (!live || !token || !pcsx_pico_state_live() || psxCpu != &psxInt ||
+		pcsx_pico_memory_state() != PCSX_MEMORY_OPEN) return PCSX_GPU_ARGUMENT;
+	int rc = pcsx_pico_gpu_capture(&h, &vram);
+	if (rc) return rc;
+	if (header_check(&h)) return PCSX_GPU_FORMAT;
+	gp0 = gpu.gp0; /* GPUfreeze omits the GPUREAD information/data latch */
+	if (SaveFuncs.write(token, &h, sizeof(h)) != (int)sizeof(h) ||
+		SaveFuncs.write(token, &gp0, sizeof(gp0)) != (int)sizeof(gp0) ||
+		SaveFuncs.write(token, vram, 0x100000u) != 0x100000) return PCSX_GPU_ENGINE;
+	return PCSX_GPU_OK;
+}
+int pcsx_pico_gpu_snapshot_restore(const void *buffer, size_t bytes)
+{
+	GPUFreeze_t h, saved;
+	uint32_t gp0;
+	uint16_t *vram = NULL;
+	void *token = NULL;
+	if (state_blocked() || pcsx_pico_state_live() || gpu.cmd_len || gpu.dma.h) return PCSX_GPU_BUSY;
+	if (!live || !buffer || bytes != pcsx_pico_gpu_snapshot_bytes() || psxCpu != &psxInt ||
+		pcsx_pico_memory_state() != PCSX_MEMORY_OPEN) return PCSX_GPU_ARGUMENT;
+	if (fault) return PCSX_GPU_ENGINE;
+	/* Admit the whole source before reading fields; aliases of live CPU/GPU/
+	 * SPU/provider memory must not bypass the production transport's guards. */
+	if (pcsx_pico_state_begin((void *)buffer, bytes, PCSX_STATE_READ, &token)) return PCSX_GPU_ARGUMENT;
+	if (pcsx_pico_state_abort(token)) return PCSX_GPU_BUSY;
+	int rc = pcsx_pico_gpu_snapshot_check(buffer, bytes);
+	if (rc) return rc;
+	memcpy(&h, buffer, sizeof(h)); saved = h;
+	memcpy(&gp0, (const uint8_t *)buffer + sizeof(h), sizeof(gp0));
+	/* Untouched reset registers have zero sentinels. The legacy freeze load
+	 * would turn those into explicit zero display ranges and lose reset's
+	 * 256x240 defaults. Rebuild the actual defaults, retain the raw sentinels. */
+	if (!h.ulControl[6]) h.ulControl[6] = 0x06c00200u;
+	if (!h.ulControl[7]) h.ulControl[7] = 0x07040010u;
+	busy = 1;
+	pcsx_backend_GPUwriteStatus(0); /* quiescent reset, preserves bound workspace/callbacks */
+	memset(workspace, 0, VRAM_WORK_BYTES);
+	memcpy(gpu.vram, (const uint8_t *)buffer + sizeof(h) + sizeof(gp0), 0x100000u);
+	long result = pcsx_backend_GPUfreeze(0, &h, &vram);
+	if (result != 1 || vram != gpu.vram) { fault = 1; busy = 0; return PCSX_GPU_ENGINE; }
+	memcpy(gpu.regs, saved.ulControl, sizeof(gpu.regs));
+	gpu.gp0 = gp0;
+	/* Derived output caches belong to the live binding, never to the file.
+	 * Force the first explicit present to deliver the restored mode/view. */
+	gpu.state.fb_dirty = gpu.state.fb_dirty_display_area = gpu.state.dims_changed = 1;
+	gpu.state.blanked = 0; gpu.state.old_interlace = 0;
+	gpu.state.w_out_old = gpu.state.h_out_old = 0;
+	busy = 0;
+	return fault ? PCSX_GPU_ENGINE : PCSX_GPU_OK;
 }
 
 int pcsx_pico_gpu_close(void)

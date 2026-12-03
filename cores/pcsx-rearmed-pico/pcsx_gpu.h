@@ -4,7 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { PCSX_GPU_OK = 0, PCSX_GPU_ARGUMENT = -1, PCSX_GPU_BUSY = -2, PCSX_GPU_ENGINE = -3 };
+enum { PCSX_GPU_OK = 0, PCSX_GPU_ARGUMENT = -1, PCSX_GPU_BUSY = -2, PCSX_GPU_ENGINE = -3,
+	PCSX_GPU_FORMAT = -4 };
 enum { PCSX_GPU_CLOSED = 0, PCSX_GPU_OPEN = 1, PCSX_GPU_TRANSITION = 2 };
 struct pcsx_pico_frame {
 	const uint8_t *pixels; /* NULL for blanking; otherwise native PS1 pixels */
@@ -26,6 +27,20 @@ struct GPUFreeze;
 /* Internal snapshot participant. Pending command/image-transfer data cannot
  * be represented by the pinned plugin freeze ABI and therefore rejects. */
 int pcsx_pico_gpu_capture(struct GPUFreeze *header, uint16_t **vram);
+/* Native state participant: actual freeze header, GP0 read latch and 1 MiB
+ * VRAM. Capture writes through the production token; always check finish.
+ * Check accepts exact native-endian, pointer-free bytes, including unaligned
+ * source data, without touching the live engine. */
+size_t pcsx_pico_gpu_snapshot_bytes(void);
+int pcsx_pico_gpu_snapshot_capture(void *token);
+int pcsx_pico_gpu_snapshot_check(const void *buffer, size_t bytes);
+/* Parked owned live GPU, no pending command/image transfer or callback/state
+ * transaction. Trusted same-build bytes only, after full-container validation.
+ * Restores device registers/GP0/VRAM, clears overdraw guards, rebuilds renderer
+ * and invalidates output caches without presenting. CPU/Config are untouched.
+ * ENGINE failure requires discard/cold reopen; this is not a machine loader
+ * or permission to restore arbitrary external files. */
+int pcsx_pico_gpu_snapshot_restore(const void *buffer, size_t bytes);
 /* CD must be closed before its video device; active callbacks also reject. */
 int pcsx_pico_gpu_close(void);
 #endif
