@@ -62,6 +62,22 @@ static void program(fat_vol *vol, fat_file *file)
 	argument(data, &n, 18); call(data, &n, 0xb0, 0x0b); result(data, &n, 0x924); /* consume */
 	argument(data, &n, 18); call(data, &n, 0xb0, 0x0b); result(data, &n, 0x928); /* empty again */
 	argument(data, &n, 18); call(data, &n, 0xb0, 9); result(data, &n, 0x92c); /* close */
+	/* Actual HLE trampolines, including malformed guest console pointers.
+	 * No terminal exists: getchar=0x7f, gets=0 without buffer writes, output
+	 * is discarded. printf cannot access an unterminated format or stack. */
+	call(data, &n, 0xa0, 0x3b); result(data, &n, 0x940);
+	call(data, &n, 0xb0, 0x3c); result(data, &n, 0x944);
+	imm(data, &n, 4, 0x801fffffu); call(data, &n, 0xa0, 0x3d); result(data, &n, 0x948);
+	imm(data, &n, 4, 0xffffffffu); call(data, &n, 0xb0, 0x3e); result(data, &n, 0x94c);
+	imm(data, &n, 29, 0x801ffffcu); imm(data, &n, 4, 0x801fffffu);
+	call(data, &n, 0xa0, 0x3f); /* unterminated format at RAM end; SP+16 out of RAM */
+	imm(data, &n, 4, 0xffffffffu); call(data, &n, 0xa0, 0x3f); /* unmapped format */
+	call(data, &n, 0xa0, 0x3e); call(data, &n, 0xb0, 0x3f); /* unmapped puts */
+	imm(data, &n, 4, 1); imm(data, &n, 5, 0x801fffffu); imm(data, &n, 6, 0xffffffffu);
+	call(data, &n, 0xa0, 3); result(data, &n, 0x950); /* disabled stdout byte count */
+	imm(data, &n, 4, 0x41); imm(data, &n, 5, 1);
+	call(data, &n, 0xa0, 9); result(data, &n, 0x954); /* putc's pinned disabled result */
+	imm(data, &n, 29, 0x801fff00u);
 	imm(data, &n, 4, 0x03000000u); call(data, &n, 0xa0, 0x48); /* actual GP1 display enable */
 	call(data, &n, 0xa0, 0x4d); result(data, &n, 0x930); /* actual GPU status */
 	imm(data, &n, 19, 0xbeef); emit(data, &n, 0x1000ffffu); emit(data, &n, 0);
@@ -116,6 +132,7 @@ void pcsx_probe_bios_test(fat_vol *vol)
 	unchanged(&old, &config);
 	for (size_t i = 0; i < bytes + 32; i++) assert(raw[i] == 0xcc);
 	for (unsigned region = 0; region < 2; region++) {
+		Config.PsxStdIn = Config.PsxStdOut = region; /* accidental debug flags must not open host I/O */
 		Config.PreciseExceptions = 1; Config.icache_emulation = region;
 		psxMemOnIsolate(1); /* old session's cached RAM write LUT is disabled */
 		memset(psxRegs.ptrs.psxR, 0xa7, 0x80000);
@@ -143,10 +160,16 @@ void pcsx_probe_bios_test(fat_vol *vol)
 		assert(pcsx_pico_bios_boot_state() == PCSX_BIOS_ARGUMENT);
 		assert(pcsx_pico_bios_close() == PCSX_BIOS_BUSY);
 		assert(!pcsx_pico_load_exe(&file));
+		memset(psxRegs.ptrs.psxM + 0x1ffff0u, 0xcc, 16);
 		assert(Config.HLE && psxRegs.pc == 0x80010000u && psxRegs.GPR.n.sp == 0x801fff00u);
 		for (unsigned i = 0; i < 256 && psxRegs.GPR.r[19] != 0xbeef; i++)
 			psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
 		assert(psxRegs.GPR.r[19] == 0xbeef);
+		assert(psxMu32(0x10940) == 0x7f && psxMu32(0x10944) == 0x7f);
+		assert(!psxMu32(0x10948) && !psxMu32(0x1094c));
+		assert(psxMu32(0x10950) == 0xffffffffu && psxMu32(0x10954) == 0xffffffffu);
+		for (unsigned i = 0; i < 16; i++) assert(psxMu8(0x1ffff0u + i) == 0xcc);
+		assert(psxRegs.ptrs.psxP[0] == 0xff && psxRegs.ptrs.psxP[15] == 0xff);
 		assert(psxMu32(0x10900) == sizeof(message) - 1);
 		assert(psxMu32(0x10904) == 0x80010840u);
 		assert(!memcmp(psxRegs.ptrs.psxM + 0x10840, message, sizeof(message)));
@@ -163,7 +186,8 @@ void pcsx_probe_bios_test(fat_vol *vol)
 		for (size_t i = 0; i < bytes; i++) assert(scratch[i] == 0x5c);
 		for (uint8_t *p = raw; p < scratch; p++) assert(*p == 0xcc);
 		for (uint8_t *p = scratch + bytes; p < raw + bytes + 32; p++) assert(*p == 0xcc);
-		printf("PCSX real BIOS HLE passed: region=%u strlen/memcpy/heap/events/GPU, %u font bytes\n", region, font_pixels);
+		printf("PCSX real BIOS HLE passed: region=%u strlen/memcpy/heap/events/GPU/native-no-terminal, %u font bytes\n", region, font_pixels);
 	}
+	Config.PsxStdIn = Config.PsxStdOut = 0;
 	free(raw); free(sraw); free(graw);
 }

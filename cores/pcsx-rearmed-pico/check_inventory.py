@@ -7,6 +7,8 @@ import sys
 
 out = Path(sys.argv[1])
 imports = sorted({line.split()[-1] for line in (out / "imports.txt").read_text().splitlines() if line.strip()})
+if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose"}.intersection(imports):
+    raise SystemExit("Desktop terminal/file stdio leaked into the native machine")
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "Config", "EmuUpdate", "SysPrintf", "SysMessage", "pcsx_pico_runtime_open", "pcsx_pico_runtime_close",
@@ -106,6 +108,8 @@ if not {"zcalloc", "zcfree"}.issubset(font_imports):
     raise SystemExit("Missing actual inflater arena allocator bindings")
 bios_imports = {line.split()[-1] for line in (out / "bios-imports.txt").read_text().splitlines()
                 if line.strip() and not line.endswith(":")}
+if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose"}.intersection(bios_imports):
+    raise SystemExit("HLE bypasses native no-terminal handling")
 if "pcsx_pico_hle_uncompress" not in bios_imports or "uncompress" in bios_imports:
     raise SystemExit("Actual HLE fonts do not use the bounded inflate bridge")
 if "pcsx_pico_cd_guest_path" not in bios_imports:
@@ -167,6 +171,7 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
     "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap; state/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
+    "guest_console": "native has no debug terminal: getchar 0x7f, gets 0 without RAM writes, guest output discarded with pinned disabled-console returns; no guest printf/puts/stack parsing or stdout byte walk; cards and digital-pad input retain actual paths",
     "frontend_binding": "production Config and synchronous frame/256-byte diagnostic callbacks; runtime lease retains CPU memory, callback reentry rejects, missing/reentrant frames stop CPU; HLE debug stdio and full state/overlay remain unported",
     "cpu_allocation": "caller-owned 64-byte aligned RAM/PIO/HW/generated HLE ROM and actual read/write LUT slots; no CPU heap, OS map hooks or desktop BIOS stdio; guarded close clears pointers/deadlines/used arena",
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",

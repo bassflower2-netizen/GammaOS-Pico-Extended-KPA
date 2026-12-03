@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `2556b693e007e6e478cd4925da29049e8f506664`.
-[Extended run 47030897552](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47030897552)
-passed caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `42de6e82b9c12a19302e46fb136dc179a5e62d5a`.
+[Extended run 47037157363](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47037157363)
+passed native config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -917,7 +917,7 @@ is retained after return. Detached, absent-sink and recursive diagnostics are
 dropped without filesystem/terminal I/O. The production unit has no direct
 heap/thread/file imports; `vsnprintf` remains an explicit formatter provider
 to bind when linking the complete native image. HLE debug stdin/stdout is
-still unported: runtime open rejects its enabled flags, and diagnostic delivery
+not exposed: runtime open rejects its enabled flags, and diagnostic delivery
 also rejects them before formatting guest-console data. This does not claim a
 ported terminal or a fully validated HLE guest printf implementation.
 
@@ -935,6 +935,48 @@ Local strict host, LK-header/loader, production-only link/import, source-pin,
 Python/shell/workflow syntax and file modes pass. Actual ARM/native/full KPA
 results follow this push. No ROM, BIOS, disc or recorded audio is supplied.
 
+## Explicit native HLE no-terminal contract
+
+The source-pinned HLE adaptation now removes its desktop terminal access.
+`getchar` returns the pinned disabled-input value `0x7f`; `gets` returns zero
+without writing guest RAM. These calls never use host stdin/getc, even if stale
+debug flags are enabled. The native runtime still rejects such enabled flags;
+this is explicit unavailable-console behavior, not a ported interactive terminal.
+
+Guest printf, puts and character output are discarded without traversing guest
+format/string pointers, formatting host varargs or spilling argument registers
+through guest SP. The actual HLE trampolines, return PC and cycle paths remain.
+The stdout write path keeps its existing disabled-output byte-count return
+without reading the requested buffer; stdout putc retains its pinned disabled
+result. Card file descriptors continue through the existing actual card path.
+The unsupported real-BIOS noninvasive debug hooks likewise perform no guest
+buffer access. These choices do not enable a guest console or change digital
+pad input, memory-card transport or the frontend's separate native diagnostics.
+
+This also closes an unsafe native path in the pinned guest printf parser: it
+previously parsed guest formats and saved/restored a0-a3 through SP even while
+output was disabled. The native path now neither walks unterminated formats nor
+touches an out-of-range argument stack. Discarding unavailable output must not
+become an unbounded host read or a write across the emulated RAM boundary.
+
+The original HLE MIPS fixture now calls both A0/B0 getchar/gets entries, printf
+with an unterminated format at the final RAM byte and an unmapped format, puts
+with unmapped pointers, stdout write with a `0xffffffff` length and putc. It
+checks precise return values, unchanged RAM-end sentinels and adjacent PIO,
+normal return/continued execution and all original heap/event/GPU services.
+Runs cover NTSC/PAL and debug flags off/on, plus cache modes, on FAT16/FAT32.
+All previous machine, card, disc, callback and lifecycle regressions remain.
+
+The production-only host link retains all 191 required exports and 46 objects
+while reducing explicit pending imports from 25 to 22. Native inventory now
+rejects desktop stdin/getc/printf and file stdio in the whole machine and the
+HLE object. Bounded native diagnostic `vsnprintf` and existing checked string
+formatting remain explicit native formatter dependencies. Local strict host,
+LK-header/loader, production-only link/import, source-pin/adaptation, Python/
+shell/workflow syntax and modes pass. Actual ARM/native/full KPA results follow
+the push. The source closure remains pinned to the same 83 upstream files;
+there are no ROM, BIOS, disc or recorded audio assets in these fixtures.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -949,11 +991,11 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: replace the remaining HLE stdin/getc/printf and unsupported real-BIOS/
-desktop cleanup imports with explicit bounded native behavior, preserving the owned memory,
-checked ISO, real controller and managed bootstrap lifecycle. Keep unsupported
-layouts and the current fixed CNF thread/event configuration explicit. Supply a bounded SaveFuncs serializer
-and validate full-machine state round-trips, including serial transport and
+Next: supply a bounded SaveFuncs serializer, preserving the owned memory,
+checked ISO, real controller, native callbacks and managed bootstrap lifecycle.
+Keep unsupported layouts and the current fixed CNF thread/event configuration
+explicit. Resolve the unsupported real-BIOS/desktop cleanup imports before the
+complete native image is linked. Validate full-machine state round-trips, including serial transport and
 pad protocol state, on ARM, then link the complete machine behind a native
 overlay ABI. Then connect
 KPA memory ownership and its reusable worker, CD I/O, input, memory cards,
