@@ -5,6 +5,9 @@
 #include <stdint.h>
 
 #define PCSX_CARD_BYTES (128u * 1024u)
+/* Parked owned CPU and production state write token. Captures frontend card/
+ * pad metadata and both raw card arrays; actual SIO/pad protocol is separate. */
+int pcsx_pico_io_capture(void *token);
 enum { PCSX_IO_OK = 0, PCSX_IO_ARGUMENT = -1, PCSX_IO_BUSY = -2, PCSX_IO_DIRTY = -3 };
 /* Parked, exclusively owned CPU required for all calls. No host callbacks,
  * allocations or disk access occur here. Ports are zero based. Only digital

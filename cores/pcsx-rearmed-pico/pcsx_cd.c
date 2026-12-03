@@ -45,6 +45,17 @@ static int ready(void)
 		pcsx_pico_bios_state() == PCSX_BIOS_READY &&
 		pcsx_pico_gpu_state() == PCSX_GPU_OPEN && pcsx_pico_spu_state() == PCSX_SPU_OPEN;
 }
+int pcsx_pico_cd_busy(void) { return busy || transition(); }
+int pcsx_pico_cd_capture(void *token)
+{
+	int meta[] = {cached, boot_phase, boot_result, identity_result, CdromFrontendId};
+	if (!live || busy || transition()) return PCSX_CD_BUSY; /* a parked CPU may have stop set */
+	SaveFuncs.write(token, meta, sizeof(meta));
+	SaveFuncs.write(token, &cached_lba, sizeof(cached_lba));
+	SaveFuncs.write(token, CdromId, sizeof(CdromId)); SaveFuncs.write(token, CdromLabel, sizeof(CdromLabel));
+	SaveFuncs.write(token, sector, sizeof(sector));
+	return PCSX_CD_OK;
+}
 int pcsx_pico_cd_boot_status(void) { return boot_phase; }
 int pcsx_pico_cd_boot_error(void) { return boot_result; }
 int pcsx_pico_cd_boot_begin(void)

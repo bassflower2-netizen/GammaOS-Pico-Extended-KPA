@@ -20,6 +20,10 @@ int pcsx_pico_cd_open(const fat_file *file);
  * and ROM-bootstrap paths. No media/UI selection is performed in core code. */
 int pcsx_pico_cd_open_path(fat_vol *vol, const char *path);
 int pcsx_pico_cd_live(void);
+int pcsx_pico_cd_busy(void);
+/* Snapshot native adapter metadata/cache; host FAT pointers stay bound to the
+ * selected medium and are never serialized. Actual cdrFreeze is separate. */
+int pcsx_pico_cd_capture(void *token);
 int pcsx_pico_cd_close(void);
 /* Checked gap before a one-based track's INDEX 01, in logical frames.
  * Zero for closed media, invalid tracks or the initial data track. The pinned

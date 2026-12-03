@@ -102,5 +102,16 @@ for old, new in [
     if text.count(old) != 1:
         raise SystemExit("HLE native console write anchors changed")
     text = text.replace(old, new)
+text += '''
+/* Capture actual HLE service metadata without the desktop ROM-staging side effect. */
+int pcsx_backend_bios_capture(void *f) {
+    SaveFuncs.write(f, FDesc, sizeof(FDesc));
+    SaveFuncs.write(f, ffile, sizeof(ffile));
+    SaveFuncs.write(f, &nfile, sizeof(nfile));
+    SaveFuncs.write(f, cdir, sizeof(cdir));
+    SaveFuncs.write(f, &card_io_delay, sizeof(card_io_delay));
+    return 0;
+}
+'''
 out.write_text("/* Native adaptation; see prepare_bios.py and upstream.json. */\n" + text)
 print("Pinned HLE Load/ROM boot retained; native no-terminal returns avoid desktop stdio, guest format/stack and stdout buffer access")

@@ -11,6 +11,9 @@ if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose"}.
     raise SystemExit("Desktop terminal/file stdio leaked into the native machine")
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
+            "pcsx_pico_snapshot_scratch_bytes", "pcsx_pico_snapshot_capture", "pcsx_pico_snapshot_check",
+            "pcsx_pico_gpu_capture", "pcsx_pico_spu_capture", "pcsx_pico_bios_capture", "pcsx_backend_bios_capture",
+            "pcsx_pico_io_capture", "pcsx_pico_cd_capture", "pcsx_pico_cd_busy",
             "SaveFuncs", "pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_state_abort",
             "pcsx_pico_state_live", "pcsx_pico_runtime_busy",
             "Config", "EmuUpdate", "SysPrintf", "SysMessage", "pcsx_pico_runtime_open", "pcsx_pico_runtime_close",
@@ -59,6 +62,13 @@ if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
     raise SystemExit("Test-only device providers leaked into the native object")
+snapshot_imports = {line.split()[-1] for line in (out / "snapshot-imports.txt").read_text().splitlines()
+                    if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "gzopen", "pthread_create"}.intersection(snapshot_imports):
+    raise SystemExit("Snapshot capture bypasses caller-owned bounded storage")
+if not {"pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_spu_capture", "pcsx_pico_gpu_capture", "pcsx_pico_bios_capture",
+        "pcsx_pico_io_capture", "pcsx_pico_cd_capture", "crc32"}.issubset(snapshot_imports):
+    raise SystemExit("Coordinated snapshot lost real participant/transport/checksum bindings")
 if "SaveFuncs" in imports:
     raise SystemExit("Native bounded SaveFuncs remains unresolved")
 state_imports = {line.split()[-1] for line in (out / "state-imports.txt").read_text().splitlines()
@@ -179,9 +189,10 @@ providers = {
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap; state/overlay bindings remain",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap/nine-section capture; typed restore/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
-    "state_transport": "production fileless SaveFuncs; one parked-owner stream, 32 MiB cap, complete bounded transfers, checked seek/backpatch, sticky errors and exact read consumption; CD/MDEC trusted replay uses it; external container/full machine state remain pending",
+    "snapshot_capture": "nine native sections: core, memory, timers, GPU/VRAM, SPU/RAM, HLE metadata, MDEC, SIO/pads/cards, CD; bounded framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check is nonmutating framing inspection, not typed restore validation",
+    "state_transport": "production fileless SaveFuncs; one parked-owner stream, 32 MiB cap, complete bounded transfers, checked seek/backpatch, sticky errors and exact read consumption; CD/MDEC trusted replay uses it; framed capture exists; typed restore/full machine state remain pending",
     "guest_console": "native has no debug terminal: getchar 0x7f, gets 0 without RAM writes, guest output discarded with pinned disabled-console returns; no guest printf/puts/stack parsing or stdout byte walk; cards and digital-pad input retain actual paths",
     "frontend_binding": "production Config and synchronous frame/256-byte diagnostic callbacks; runtime lease retains CPU memory, callback reentry rejects, missing/reentrant frames stop CPU; HLE debug stdio and full state/overlay remain unported",
     "cpu_allocation": "caller-owned 64-byte aligned RAM/PIO/HW/generated HLE ROM and actual read/write LUT slots; no CPU heap, OS map hooks or desktop BIOS stdio; guarded close clears pointers/deadlines/used arena",

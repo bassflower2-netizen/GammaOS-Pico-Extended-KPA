@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `f348ebf6fbe84ae5f831393fc5484ea2262e8025`.
-[Extended run 47044636821](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47044636821)
-passed native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `a0179bca846552dc7adcb01b3d36e24812e912de`.
+[Extended run 47053053914](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47053053914)
+passed the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -1028,6 +1028,69 @@ shell/workflow syntax and modes pass. Actual ARM/native/full KPA results follow
 this push. The source closure remains pinned to the same 83 upstream files.
 No ROM, BIOS, disc or recorded audio is supplied.
 
+## Coordinated nine-section snapshot capture
+
+`pcsx_snapshot.c` now coordinates the real participants over production
+SaveFuncs. A parked owned HLE interpreter, open GPU/SPU/CD and completed managed
+ROM bootstrap are required. The caller supplies at least 6 MiB of record space
+and 50,816 bytes of 64-byte-aligned scratch, disjoint from the record, core,
+identity and output length. No allocator, filesystem, compression or thread is
+introduced. Active transfers retain the existing CPU lease. Runtime/device
+callbacks and an existing state transaction reject admission before mutation.
+
+The nine sections contain the actual CPU registers/deadlines, native Config
+and frame counter; RAM/PIO/HW/generated ROM; real timers; GPU freeze plus VRAM;
+SPU freeze/extra plus sound RAM; HLE service metadata; actual MDEC state;
+native pad/card metadata and raw cards plus SIO/pad protocol state; native CD
+identity/cache/bootstrap metadata plus the actual controller. CPU memory LUTs,
+backend workspace pointers and host FAT handles are not serialized. HLE capture
+copies its actual service statics directly instead of staging them into ROM.
+The previously checked MDEC adapter retains its partial-output cursor handling.
+
+Capture invokes the engine's before-save notification to normalize pending
+interpreter loads and catches sound up to that CPU cycle. It therefore changes
+normal save-related engine bookkeeping. HLE services can advance more than one
+normal audio block before dispatch; the SPU now catches up in bounded blocks
+under its existing busy/output guard. A lag greater than one quarter second or
+more than two samples backwards rejects; a stalled catch-up fails. Pending GPU
+commands or image transfers reject because the existing GPU freeze ABI cannot
+represent that pipeline state. This does not yet promise capture at every
+possible instruction or GPU phase.
+
+The 256-byte `PSN1` header has little-endian version, total size, native layout
+cookie, section directory and independent 32-byte build/media identities. The
+frontend must supply identities derived from the actual build and complete
+selected medium; all-zero placeholders reject. Header and each contiguous
+section carry CRC32. Native section payloads are tied to the exact build,
+pointer width and endianness rather than a portable cross-build state ABI.
+Failure invalidates the header and never publishes a length. A successful host
+fixture capture currently occupies 4,679,133 bytes.
+
+`pcsx_pico_snapshot_check` inspects only framing, independent expected identities,
+section ordering/bounds and CRCs without calling backend load routines or
+mutating the engine. A valid CRC does not validate backend fields, authenticate
+a file or make arbitrary external bytes safe to restore. There is deliberately
+no snapshot restore entry yet. Interpreter instruction-cache internals and full
+in-flight pipeline coverage still require work before deterministic complete
+machine round-trips can be claimed.
+
+Regressions perform actual coordinated captures after managed HLE CD boot for
+NTSC/PAL, raw/cooked multi-file media and FAT16/32: eight captures. They check
+parked-CPU support, exact RAM/HW/ROM bytes, unchanged ROM after HLE capture,
+record/scratch guards, short/misaligned/overlapping admissions, callback reentry,
+wrong build/media identities, changed payloads, truncation and a directory
+corruption with a correctly recomputed header CRC. Inspection preserves CPU
+context. All previous device, card, disc, loader and ownership tests remain.
+
+The production-only host link resolves 207 required exports in 48 objects and
+retains 21 explicit pending host imports. Native inventory requires the actual
+capture participants and checks/uploads `snapshot-imports.txt`, rejecting
+snapshot heap/file/thread dependencies. Local strict host, LK-header/loader,
+production-only link/import, source-pin, Python/shell/workflow syntax and modes
+pass. Actual ARM Linux/native/full KPA results follow this push. The unchanged
+83-file upstream closure and every other core remain in the build. No ROM,
+BIOS, disc or recorded audio is supplied.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -1042,9 +1105,12 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: coordinate the complete machine snapshot over the production transport:
-CPU registers/deadlines, RAM/HW/HLE, GPU/SPU and controller/card/disc state, with
-bounded sections and build/media identity validation before restore. Preserve
+Next: add typed, nonmutating validation for all nine payloads and a checked
+restore coordinator over the new capture container. Include interpreter cache
+state and cover pending GPU/serial/device phases before claiming complete
+machine round-trips. Validate lengths, offsets and supported fields before any
+destructive backend load; reject a failed load and cold-reset the machine.
+Preserve
 the owned memory, checked ISO, real controller, callbacks and ROM bootstrap.
 Keep unsupported layouts and the current fixed CNF thread/event configuration
 explicit. Resolve the unsupported real-BIOS/desktop cleanup imports before the

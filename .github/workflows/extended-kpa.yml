@@ -74,6 +74,7 @@ jobs:
             ${{ runner.temp }}/ps1-probe/memory-imports.txt
             ${{ runner.temp }}/ps1-probe/runtime-imports.txt
             ${{ runner.temp }}/ps1-probe/state-imports.txt
+            ${{ runner.temp }}/ps1-probe/snapshot-imports.txt
             ${{ runner.temp }}/ps1-probe/io-imports.txt
             ${{ runner.temp }}/ps1-probe/mdec-imports.txt
             ${{ runner.temp }}/ps1-probe/cd-imports.txt

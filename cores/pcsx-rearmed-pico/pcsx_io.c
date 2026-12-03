@@ -93,6 +93,17 @@ void plat_trigger_vibrate(int pad, int low, int high)
 { (void)pad; (void)low; (void)high; assert(0 && "PS1 analog rumble is not exposed"); }
 
 int pcsx_pico_io_live(void) { return (int)live; }
+int pcsx_pico_io_capture(void *token)
+{
+	uint32_t meta[] = {live, enabled, dirty, exhausted, buttons[0], buttons[1], connected[0], connected[1]};
+	if (transition() || !ready()) return PCSX_IO_BUSY;
+	SaveFuncs.write(token, meta, sizeof(meta));
+	SaveFuncs.write(token, revisions, sizeof(revisions));
+	SaveFuncs.write(token, McdFlag, sizeof(McdFlag));
+	SaveFuncs.write(token, McdDisable, sizeof(McdDisable));
+	SaveFuncs.write(token, Mcd1Data, MCD_SIZE); SaveFuncs.write(token, Mcd2Data, MCD_SIZE);
+	return PCSX_IO_OK;
+}
 unsigned pcsx_pico_card_dirty(void) { return dirty; }
 int pcsx_pico_io_open(const void *a, const void *b, size_t bytes, unsigned mask)
 {

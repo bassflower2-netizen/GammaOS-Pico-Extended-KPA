@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef PICO_PCSX_BIOS_H
 #define PICO_PCSX_BIOS_H
+/* Parked ready HLE, active production state write token. Captures metadata
+ * without using psxBiosFreeze's temporary writes into the live ROM. */
+int pcsx_pico_bios_capture(void *token);
 #include <stddef.h>
 
 enum { PCSX_BIOS_OK = 0, PCSX_BIOS_ARGUMENT = -1, PCSX_BIOS_BUSY = -2, PCSX_BIOS_ENGINE = -3 };

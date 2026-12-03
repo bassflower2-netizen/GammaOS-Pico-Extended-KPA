@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef PICO_PCSX_SNAPSHOT_H
+#define PICO_PCSX_SNAPSHOT_H
+#include <stddef.h>
+#include <stdint.h>
+#define PCSX_SNAPSHOT_MIN_BYTES (6u * 1024u * 1024u)
+#define PCSX_SNAPSHOT_HEADER_BYTES 256u
+#define PCSX_SNAPSHOT_SECTIONS 9u
+struct pcsx_pico_snapshot_id { uint8_t build[32], media[32]; };
+enum { PCSX_SNAPSHOT_OK = 0, PCSX_SNAPSHOT_ARGUMENT = -1, PCSX_SNAPSHOT_BUSY = -2,
+	PCSX_SNAPSHOT_ENGINE = -3, PCSX_SNAPSHOT_FORMAT = -4, PCSX_SNAPSHOT_IDENTITY = -5 };
+size_t pcsx_pico_snapshot_scratch_bytes(void);
+/* Parked owned HLE-ready interpreter, open GPU/SPU/CD. Captures nine bounded
+ * sections into a caller-owned buffer with little-endian framing, build/media
+ * identities and per-section/header CRCs. Scratch is 64-byte aligned and
+ * disjoint from the record/core/output length. Identity must come from the
+ * actual build and selected media; all-zero placeholder identities reject.
+ * Capture normalizes interpreter delay loads and flushes audio to that cycle,
+ * as the actual engine save path requires; it is not a read-only CPU operation.
+ * No length/header is published on failure. No files, heap or restore here. */
+int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, size_t scratch_bytes,
+	const struct pcsx_pico_snapshot_id *identity, size_t *used);
+/* Nonmutating framing/identity/CRC inspection. Success is NOT backend-field
+ * validation or permission to restore arbitrary external bytes. Typed restore
+ * validation and a complete load coordinator remain a separate integration. */
+int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx_pico_snapshot_id *identity);
+#endif

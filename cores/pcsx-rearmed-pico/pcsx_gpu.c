@@ -162,6 +162,15 @@ int pcsx_pico_gpu_present(void)
 	vblank(1, frame_counter & 1u);
 	return fault ? PCSX_GPU_ENGINE : PCSX_GPU_OK;
 }
+int pcsx_pico_gpu_capture(struct GPUFreeze *header, uint16_t **vram)
+{
+	long rc;
+	if (busy || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION || gpu.cmd_len || gpu.dma.h) return PCSX_GPU_BUSY;
+	if (!live || !header || !vram) return PCSX_GPU_ARGUMENT;
+	busy = 1; header->ulFreezeVersion = 1;
+	rc = pcsx_backend_GPUfreeze(1, header, vram); busy = 0;
+	return rc == 1 && !fault ? PCSX_GPU_OK : PCSX_GPU_ENGINE;
+}
 
 int pcsx_pico_gpu_close(void)
 {

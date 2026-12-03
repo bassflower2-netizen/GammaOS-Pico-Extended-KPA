@@ -17,6 +17,11 @@ int pcsx_pico_spu_state(void);
 int pcsx_pico_spu_overlaps(const void *ptr, size_t bytes);
 int pcsx_pico_spu_open(void *arena, size_t bytes, pcsx_pico_pcm_fn sink, void *ctx);
 int pcsx_pico_spu_flush(uint32_t cycle);
+struct SPUFreeze;
+/* Internal snapshot participant: native header/extra scratch and a RAM view.
+ * Caller supplies disjoint storage sized to the pinned plugin ABI. Sound may
+ * catch up at most 1/4 second in bounded guarded blocks before capture. */
+int pcsx_pico_spu_capture(struct SPUFreeze *header, uint16_t **ram, void *extra, uint32_t cycle);
 /* CD must be closed before its sound device; active callbacks also reject. */
 int pcsx_pico_spu_close(void);
 

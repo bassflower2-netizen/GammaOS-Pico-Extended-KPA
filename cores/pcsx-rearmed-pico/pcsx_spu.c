@@ -122,12 +122,29 @@ static int cycle_valid(uint32_t cycle)
 	int32_t delta = (int32_t)(cycle - spu.cycles_played);
 	return delta >= -1536 && delta <= NSSIZE * 768;
 }
+static int catchup_valid(uint32_t cycle)
+{
+	int32_t delta = (int32_t)(cycle - spu.cycles_played);
+	return delta >= -1536 && delta <= PSXCLK / 4;
+}
+/* The caller holds busy throughout every synchronous output callback. HLE
+ * services may advance more than one normal audio block before dispatch. */
+static int advance_audio(unsigned cycle, unsigned flags)
+{
+	while ((int32_t)(cycle - spu.cycles_played) > NSSIZE * 768) {
+		unsigned before = spu.cycles_played;
+		pcsx_backend_SPUasync(before + NSSIZE * 768u, 1);
+		if ((int32_t)(spu.cycles_played - before) <= 0) { fault = 1; return 0; }
+	}
+	pcsx_backend_SPUasync(cycle, flags);
+	return !fault;
+}
 static void audio_async(unsigned cycle, unsigned flags)
 {
 	if (!live || busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return;
-	if (!cycle_valid(cycle)) { fault = 1; return; }
+	if (!catchup_valid(cycle)) { fault = 1; return; }
 	busy = 1;
-	pcsx_backend_SPUasync(cycle, flags);
+	(void)advance_audio(cycle, flags);
 	busy = 0;
 }
 
@@ -203,6 +220,17 @@ int pcsx_pico_spu_flush(uint32_t cycle)
 	if (!live || !cycle_valid(cycle)) return PCSX_SPU_ARGUMENT;
 	audio_async(cycle, 1);
 	return fault ? PCSX_SPU_ENGINE : PCSX_SPU_OK;
+}
+int pcsx_pico_spu_capture(struct SPUFreeze *header, uint16_t **ram, void *extra, uint32_t cycle)
+{
+	long rc;
+	if (busy || pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION) return PCSX_SPU_BUSY;
+	if (!live || !header || !ram || !extra || !catchup_valid(cycle)) return PCSX_SPU_ARGUMENT;
+	if (fault) return PCSX_SPU_ENGINE;
+	busy = 1;
+	if (!advance_audio(cycle, 1)) { busy = 0; return PCSX_SPU_ENGINE; }
+	rc = pcsx_backend_SPUfreeze(1, header, ram, extra, cycle); busy = 0;
+	return rc == 1 && !fault ? PCSX_SPU_OK : PCSX_SPU_ENGINE;
 }
 
 int pcsx_pico_spu_close(void)

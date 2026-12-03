@@ -4,6 +4,11 @@
 #include "pcsx_bios.h"
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
+#include "pcsx_snapshot.h"
+#include "pcsx_state.h"
+#include "pcsx_runtime.h"
+#include "pcsx_io.h"
+#include "../../include/lib/zlib.h"
 #include "r3000a.h"
 #include "psxmem.h"
 #include "psxinterpreter.h"
@@ -576,6 +581,63 @@ static void media_tests(fat_vol *vol, uint8_t *raw)
 	puts("PS1 bounded CUE grammar/relative paths/track slices/first-last sectors and media rejection passed");
 }
 struct bootstrap_reads { fat_read_fn rd; void *ctx; unsigned calls, loading; int fail; };
+static uint32_t snapshot_word(const uint8_t *p)
+{ return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+struct snapshot_call {
+	uint8_t *record, *scratch;
+	size_t scratch_bytes, result;
+	struct pcsx_pico_snapshot_id id;
+};
+static void snapshot_frame(void *ctx, unsigned frame, unsigned cycle)
+{
+	struct snapshot_call *c = ctx; (void)frame; (void)cycle;
+	assert(pcsx_pico_snapshot_capture(c->record, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes,
+		&c->id, &c->result) == PCSX_SNAPSHOT_BUSY && c->result == 123);
+}
+static void snapshot_capture_test(unsigned pal, int selected)
+{
+	struct snapshot_call c = {0};
+	size_t cap = PCSX_SNAPSHOT_MIN_BYTES, sb = pcsx_pico_snapshot_scratch_bytes();
+	uint8_t *raw = malloc(cap + 32), *work = malloc(sb + 192); assert(raw && work);
+	c.record = raw + 16; c.scratch = (uint8_t *)(((uintptr_t)work + 127u) & ~(uintptr_t)63u); c.scratch_bytes = sb;
+	for (unsigned i = 0; i < 32; i++) { c.id.build[i] = (uint8_t)(i + 1); c.id.media[i] = (uint8_t)(i + 33); }
+	memset(raw, 0xcc, cap + 32); memset(c.scratch - 64, 0xcc, sb + 128);
+	c.result = 123; psxRegisters before = psxRegs;
+	assert(pcsx_pico_snapshot_capture(c.record, cap - 1, c.scratch, sb, &c.id, &c.result) == PCSX_SNAPSHOT_ARGUMENT);
+	assert(pcsx_pico_snapshot_capture(c.record, cap, c.scratch + 1, sb, &c.id, &c.result) == PCSX_SNAPSHOT_ARGUMENT);
+	assert(pcsx_pico_snapshot_capture(c.record, cap, c.record, sb, &c.id, &c.result) == PCSX_SNAPSHOT_ARGUMENT);
+	assert(c.result == 123 && !memcmp(&before, &psxRegs, sizeof(before)) && c.record[0] == 0xcc);
+	assert(!pcsx_pico_runtime_close() && !pcsx_pico_runtime_open(snapshot_frame, NULL, &c));
+	EmuUpdate(); assert(!pcsx_pico_runtime_error() && !pcsx_pico_state_live());
+	assert(!pcsx_pico_runtime_close()); pcsx_probe_allow_frames(1);
+	uint32_t rom_crc = crc32(0, psxRegs.ptrs.psxR, 0x80000);
+	unsigned old_stop = psxRegs.stop; psxRegs.stop = 1; /* the menu worker parks the CPU */
+	assert(!pcsx_pico_snapshot_capture(c.record, cap, c.scratch, sb, &c.id, &c.result));
+	assert(psxRegs.stop == 1); psxRegs.stop = old_stop;
+	assert(c.result > 0x400000u && c.result < cap && !pcsx_pico_state_live());
+	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
+	assert(crc32(0, psxRegs.ptrs.psxR, 0x80000) == rom_crc); /* HLE capture does not stage into ROM */
+	unsigned memory = snapshot_word(c.record + 112 + 16 + 4);
+	assert(!memcmp(c.record + memory, psxRegs.ptrs.psxM, 0x210000));
+	assert(!memcmp(c.record + memory + 0x210000, psxRegs.ptrs.psxH, 0x10000));
+	assert(!memcmp(c.record + memory + 0x220000, psxRegs.ptrs.psxR, 0x80000));
+	struct pcsx_pico_snapshot_id wrong = c.id; wrong.media[0] ^= 1;
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &wrong) == PCSX_SNAPSHOT_IDENTITY);
+	wrong = c.id; wrong.build[0] ^= 1;
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &wrong) == PCSX_SNAPSHOT_IDENTITY);
+	before = psxRegs;
+	c.record[c.result - 1] ^= 1;
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT); c.record[c.result - 1] ^= 1;
+	assert(pcsx_pico_snapshot_check(c.record, c.result - 1, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	c.record[112 + 16 + 4] ^= 1; put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	c.record[112 + 16 + 4] ^= 1; put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id) && !memcmp(&before, &psxRegs, sizeof(before)));
+	for (unsigned i = 0; i < 16; i++) assert(raw[i] == 0xcc && raw[cap + 16 + i] == 0xcc);
+	for (unsigned i = 0; i < 64; i++) assert(c.scratch[-64 + (int)i] == 0xcc && c.scratch[sb + i] == 0xcc);
+	printf("PCSX coordinated nine-section snapshot capture/identity/CRC/nonmutating inspection passed: PAL=%u media=%d bytes=%zu\n", pal, selected, c.result);
+	free(work); free(raw);
+}
 static unsigned bootstrap_read(void *ctx, uint32_t lba, uint32_t n, void *dst)
 {
 	struct bootstrap_reads *r = ctx;
@@ -663,6 +725,7 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 		assert(psxMu32(LOAD + 0x904) == 1 && psxMu32(LOAD + 0x908) == 0xccccccccu && psxMu32(LOAD + 0x90c) == 1);
 		assert(!psxRegs.stop && psxRegs.GPR.r[21] != 0xdead);
 		assert(!pcsx_pico_gpu_present());
+		if (selected == 6 || selected == 7) snapshot_capture_test(pal, selected);
 	} else {
 		const int errors[] = {0, PS1_ISO_UNSUPPORTED, PS1_ISO_FORMAT, PS1_ISO_IO, PS1_ISO_EXE, PS1_ISO_ARGUMENT};
 		int error = variant == 2 && cooked_input ? PS1_ISO_IO : errors[variant];

@@ -14,6 +14,12 @@
 
 #define FONT_BYTES (64u * 1024u)
 static int phase, busy;
+int pcsx_backend_bios_capture(void *token);
+int pcsx_pico_bios_capture(void *token)
+{
+	if (busy || phase != PCSX_BIOS_READY || !Config.HLE) return PCSX_BIOS_BUSY;
+	return pcsx_backend_bios_capture(token);
+}
 static struct {
 	uint8_t *base;
 	size_t used;
