@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Original MIPS DMA program, quantization/RLE vectors and generated pixels. */
 #include "pcsx_exe.h"
+#include "pcsx_state.h"
 #include "pcsx_timing.h"
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
@@ -140,21 +141,8 @@ static void picture_test(fat_vol *vol, unsigned rgb24, int coloured, int ac, int
 	free(sraw); free(graw);
 }
 
-/* Probe-only, bounded trusted-state transport. Production SaveFuncs remains an
- * explicit native import; this is not an external state-file parser. */
-struct state_stream { uint8_t bytes[4096]; unsigned pos, size; };
-static struct state_stream stream;
-static int state_read(void *file, void *dst, u32 bytes)
-{
-	struct state_stream *s = file; assert(s == &stream && s->pos <= s->size && bytes <= s->size - s->pos);
-	memcpy(dst, s->bytes + s->pos, bytes); s->pos += bytes; return (int)bytes;
-}
-static int state_write(void *file, const void *src, u32 bytes)
-{
-	struct state_stream *s = file; assert(s == &stream && bytes <= sizeof(s->bytes) - s->pos);
-	memcpy(s->bytes + s->pos, src, bytes); s->pos += bytes; s->size = s->pos; return (int)bytes;
-}
-struct PcsxSaveFuncs SaveFuncs = {NULL, state_read, state_write, NULL, NULL};
+/* Trusted replay now uses the production bounded SaveFuncs transport. */
+static uint8_t state_bytes[4096];
 static void dma(unsigned channel, u32 address, unsigned words)
 {
 	u32 reg = 0x1f801080u + channel * 16;
@@ -183,7 +171,9 @@ static void partial_and_bounds(unsigned rgb24)
 	mdecWrite0(rgb24 ? 0x30000000u : 0x3a000000u); dma(0, 0x1fffe8, words);
 	memset(psxRegs.ptrs.psxM + DEST, 0xcc, 1024); dma(1, DEST, 1); finish(PSXINT_MDECOUTDMA);
 	assert(mdecRead1() & BUSY); assert(psxRegs.ptrs.psxM[DEST + 4] == 0xcc);
-	memset(&stream, 0, sizeof(stream)); assert(!mdecFreeze(&stream, 1));
+	void *token; size_t state_size = 0, consumed = 0;
+	assert(!pcsx_pico_state_begin(state_bytes, sizeof(state_bytes), PCSX_STATE_WRITE, &token));
+	assert(!mdecFreeze(token, 1) && !pcsx_pico_state_finish(token, &state_size));
 	cpu = psxRegs; memcpy(hardware, psxRegs.ptrs.psxH, 0x10000);
 	dma(1, DEST + 4, 1); finish(PSXINT_MDECOUTDMA);
 	assert(psxRegs.ptrs.psxM[DEST + 8] == 0xcc && (mdecRead1() & BUSY));
@@ -193,7 +183,9 @@ static void partial_and_bounds(unsigned rgb24)
 	/* Restore only state produced by this exact backend, including the legal
 	 * one-past-RAM RLE end and nonzero partial-output cursor. */
 	psxRegs = cpu; memcpy(psxRegs.ptrs.psxH, hardware, 0x10000);
-	stream.pos = 0; assert(!mdecFreeze(&stream, 0)); assert(!pcsx_pico_timing_restore());
+	assert(!pcsx_pico_state_begin(state_bytes, state_size, PCSX_STATE_READ, &token));
+	assert(!mdecFreeze(token, 0) && !pcsx_pico_state_finish(token, &consumed) && consumed == state_size);
+	assert(!pcsx_pico_timing_restore());
 	memset(psxRegs.ptrs.psxM + DEST + 4, 0xcc, bytes - 4);
 	dma(1, DEST + 4, bytes / 4 - 1); finish(PSXINT_MDECOUTDMA);
 	assert(!memcmp(gold, psxRegs.ptrs.psxM + DEST, bytes) && !(mdecRead1() & BUSY));

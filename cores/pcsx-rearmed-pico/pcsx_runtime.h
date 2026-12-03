@@ -17,6 +17,8 @@ typedef void (*pcsx_pico_log_fn)(void *ctx, unsigned message, const char *text, 
 int pcsx_pico_runtime_open(pcsx_pico_frame_fn frame, pcsx_pico_log_fn log, void *ctx);
 int pcsx_pico_runtime_close(void);
 int pcsx_pico_runtime_live(void);
+/* Read-only admission check for parked state transport; does not lease CPU execution. */
+int pcsx_pico_runtime_busy(void);
 /* Missing/reentrant frame delivery stops the interpreter with STOP. The fault
  * latches through subsequent notices and close until a successful new bind;
  * rebinding does not clear CPU stop or recover old execution state. */

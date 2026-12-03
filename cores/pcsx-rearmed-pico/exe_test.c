@@ -26,6 +26,7 @@ void pcsx_probe_iso_test(fat_vol *vol);
 void pcsx_probe_memory_begin(void);
 void pcsx_probe_memory_end(void);
 void pcsx_probe_runtime_test(void);
+void pcsx_probe_state_test(void);
 #endif
 
 #define TEXT_BYTES (65536u + 4096u)
@@ -179,6 +180,7 @@ int main(int argc, char **argv)
 	Config.cycle_multiplier = CYCLE_MULT_DEFAULT;
 	pcsx_probe_memory_begin();
 	pcsx_probe_runtime_test();
+	pcsx_probe_state_test();
 #endif
 	for (i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
 		fixture(data, bases[i]); inspect_tests(data);

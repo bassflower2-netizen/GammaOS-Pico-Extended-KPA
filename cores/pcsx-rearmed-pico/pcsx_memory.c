@@ -6,6 +6,7 @@
 #include "pcsx_io.h"
 #include "pcsx_cd.h"
 #include "pcsx_runtime.h"
+#include "pcsx_state.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include "psxmem.h"
@@ -46,7 +47,7 @@ static int devices_closed(void)
 {
 	return pcsx_pico_gpu_state() == PCSX_GPU_CLOSED && pcsx_pico_spu_state() == PCSX_SPU_CLOSED &&
 		pcsx_pico_bios_state() == PCSX_BIOS_CLOSED && !pcsx_pico_io_live() && !pcsx_pico_cd_live() &&
-		!pcsx_pico_runtime_live();
+		!pcsx_pico_runtime_live() && !pcsx_pico_state_live();
 }
 /* Native replacements for the desktop mapper. Exact plan, no hooks, retries,
  * OS preferred addresses or allocation fallback. VRAM has its own arena API. */

@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `42de6e82b9c12a19302e46fb136dc179a5e62d5a`.
-[Extended run 47037157363](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47037157363)
-passed native config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `f348ebf6fbe84ae5f831393fc5484ea2262e8025`.
+[Extended run 47044636821](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47044636821)
+passed native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -71,7 +71,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 191 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
+packaging. The inventory now requires 197 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -215,8 +215,8 @@ round-trip exact images through FAT16/32, reject malformed/short card reads,
 and reopen during a partial poll without stuck input or stale IRQ state. The
 actual GPU/SPU remain active while the serial program advances frame time.
 The native inventory checks the real providers and rejects SIO/card heap or
-desktop file imports. `SaveFuncs` remains an explicit unresolved state-format
-provider; no external serial/pad state-file compatibility is claimed yet.
+desktop file imports. `SaveFuncs` now uses the bounded native transport below;
+no external serial/pad state-file compatibility is claimed yet.
 
 Local strict host and standalone loader regressions pass; ARM Linux QEMU,
 bare-metal inventory and complete KPA packaging remain enforced by the push
@@ -246,9 +246,9 @@ Output requested before input works even when its RAM destination is zero.
 MDEC reset cancels both decoder DMA events, start bits, completion flags and
 pending output, while preserving other DMA channels. Trusted backend freeze
 round-trips preserve nonzero partial cursors and a legal one-past-RAM RLE end;
-saving no longer rewrites those pointers. Production `SaveFuncs` is still an
-explicit unresolved provider, and the bounded probe-only serializer is not
-linked into the native object. This is not an external state-file parser.
+saving no longer rewrites those pointers. These replays now use production
+`SaveFuncs` and its checked stream lease, not a probe-only serializer. This is
+not an external state-file parser.
 
 The original generated `MDEC.EXE` uses real MIPS MMIO to upload quantization
 and original RLE data, run DMA0/1, wait for real completion events/IRQ flags,
@@ -977,6 +977,57 @@ shell/workflow syntax and modes pass. Actual ARM/native/full KPA results follow
 the push. The source closure remains pinned to the same 83 upstream files;
 there are no ROM, BIOS, disc or recorded audio assets in these fixtures.
 
+## Production bounded SaveFuncs transport
+
+`pcsx_state.c` now supplies the actual `PcsxSaveFuncs` ABI in the native object.
+Begin binds one caller-owned, disjoint buffer on a parked owned interpreter;
+the opaque token is valid only for that transaction. Buffer size is capped at
+32 MiB, and buffers/output metadata cannot overlap CPU, active GPU/SPU storage,
+registers, configuration or provider metadata. Active state transport retains
+CPU memory. Begin/finish/abort and transfers reject device/runtime callbacks,
+so neither frame notices nor output callbacks can initiate state mutation.
+There is no heap, filesystem, terminal, compression or state I/O thread here.
+The legacy file-open callback rejects paths; its close callback aborts a token.
+
+Read/write operations copy a whole field or return a short transfer without
+touching its destination. Direction, bounds, alias and seek failures latch;
+later transfers cannot conceal a prior error. Checked seeks use SET/CUR/END,
+handle LONG_MIN without signed overflow and stay inside initialized/readable
+data. Writers may backpatch but cannot create uninitialized holes. Finish
+publishes the write high-water length only on success; readers must consume
+their entire supplied span. Invalid finish metadata can be retried or aborted.
+Failure never publishes an output length. Finish/abort detach the buffer and
+release the CPU lease so clean reuse is possible.
+
+The actual component freeze routines do not propagate short read/write errors.
+Their callers must check finish. This transport does not validate serialized
+backend fields, make arbitrary external files safe, roll back a partially
+loaded device, identify discs/builds or implement full-machine persistence.
+For now reads are restricted by contract to trusted bytes produced by this
+exact backend. A failed component read can already have mutated earlier fields:
+discard/cold-reset that machine, never resume it. A failed write must never be
+published as a save file. The next container/coordinator must validate complete
+sizes, identities and sections before any destructive backend restore.
+
+The real CD FIFO replay and MDEC partial-output restore now use this production
+provider without swapping global function pointers. They retain exact FIFO,
+raw/cooked sector, DMA/IRQ and decoded-pixel assertions on FAT16/32. The former
+test-only SaveFuncs definition and ad hoc CD/MDEC transports have been removed.
+New regressions cover guarded buffers, rejected admissions/metadata aliases,
+CPU lease retention, complete reads/writes, backpatch lengths, exact read end,
+overflow/short transfers, direction errors, sticky errors, LONG_MIN seek,
+forbidden holes, legacy close/abort, detached tokens and callback admission.
+All existing core/device/lifecycle tests remain active.
+
+The production-only host link resolves 197 required exports in 47 objects and
+reduces explicit pending imports from 22 to 21. Native inventory requires the
+real SaveFuncs/state/runtime-admission providers and checks/uploads the new
+`state-imports.txt`; direct state heap/file/thread dependencies reject. Local
+strict host, LK-header/loader, production-only link/import, source-pin, Python/
+shell/workflow syntax and modes pass. Actual ARM/native/full KPA results follow
+this push. The source closure remains pinned to the same 83 upstream files.
+No ROM, BIOS, disc or recorded audio is supplied.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -991,8 +1042,10 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: supply a bounded SaveFuncs serializer, preserving the owned memory,
-checked ISO, real controller, native callbacks and managed bootstrap lifecycle.
+Next: coordinate the complete machine snapshot over the production transport:
+CPU registers/deadlines, RAM/HW/HLE, GPU/SPU and controller/card/disc state, with
+bounded sections and build/media identity validation before restore. Preserve
+the owned memory, checked ISO, real controller, callbacks and ROM bootstrap.
 Keep unsupported layouts and the current fixed CNF thread/event configuration
 explicit. Resolve the unsupported real-BIOS/desktop cleanup imports before the
 complete native image is linked. Validate full-machine state round-trips, including serial transport and

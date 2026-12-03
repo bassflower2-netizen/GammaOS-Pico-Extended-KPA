@@ -11,6 +11,8 @@ if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose"}.
     raise SystemExit("Desktop terminal/file stdio leaked into the native machine")
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
+            "SaveFuncs", "pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_state_abort",
+            "pcsx_pico_state_live", "pcsx_pico_runtime_busy",
             "Config", "EmuUpdate", "SysPrintf", "SysMessage", "pcsx_pico_runtime_open", "pcsx_pico_runtime_close",
             "pcsx_pico_runtime_live", "pcsx_pico_runtime_error",
             "psxMemReset", "psxMemShutdown", "psxMap", "psxUnmap", "pcsx_backend_mem_init", "pcsx_backend_mem_shutdown",
@@ -57,6 +59,14 @@ if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
     raise SystemExit("Test-only device providers leaked into the native object")
+if "SaveFuncs" in imports:
+    raise SystemExit("Native bounded SaveFuncs remains unresolved")
+state_imports = {line.split()[-1] for line in (out / "state-imports.txt").read_text().splitlines()
+                 if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "gzopen", "gzread", "gzwrite", "pthread_create"}.intersection(state_imports):
+    raise SystemExit("State transport bypasses bounded caller-owned storage")
+if not {"pcsx_pico_memory_state", "pcsx_pico_memory_overlaps", "pcsx_pico_runtime_busy"}.issubset(state_imports):
+    raise SystemExit("State transport lost CPU lease/callback admission")
 if {"Config", "EmuUpdate", "SysPrintf", "SysMessage"}.intersection(imports):
     raise SystemExit("Native config/frame/diagnostic providers remain unresolved")
 runtime_imports = {line.split()[-1] for line in (out / "runtime-imports.txt").read_text().splitlines()
@@ -171,6 +181,7 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
     "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap; state/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
+    "state_transport": "production fileless SaveFuncs; one parked-owner stream, 32 MiB cap, complete bounded transfers, checked seek/backpatch, sticky errors and exact read consumption; CD/MDEC trusted replay uses it; external container/full machine state remain pending",
     "guest_console": "native has no debug terminal: getchar 0x7f, gets 0 without RAM writes, guest output discarded with pinned disabled-console returns; no guest printf/puts/stack parsing or stdout byte walk; cards and digital-pad input retain actual paths",
     "frontend_binding": "production Config and synchronous frame/256-byte diagnostic callbacks; runtime lease retains CPU memory, callback reentry rejects, missing/reentrant frames stop CPU; HLE debug stdio and full state/overlay remain unported",
     "cpu_allocation": "caller-owned 64-byte aligned RAM/PIO/HW/generated HLE ROM and actual read/write LUT slots; no CPU heap, OS map hooks or desktop BIOS stdio; guarded close clears pointers/deadlines/used arena",

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Original MIPS CD-command program and synthetic raw Mode-1/2 data sectors. */
 #include "pcsx_cd.h"
+#include "pcsx_state.h"
 #include "pcsx_exe.h"
 #include "pcsx_timing.h"
 #include "pcsx_gpu.h"
@@ -171,28 +172,18 @@ static void cooked_media(fat_vol *vol)
 	disc.source_bytes = 0; assert(ps1_disc_read(&disc, 0, raw + 16, PS1_DISC_SECTOR_BYTES) == PS1_DISC_ARGUMENT);
 	puts("PS1 cooked ISO/CUE slices, EDC/P/Q golden sectors, MSF carry, read bounds and failure clearing passed");
 }
-/* Probe-only transport of state just emitted by this backend. The native
- * SaveFuncs provider and external-state validation remain later work. */
-struct cd_state { uint8_t bytes[65536]; unsigned pos, size; };
-static int state_read(void *file, void *dst, u32 bytes)
-{
-	struct cd_state *s = file; assert(s->pos <= s->size && bytes <= s->size - s->pos);
-	memcpy(dst, s->bytes + s->pos, bytes); s->pos += bytes; return (int)bytes;
-}
-static int state_write(void *file, const void *src, u32 bytes)
-{
-	struct cd_state *s = file; assert(s->pos <= sizeof(s->bytes) && bytes <= sizeof(s->bytes) - s->pos);
-	memcpy(s->bytes + s->pos, src, bytes); s->pos += bytes; s->size = s->pos; return (int)bytes;
-}
+/* Trusted state emitted by this exact controller, through production transport.
+ * External state/container validation remains separate. */
 static void exhausted_fifo_replay(void)
 {
-	struct cd_state *s = calloc(1, sizeof(*s)); assert(s);
-	struct PcsxSaveFuncs old = SaveFuncs;
-	SaveFuncs.read = state_read; SaveFuncs.write = state_write;
-	assert(!(cdrRead0() & 0x40)); assert(!cdrFreeze(s, 1));
-	cdrWrite0(0); cdrWrite3(0); s->pos = 0;
-	assert(!cdrFreeze(s, 0) && s->pos == s->size && !(cdrRead0() & 0x40));
-	SaveFuncs = old; free(s);
+ uint8_t *bytes = malloc(65536); void *token; size_t size = 0, consumed = 0;
+ assert(bytes && !pcsx_pico_state_begin(bytes, 65536, PCSX_STATE_WRITE, &token));
+ assert(!(cdrRead0() & 0x40)); assert(!cdrFreeze(token, 1));
+ assert(!pcsx_pico_state_finish(token, &size));
+ cdrWrite0(0); cdrWrite3(0);
+ assert(!pcsx_pico_state_begin(bytes, size, PCSX_STATE_READ, &token));
+ assert(!cdrFreeze(token, 0) && !pcsx_pico_state_finish(token, &consumed) && consumed == size && !(cdrRead0() & 0x40));
+ free(bytes);
 }
 static void machine(fat_vol *vol, const fat_file *disc, unsigned lba, int fail,
 	unsigned format, unsigned mode, unsigned pio)

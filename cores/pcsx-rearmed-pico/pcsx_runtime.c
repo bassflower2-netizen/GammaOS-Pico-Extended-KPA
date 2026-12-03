@@ -18,6 +18,7 @@ static pcsx_pico_log_fn log_output;
 static void *output_ctx;
 static int live, busy, error;
 int pcsx_pico_runtime_live(void) { return live || busy; }
+int pcsx_pico_runtime_busy(void) { return busy; }
 int pcsx_pico_runtime_error(void) { return error; }
 static int transition(void)
 {
