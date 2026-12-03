@@ -88,12 +88,17 @@ int ps1_cue_parse(const char *text, size_t bytes, struct ps1_cue *out)
 		if (rc < 0 || next(&p, end, &extra) != 0) return PS1_ISO_FORMAT;
 		if (equal(&cmd, "FILE")) {
 			if (count != 2 || !safe_path(args[0].p, args[0].n, 0)) return PS1_ISO_FORMAT;
-			if (flags || args[1].quoted || !equal(&args[1], "BINARY")) return PS1_ISO_UNSUPPORTED;
-			for (size_t i = 0; i < args[0].n; i++) cue.file[i] = args[0].p[i] == '\\' ? '/' : args[0].p[i];
-			flags |= 1;
+			if (cue.file_count == PS1_MEDIA_MAX_TRACKS || args[1].quoted || !equal(&args[1], "BINARY")) return PS1_ISO_UNSUPPORTED;
+			if (cue.file_count && (flags & 7) != 7) return PS1_ISO_FORMAT;
+			if (args[0].n + 1u > sizeof(cue.names) - cue.name_bytes) return PS1_ISO_UNSUPPORTED;
+			cue.file_name[cue.file_count] = cue.name_bytes;
+			for (size_t i = 0; i < args[0].n; i++) cue.names[cue.name_bytes + i] = args[0].p[i] == '\\' ? '/' : args[0].p[i];
+			cue.name_bytes += args[0].n + 1u;
+			if (!cue.file_count) memcpy(cue.file, cue.names, args[0].n + 1u);
+			cue.file_count++; flags = 1;
 		} else if (equal(&cmd, "TRACK")) {
 			if (count != 2 || !(flags & 1)) return PS1_ISO_FORMAT;
-			if (cue.track_count && !(flags & 4)) return PS1_ISO_FORMAT;
+			if ((flags & 2) && !(flags & 4)) return PS1_ISO_FORMAT;
 			if (cue.track_count == PS1_MEDIA_MAX_TRACKS || args[0].quoted || args[0].n != 2 ||
 				args[0].p[0] < '0' || args[0].p[0] > '9' || args[0].p[1] < '0' || args[0].p[1] > '9' ||
 				(unsigned)((args[0].p[0] - '0') * 10 + args[0].p[1] - '0') != cue.track_count + 1u || args[1].quoted)
@@ -105,10 +110,14 @@ int ps1_cue_parse(const char *text, size_t bytes, struct ps1_cue *out)
 				else if (equal(&args[1], "MODE2/2352")) cue.mode = PS1_DISC_MODE2;
 				else return PS1_ISO_UNSUPPORTED;
 				cue.track[0].mode = cue.mode;
+				cue.track[0].source_bytes = cue.source_bytes;
 			} else {
-				if (cue.source_bytes != PS1_DISC_SECTOR_BYTES || !equal(&args[1], "AUDIO")) return PS1_ISO_UNSUPPORTED;
+				if (!equal(&args[1], "AUDIO") || (cue.track[cue.track_count - 1].file_index == cue.file_count - 1u &&
+					cue.track[cue.track_count - 1].source_bytes != PS1_DISC_SECTOR_BYTES)) return PS1_ISO_UNSUPPORTED;
 				cue.track[cue.track_count].mode = PS1_MEDIA_AUDIO;
+				cue.track[cue.track_count].source_bytes = PS1_DISC_SECTOR_BYTES;
 			}
+			cue.track[cue.track_count].file_index = cue.file_count - 1u;
 			cue.track_count++; flags = 3;
 		} else if (equal(&cmd, "INDEX")) {
 			uint32_t frames;
@@ -117,7 +126,8 @@ int ps1_cue_parse(const char *text, size_t bytes, struct ps1_cue *out)
 				return PS1_ISO_UNSUPPORTED; /* declared pregap changes TOC, not only file offset */
 			} else if (equal(&args[0], "01")) {
 				if (flags & 4) return PS1_ISO_FORMAT;
-				if (cue.track_count > 1 && frames <= cue.track[cue.track_count - 2].index01) return PS1_ISO_FORMAT;
+				if (cue.track_count > 1 && cue.track[cue.track_count - 1].file_index == cue.track[cue.track_count - 2].file_index &&
+					frames <= cue.track[cue.track_count - 2].index01) return PS1_ISO_FORMAT;
 				cue.track[cue.track_count - 1].index01 = frames;
 				if (cue.track_count == 1) cue.index01 = frames;
 				flags |= 4;
@@ -139,7 +149,7 @@ static int disc_result(int rc)
 int ps1_media_open_toc(fat_vol *vol, const char *path, struct ps1_media *out)
 {
 	struct ps1_media media;
-	fat_file selected, track;
+	fat_file selected;
 	uint8_t raw[PS1_DISC_SECTOR_BYTES];
 	size_t length = 0;
 	int rc;
@@ -153,29 +163,40 @@ int ps1_media_open_toc(fat_vol *vol, const char *path, struct ps1_media *out)
 	if (equal(&extension, ".CUE")) {
 		char text[PS1_CUE_MAX_BYTES], resolved[PS1_MEDIA_PATH_BYTES];
 		struct ps1_cue cue;
-		size_t directory = 0, name = 0;
+		size_t directory = 0;
 		if (!selected.size) return PS1_ISO_FORMAT;
 		if (selected.size > sizeof(text)) return PS1_ISO_UNSUPPORTED;
 		if (fat_read(&selected, 0, text, selected.size) != selected.size) return PS1_ISO_IO;
 		rc = ps1_cue_parse(text, selected.size, &cue);
 		if (rc) return rc;
 		for (size_t i = 0; i < length; i++) if (path[i] == '/') directory = i + 1;
-		while (cue.file[name]) name++;
-		if (name >= sizeof(resolved) - directory) return PS1_ISO_UNSUPPORTED;
-		memcpy(resolved, path, directory); memcpy(resolved + directory, cue.file, name + 1);
-		if (fat_open(vol, resolved, &track)) return PS1_ISO_IO;
-		uint32_t total = track.size / cue.source_bytes;
-		if (cue.index01 >= total || total - cue.index01 > PS1_DISC_MAX_SECTORS) return PS1_ISO_FORMAT;
-		media.track_count = cue.track_count; media.sectors = total - cue.index01;
+		media.file_count = cue.file_count; media.track_count = cue.track_count;
+		for (unsigned file = 0, track = 0; file < cue.file_count; file++) {
+			const char *name = cue.names + cue.file_name[file];
+			size_t n = 0;
+			while (name[n]) n++;
+			if (n >= sizeof(resolved) - directory) return PS1_ISO_UNSUPPORTED;
+			memcpy(resolved, path, directory); memcpy(resolved + directory, name, n + 1);
+			if (fat_open(vol, resolved, &media.source[file].file)) return PS1_ISO_IO;
+			while (track < cue.track_count && cue.track[track].file_index < file) track++;
+			if (track == cue.track_count || cue.track[track].file_index != file) return PS1_ISO_FORMAT;
+			media.source[file].source_bytes = cue.track[track].source_bytes;
+			if (!media.source[file].file.size || media.source[file].file.size % media.source[file].source_bytes) return PS1_ISO_FORMAT;
+		}
 		for (unsigned i = 0; i < cue.track_count; i++) {
-			uint32_t end = i + 1u < cue.track_count ? cue.track[i + 1].index01 : total;
+			unsigned file = cue.track[i].file_index;
+			uint32_t total = media.source[file].file.size / media.source[file].source_bytes;
+			uint32_t end = i + 1u < cue.track_count && cue.track[i + 1].file_index == file ? cue.track[i + 1].index01 : total;
 			if (cue.track[i].index01 >= end || end > total) return PS1_ISO_FORMAT;
-			media.track[i].start = cue.track[i].index01 - cue.index01;
+			media.track[i].start = media.sectors; media.track[i].file_index = file;
+			media.track[i].first_sector = cue.track[i].index01;
 			media.track[i].sectors = end - cue.track[i].index01; media.track[i].mode = cue.track[i].mode;
+			if (media.track[i].sectors > PS1_DISC_MAX_SECTORS - media.sectors) return PS1_ISO_FORMAT;
+			media.sectors += media.track[i].sectors;
 		}
 		rc = cue.source_bytes == PS1_DISC_DATA_BYTES ?
-			ps1_disc_open_cooked(&track, cue.index01, media.track[0].sectors, &media.data) :
-			ps1_disc_open_track(&track, cue.index01, media.track[0].sectors, cue.mode, &media.data);
+			ps1_disc_open_cooked(&media.source[0].file, cue.index01, media.track[0].sectors, &media.data) :
+			ps1_disc_open_track(&media.source[0].file, cue.index01, media.track[0].sectors, cue.mode, &media.data);
 	} else if (equal(&extension, ".ISO"))
 		rc = ps1_disc_open_cooked(&selected, 0, selected.size / PS1_DISC_DATA_BYTES, &media.data);
 	else rc = ps1_disc_open(&selected, &media.data);
@@ -183,6 +204,8 @@ int ps1_media_open_toc(fat_vol *vol, const char *path, struct ps1_media *out)
 	if (!media.track_count) {
 		media.track_count = 1; media.sectors = media.track[0].sectors = media.data.sectors;
 		media.track[0].mode = media.data.mode;
+		media.track[0].first_sector = media.data.first_sector;
+		media.file_count = 1; media.source[0].file = media.data.file; media.source[0].source_bytes = media.data.source_bytes;
 	}
 	rc = ps1_disc_read(&media.data, 0, raw, sizeof(raw));
 	if (rc) return disc_result(rc);
@@ -199,27 +222,47 @@ int ps1_media_open(fat_vol *vol, const char *path, struct ps1_disc *out)
 }
 int ps1_media_read_cdda(const struct ps1_media *media, uint32_t lba, void *dst, size_t bytes)
 {
-	uint32_t position = 0;
+	uint32_t position = 0, previous_end = 0;
+	unsigned selected = 0, previous_file = 0;
 	if (!dst || bytes != PS1_DISC_SECTOR_BYTES || (uintptr_t)dst > (uintptr_t)-1 - bytes) return PS1_ISO_ARGUMENT;
 	memset(dst, 0, bytes);
 	if (!media || !media->track_count || media->track_count > PS1_MEDIA_MAX_TRACKS ||
-		!media->data.file.v || !media->data.file.v->mounted || media->data.source_bytes != PS1_DISC_SECTOR_BYTES ||
-		media->sectors > PS1_DISC_MAX_SECTORS || media->data.file.size % PS1_DISC_SECTOR_BYTES ||
-		media->data.first_sector >= media->data.file.size / PS1_DISC_SECTOR_BYTES ||
-		media->sectors > media->data.file.size / PS1_DISC_SECTOR_BYTES - media->data.first_sector ||
+		!media->file_count || media->file_count > media->track_count || !media->data.file.v ||
+		!media->data.file.v->mounted || media->sectors > PS1_DISC_MAX_SECTORS ||
 		lba < media->data.sectors || lba >= media->sectors) return PS1_ISO_ARGUMENT;
+	for (unsigned i = 0; i < media->file_count; i++) {
+		unsigned width = media->source[i].source_bytes;
+		if ((width != PS1_DISC_DATA_BYTES && width != PS1_DISC_SECTOR_BYTES) ||
+			media->source[i].file.v != media->data.file.v || !media->source[i].file.size ||
+			media->source[i].file.size % width) return PS1_ISO_ARGUMENT;
+	}
+	if (media->data.source_bytes != media->source[0].source_bytes ||
+		media->data.file.first_clus != media->source[0].file.first_clus ||
+		media->data.file.size != media->source[0].file.size || media->data.file.ex_nofat != media->source[0].file.ex_nofat ||
+		(media->data.source_bytes == PS1_DISC_DATA_BYTES && media->data.mode != PS1_DISC_MODE1)) return PS1_ISO_ARGUMENT;
 	for (unsigned i = 0; i < media->track_count; i++) {
+		unsigned file = media->track[i].file_index;
+		if (file >= media->file_count) return PS1_ISO_ARGUMENT;
+		unsigned width = media->source[file].source_bytes;
+		uint32_t total = media->source[file].file.size / width, first = media->track[i].first_sector;
 		if (media->track[i].start != position || !media->track[i].sectors ||
-			media->track[i].sectors > media->sectors - position ||
-			(i == 0 ? media->track[0].sectors != media->data.sectors ||
+			media->track[i].sectors > media->sectors - position || first >= total || media->track[i].sectors > total - first ||
+			(i == 0 ? file != 0 || first != media->data.first_sector || media->track[0].sectors != media->data.sectors ||
 				media->track[0].mode != media->data.mode ||
 				(media->data.mode != PS1_DISC_MODE1 && media->data.mode != PS1_DISC_MODE2) :
-				media->track[i].mode != PS1_MEDIA_AUDIO)) return PS1_ISO_ARGUMENT;
+				media->track[i].mode != PS1_MEDIA_AUDIO || width != PS1_DISC_SECTOR_BYTES ||
+				(file == previous_file ? first != previous_end : file != previous_file + 1u ||
+					previous_end != media->source[previous_file].file.size / media->source[previous_file].source_bytes))) return PS1_ISO_ARGUMENT;
+		if (lba >= position && lba - position < media->track[i].sectors) selected = i;
 		position += media->track[i].sectors;
+		previous_file = file; previous_end = first + media->track[i].sectors;
 	}
-	if (position != media->sectors) return PS1_ISO_ARGUMENT;
-	fat_file file = media->data.file;
-	if (fat_read(&file, (media->data.first_sector + lba) * PS1_DISC_SECTOR_BYTES, dst, bytes) != bytes) {
+	if (position != media->sectors || previous_file + 1u != media->file_count ||
+		previous_end != media->source[previous_file].file.size / media->source[previous_file].source_bytes ||
+		media->track[selected].mode != PS1_MEDIA_AUDIO) return PS1_ISO_ARGUMENT;
+	fat_file file = media->source[media->track[selected].file_index].file;
+	uint32_t frame = media->track[selected].first_sector + lba - media->track[selected].start;
+	if (fat_read(&file, frame * PS1_DISC_SECTOR_BYTES, dst, bytes) != bytes) {
 		memset(dst, 0, bytes); return PS1_ISO_IO;
 	}
 	return PS1_ISO_OK;

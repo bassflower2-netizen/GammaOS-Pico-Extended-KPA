@@ -9,19 +9,26 @@
 struct ps1_cue {
 	char file[PS1_MEDIA_PATH_BYTES];
 	uint32_t index01, mode, source_bytes, track_count; /* first-track compatibility view */
-	struct { uint32_t index01, mode; } track[PS1_MEDIA_MAX_TRACKS];
+	uint32_t file_count, name_bytes, file_name[PS1_MEDIA_MAX_TRACKS];
+	char names[PS1_CUE_MAX_BYTES]; /* pooled normalized FILE names, including NULs */
+	struct { uint32_t index01, mode, file_index, source_bytes; } track[PS1_MEDIA_MAX_TRACKS];
 };
 struct ps1_media {
 	struct ps1_disc data; /* first data track only; never includes audio extents */
-	uint32_t track_count, sectors; /* whole disc, excluding the initial 150-frame offset */
-	struct { uint32_t start, sectors, mode; } track[PS1_MEDIA_MAX_TRACKS];
+	uint32_t track_count, sectors, file_count; /* whole disc, excluding initial 150 frames */
+	struct { fat_file file; uint32_t source_bytes; } source[PS1_MEDIA_MAX_TRACKS];
+	struct { uint32_t start, sectors, mode, file_index, first_sector; } track[PS1_MEDIA_MAX_TRACKS];
 };
-/* Bounded CUE subset: one BINARY FILE, TRACK 01 MODE1/2048, MODE1/2352 or
+typedef char ps1_cue_storage_bounded[(sizeof(struct ps1_cue) <= 8192u) ? 1 : -1];
+typedef char ps1_media_storage_bounded[(sizeof(struct ps1_media) <= 8192u) ? 1 : -1];
+/* Bounded CUE subset: BINARY FILEs, TRACK 01 MODE1/2048, MODE1/2352 or
  * MODE2/2352, mandatory INDEX 01. Mode and stored sector size are explicit.
  * Optional zero PREGAP only; INDEX 00/nonzero virtual gaps require future TOC support.
- * One data track may be followed by up to 98 AUDIO tracks in the same raw BIN,
- * with strictly increasing INDEX 01 values and sequential track numbers.
- * Cooked mixed tracks, extra FILEs, INDEX 00 and nonzero PREGAP still reject.
+ * One data track may be followed by up to 98 AUDIO tracks across BINARY files,
+ * with strictly increasing INDEX 01 values within each FILE and sequential tracks.
+ * Indices restart on a new FILE; that file's skipped prefix is not a disc pregap.
+ * A cooked data file may precede separate raw AUDIO files. Mixing stored sector
+ * widths inside one FILE, empty FILE declarations, INDEX 00 and real gaps reject.
  * REM/TITLE/PERFORMER metadata is accepted. Other modes/features reject.
  * Paths are relative, normalized slash-separated, with no dot/parent traversal.
  * All functions return PS1_ISO_*; outputs publish only on success. No allocation,

@@ -94,6 +94,8 @@ int pcsx_pico_cd_open(const fat_file *file)
 	if (!open_ready() || ps1_disc_open(file, &candidate.data)) return PCSX_CD_ARGUMENT;
 	candidate.track_count = 1; candidate.sectors = candidate.track[0].sectors = candidate.data.sectors;
 	candidate.track[0].mode = candidate.data.mode;
+	candidate.file_count = 1; candidate.source[0].file = candidate.data.file;
+	candidate.source[0].source_bytes = candidate.data.source_bytes;
 	busy = 1; rc = bind_medium(&candidate); busy = 0;
 	return rc;
 }

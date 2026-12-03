@@ -15,7 +15,8 @@ enum { PCSX_CD_BOOT_IDLE = 0, PCSX_CD_BOOT_ARMED, PCSX_CD_BOOT_LOADING,
 int pcsx_pico_cd_open(const fat_file *file);
 /* Selected .cue/.bin/.iso path on the same owned machine. Resolves the bounded
  * normalized MODE1/2048, raw MODE1/2352 or MODE2/2352 data track and optional
- * same-BIN audio tracks. The declared TOC, CDDA and data slice bind to real CD/ISO
+ * BINARY audio files/tracks. File-local spans and the logical TOC, CDDA and
+ * data slice bind to real CD/ISO
  * and ROM-bootstrap paths. No media/UI selection is performed in core code. */
 int pcsx_pico_cd_open_path(fat_vol *vol, const char *path);
 int pcsx_pico_cd_live(void);

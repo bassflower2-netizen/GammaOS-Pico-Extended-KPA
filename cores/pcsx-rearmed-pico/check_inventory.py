@@ -146,7 +146,7 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
     "io_allocation": "two actual fixed 128 KiB card arrays; caller-owned snapshots and versioned save acknowledgement; no desktop card I/O",
     "mdec_allocation": "bounded CPU RAM streams, fixed 768-byte partial-output buffer and stack transform blocks; no heap or OS mapping",
     "cd_allocation": "one fixed 2352-byte raw sector cache and actual controller FIFOs; no CD I/O thread/heap or desktop file imports",
-    "media_selection": "bounded CUE: one data track and up to 98 contiguous AUDIO tracks in one raw BINARY file; complete TOC and exact CDDA reads; solo cooked ISO/CUE retains ECMA-130 reconstruction; no extra FILE, INDEX 00, actual pregap or heap/stdio",
+    "media_selection": "bounded 4 KiB CUE: one raw/cooked data track plus AUDIO tracks across BINARY files; pooled names, per-file sector widths and checked local spans; complete logical TOC and exact CDDA; no INDEX 00, actual pregap or heap/stdio",
     "iso_allocation": "bounded stack blocks and 127-byte path, eight components and 256 KiB directories; exact contiguous extents, no heap/stdio/recursion",
     "disc_identity": "checked BOOT basename/primary volume label/sector-4 region hints; no invented fallback serial or open-machine auto retiming",
     "bootstrap": "real ROM HLE trap and armed/loading/complete/failed status; stop plus ROM PC park prevents partial-image execution or I/O retry",

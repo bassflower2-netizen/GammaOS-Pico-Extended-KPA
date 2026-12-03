@@ -423,13 +423,17 @@ static const char mode1_cue[] = "FILE \"Tracks/Data Track.bin\" BINARY\nTRACK 01
 static const char cooked_cue[] = "FILE \"Tracks/Data Track.bin\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:02:00\n";
 static const char mixed_cue[] = "FILE \"Tracks/Data Track.bin\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:02:00\n"
 	"TRACK 02 AUDIO\nINDEX 01 00:02:48\n";
+static const char multi_raw_cue[] = "FILE \"Tracks/Data Track.bin\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:02:00\n"
+	"FILE \"Tracks/Separate Audio.bin\" BINARY\nTRACK 02 AUDIO\nINDEX 01 00:00:02\n";
+static const char multi_cooked_cue[] = "FILE \"Tracks/Data Track.bin\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:02:00\n"
+	"FILE \"Tracks/Separate Audio.bin\" BINARY\nTRACK 02 AUDIO\nINDEX 01 00:00:02\n";
 static void selected_fixture(fat_vol *vol, const uint8_t *raw, unsigned mode)
 {
-	const unsigned stride = mode == 3 ? PS1_DISC_DATA_BYTES : PS1_DISC_SECTOR_BYTES;
+	const unsigned stride = mode == 3 || mode == 6 ? PS1_DISC_DATA_BYTES : PS1_DISC_SECTOR_BYTES;
 	const unsigned prefix = 150u * stride, payload = SECTORS * stride + (mode == 4 ? 4u * stride : 0);
 	uint8_t *data = malloc(prefix + payload); assert(data);
 	memset(data, 0xa5, prefix);
-	if (mode == 3) for (unsigned lba = 0; lba < SECTORS; lba++)
+	if (mode == 3 || mode == 6) for (unsigned lba = 0; lba < SECTORS; lba++)
 		memcpy(data + prefix + lba * stride, raw + lba * PS1_DISC_SECTOR_BYTES + 24, stride);
 	else {
 		memcpy(data + prefix, raw, RAW_BYTES);
@@ -443,7 +447,13 @@ static void selected_fixture(fat_vol *vol, const uint8_t *raw, unsigned mode)
 	assert(!fat_wr_mkpath(vol, "/roms/ps1/CUE/Tracks"));
 	assert(!fat_wr_put(vol, "/roms/ps1/CUE/Tracks", "Data Track.bin", data, prefix + payload));
 	if (mode == 3) assert(!fat_wr_put(vol, "/roms/ps1/CUE", "BOOT.ISO", data + prefix, payload));
-	const char *cue = mode == 4 ? mixed_cue : mode == 3 ? cooked_cue : mode == PS1_DISC_MODE1 ? mode1_cue : selected_cue;
+	if (mode == 5 || mode == 6) {
+		uint8_t *audio = calloc(6, PS1_DISC_SECTOR_BYTES); assert(audio);
+		memset(audio, 0xa5, 2u * PS1_DISC_SECTOR_BYTES);
+		assert(!fat_wr_put(vol, "/roms/ps1/CUE/Tracks", "Separate Audio.bin", audio, 6u * PS1_DISC_SECTOR_BYTES)); free(audio);
+	}
+	const char *cue = mode == 6 ? multi_cooked_cue : mode == 5 ? multi_raw_cue : mode == 4 ? mixed_cue :
+		mode == 3 ? cooked_cue : mode == PS1_DISC_MODE1 ? mode1_cue : selected_cue;
 	assert(!fat_wr_put(vol, "/roms/ps1/CUE", "Game.cue", cue, strlen(cue)));
 	free(data);
 }
@@ -464,6 +474,8 @@ static void media_tests(fat_vol *vol, uint8_t *raw)
 	assert(!ps1_cue_parse(bom_cue, sizeof(bom_cue) - 1, &cue));
 	assert(!ps1_cue_parse(mode1_cue, sizeof(mode1_cue) - 1, &cue) && cue.mode == PS1_DISC_MODE1 && cue.index01 == 150);
 	assert(!ps1_cue_parse(cooked_cue, sizeof(cooked_cue) - 1, &cue) && cue.mode == PS1_DISC_MODE1 && cue.source_bytes == PS1_DISC_DATA_BYTES);
+	assert(!ps1_cue_parse(multi_cooked_cue, sizeof(multi_cooked_cue) - 1, &cue) && cue.file_count == 2 && cue.track_count == 2);
+	assert(cue.source_bytes == PS1_DISC_DATA_BYTES && cue.track[1].source_bytes == PS1_DISC_SECTOR_BYTES && cue.track[1].file_index == 1);
 	char roster[PS1_CUE_MAX_BYTES]; unsigned used = (unsigned)snprintf(roster, sizeof(roster), "FILE A.BIN BINARY\n");
 	for (unsigned track = 1; track <= PS1_MEDIA_MAX_TRACKS; track++)
 		used += (unsigned)snprintf(roster + used, sizeof(roster) - used, "TRACK %02u %s\nINDEX 01 00:%02u:%02u\n",
@@ -485,7 +497,9 @@ static void media_tests(fat_vol *vol, uint8_t *raw)
 	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 01 00:00:10", PS1_ISO_UNSUPPORTED);
 	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:10\nTRACK 02 AUDIO\nINDEX 01 00:00:10", PS1_ISO_FORMAT);
 	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:10\nTRACK 03 AUDIO\nINDEX 01 00:00:11", PS1_ISO_UNSUPPORTED);
-	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\nFILE B.BIN BINARY", PS1_ISO_UNSUPPORTED);
+	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\nFILE B.BIN BINARY", PS1_ISO_FORMAT);
+	rejected_cue("FILE A.BIN BINARY\nFILE B.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00", PS1_ISO_FORMAT);
+	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\nFILE ../B.BIN BINARY\nTRACK 02 AUDIO\nINDEX 01 00:00:00", PS1_ISO_FORMAT);
 	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2352\nINDEX 00 00:00:00\nINDEX 01 00:02:00", PS1_ISO_UNSUPPORTED);
 	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2352\nPREGAP 00:02:00\nINDEX 01 00:00:00", PS1_ISO_UNSUPPORTED);
 	rejected_cue("FILE A.BIN BINARY\nTRACK 01 MODE2/2352\nFLAGS DCP\nINDEX 01 00:00:00", PS1_ISO_UNSUPPORTED);
@@ -527,6 +541,12 @@ static void media_tests(fat_vol *vol, uint8_t *raw)
 	struct ps1_media mixed;
 	assert(!ps1_media_open_toc(vol, selected_cue_path, &mixed) && mixed.track_count == 2 && mixed.sectors == SECTORS + 4);
 	assert(mixed.data.sectors == SECTORS && !ps1_media_probe(vol, selected_cue_path, &boot) && boot.file.lba == EXE);
+	for (unsigned layout = 5; layout <= 6; layout++) {
+		selected_fixture(vol, raw, layout);
+		assert(!ps1_media_open_toc(vol, selected_cue_path, &mixed) && mixed.file_count == 2 && mixed.track_count == 2);
+		assert(mixed.data.sectors == SECTORS && mixed.track[1].start == SECTORS && mixed.track[1].first_sector == 2);
+		assert(!ps1_media_probe(vol, selected_cue_path, &boot) && boot.file.lba == EXE && boot.exe.pc == 0x80010000u);
+	}
 	puts("PS1 bounded CUE grammar/relative paths/track slices/first-last sectors and media rejection passed");
 }
 struct bootstrap_reads { fat_read_fn rd; void *ctx; unsigned calls, loading; int fail; };
@@ -559,14 +579,19 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 	if (variant == 2) raw[(EXE + 2) * PS1_DISC_SECTOR_BYTES + 15] = 0;
 	if (variant == 4) sector(raw, EXE)[0] = 'X';
 	persist(vol, raw, &file);
-	if (selected) selected_fixture(vol, raw, selected == 5 ? 4 : selected >= 3 ? 3 : selected == 2 ? PS1_DISC_MODE1 : PS1_DISC_MODE2);
+	if (selected) selected_fixture(vol, raw, selected >= 6 ? selected - 1u : selected == 5 ? 4 :
+		selected >= 3 ? 3 : selected == 2 ? PS1_DISC_MODE1 : PS1_DISC_MODE2);
 	const char *path = selected == 4 ? "/roms/ps1/CUE/BOOT.ISO" : selected_cue_path;
 	assert(!pcsx_pico_bios_prepare(scratch, hb, pal, pal));
 	assert(!pcsx_pico_spu_open(sound, sb, audio, NULL)); assert(!pcsx_pico_gpu_open(graphics, gb, video, NULL));
 	assert(!(selected ? pcsx_pico_cd_open_path(vol, path) : pcsx_pico_cd_open(&file)));
 	if (selected) {
-		unsigned char td[3]; assert(!cdra_getTD(0, td) && td[0] == 0 && td[1] == 2 && td[2] == SECTORS + (selected == 5 ? 4u : 0));
-		struct CdrStat status; assert(!cdra_getStatus(&status) && status.mode1 == (selected >= 2 && selected <= 4));
+		unsigned char td[3]; assert(!cdra_getTD(0, td) && td[0] == 0 && td[1] == 2 && td[2] == SECTORS + (selected >= 5 ? 4u : 0));
+		struct CdrStat status; assert(!cdra_getStatus(&status) && status.mode1 == ((selected >= 2 && selected <= 4) || selected == 7));
+		if (selected >= 6) {
+			const unsigned char at[] = {0, 2, SECTORS}; uint8_t pcm[PS1_DISC_SECTOR_BYTES];
+			assert(!cdra_readCDDA(at, pcm)); for (unsigned i = 0; i < sizeof(pcm); i++) assert(!pcm[i]);
+		}
 		assert(pcsx_pico_cd_open_path(vol, path) == PCSX_CD_BUSY);
 	}
 	assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_IDLE);
@@ -595,7 +620,8 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 	}
 	memset(psxRegs.ptrs.psxM + LOAD, 0xcc, TEXT);
 	u32 gp = psxRegs.GPR.n.gp, sp = psxRegs.GPR.n.sp;
-	reads.fail = variant == 3 ? 1 : variant == 2 && selected >= 3 && selected <= 4 ? 2 : 0; pcsx_probe_allow_frames(1);
+	int cooked_input = (selected >= 3 && selected <= 4) || selected == 7;
+	reads.fail = variant == 3 ? 1 : variant == 2 && cooked_input ? 2 : 0; pcsx_probe_allow_frames(1);
 	psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER); /* actual ROM HLE bootstrap trap */
 	assert((variant == 5 ? !reads.calls : reads.loading) && psxRegs.GPR.r[21] != 0xdead);
 	if (!variant) {
@@ -613,7 +639,7 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 		assert(!pcsx_pico_gpu_present());
 	} else {
 		const int errors[] = {0, PS1_ISO_UNSUPPORTED, PS1_ISO_FORMAT, PS1_ISO_IO, PS1_ISO_EXE, PS1_ISO_ARGUMENT};
-		int error = variant == 2 && selected >= 3 && selected <= 4 ? PS1_ISO_IO : errors[variant];
+		int error = variant == 2 && cooked_input ? PS1_ISO_IO : errors[variant];
 		assert(pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_FAILED && pcsx_pico_cd_boot_error() == error);
 		assert(psxRegs.stop == PCSX_CD_BOOT_STOP && psxRegs.pc == PCSX_CD_BOOT_PC);
 		assert(psxRegs.GPR.n.gp == gp && psxRegs.GPR.n.sp == sp);
@@ -637,7 +663,7 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 		assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT); assert(!pcsx_pico_cd_close());
 	}
 	assert(!pcsx_pico_gpu_close()); assert(!pcsx_pico_spu_close()); assert(!pcsx_pico_bios_close());
-	static const char *const kinds[] = {"raw-bin", "mode2-cue", "mode1-cue", "cooked-cue", "cooked-iso", "mixed-cue"};
+	static const char *const kinds[] = {"raw-bin", "mode2-cue", "mode1-cue", "cooked-cue", "cooked-iso", "mixed-cue", "multifile-raw", "multifile-cooked"};
 	printf("PCSX real ROM HLE bootstrap/status/stop passed: PAL=%u failure=%u media=%s\n", pal, variant, kinds[selected]);
 	free(hraw); free(sraw); free(graw);
 }
@@ -664,6 +690,8 @@ void pcsx_probe_iso_test(fat_vol *vol)
 		bootstrap_machine(vol, raw, pal, 0, 4);
 		bootstrap_machine(vol, raw, pal, 2, 5);
 		bootstrap_machine(vol, raw, pal, 0, 5);
+		bootstrap_machine(vol, raw, pal, 2, 6); bootstrap_machine(vol, raw, pal, 0, 6);
+		bootstrap_machine(vol, raw, pal, 2, 7); bootstrap_machine(vol, raw, pal, 0, 7);
 	}
 	free(raw); free(ram);
 }
