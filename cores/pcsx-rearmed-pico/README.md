@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `fe3545db7fd58be2bd6a60a4e3036cbe0e7b7c2a`.
-[Extended run 47089910238](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47089910238)
-passed typed SPU state with complete XA/CDDA FIFOs, Gaussian continuation and exact ADPCM/stereo/mono PCM replay, scratch ownership, terminal/zero-cycle recovery, and typed GPU header/GPUREAD/VRAM restore with 16/24-bit/default-mode replay, actual interpreter-cache capture/validation/stale-code replay and coordinated nine-section snapshot capture/inspection, the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `9296496dd6c46d09f2c9f3b8c58370aa1b86338f`.
+[Extended run 47120756635](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47120756635)
+passed typed HLE metadata and card/search/tokenizer/branch continuation, and typed SPU state with complete XA/CDDA FIFOs, Gaussian continuation and exact ADPCM/stereo/mono PCM replay, scratch ownership, terminal/zero-cycle recovery, and typed GPU header/GPUREAD/VRAM restore with 16/24-bit/default-mode replay, actual interpreter-cache capture/validation/stale-code replay and coordinated nine-section snapshot capture/inspection, the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -1040,7 +1040,7 @@ callbacks and an existing state transaction reject admission before mutation.
 
 The nine sections contain the actual CPU registers/deadlines, native Config,
 frame counter and interpreter instruction cache; RAM/PIO/HW/generated ROM; real timers; GPU freeze plus GPUREAD latch and VRAM;
-SPU freeze/extra, sound RAM, native runtime flags and complete XA/CDDA FIFOs/history; tagged HLE service metadata and guest tokenizer/branch continuation; actual MDEC state;
+SPU freeze/extra, sound RAM, native runtime flags and complete XA/CDDA FIFOs/history; tagged HLE service metadata and guest tokenizer/branch continuation; tagged MDEC registers/RAM offsets/pixel buffer/pending DMA/quantization tables;
 native pad/card metadata and raw cards plus SIO/pad protocol state; native CD
 identity/cache/bootstrap metadata plus the actual controller. CPU memory LUTs,
 backend workspace pointers and host FAT handles are not serialized. HLE capture
@@ -1057,20 +1057,20 @@ commands or image transfers reject because the existing GPU freeze ABI cannot
 represent that pipeline state. This does not yet promise capture at every
 possible instruction or GPU phase.
 
-The 256-byte `PSN1` header has little-endian version 6, total size, native layout
+The 256-byte `PSN1` header has little-endian version 7, total size, native layout
 cookie, section directory and independent 32-byte build/media identities. The
 frontend must supply identities derived from the actual build and complete
 selected medium; all-zero placeholders reject. Header and each contiguous
 section carry CRC32. Native section payloads are tied to the exact build,
 pointer width and endianness rather than a portable cross-build state ABI.
 Failure invalidates the header and never publishes a length. A successful host
-fixture capture currently occupies 4,926,289 bytes, including the 5,120-byte cache,
+fixture capture currently occupies 4,926,293 bytes, including the 5,120-byte cache,
 four-byte GPU read latch, 20-byte native SPU runtime extension and 241,992-byte
-XA/CDDA FIFO/history extension plus the 20-byte HLE tag/runtime extension.
+XA/CDDA FIFO/history extension plus the 20-byte HLE tag/runtime extension and four-byte MDEC tag.
 
 `pcsx_pico_snapshot_check` inspects framing, independent expected identities,
 section ordering/bounds and CRCs, plus the exact CPU-section length, typed
-cache tags, GPU, SPU and HLE payloads, without calling backend load routines or
+cache tags, GPU, SPU, HLE and MDEC payloads, without calling backend load routines or
 mutating the engine. SPU inspection uses the saved CPU cycle, not live globals. A
 valid CRC does not validate the remaining backend fields, authenticate a file
 or make arbitrary external bytes safe to restore. There is deliberately no
@@ -1086,7 +1086,7 @@ wrong build/media identities, changed payloads, truncation and a directory
 corruption with a correctly recomputed header CRC. Inspection preserves CPU
 context. All previous device, card, disc, loader and ownership tests remain.
 
-The production-only host link now resolves 234 required exports in 49 objects
+The production-only host link now resolves 242 required exports in 50 objects
 and retains 20 explicit pending host imports. Native inventory requires the
 actual capture participants and checks/uploads `snapshot-imports.txt`, rejecting
 snapshot heap/file/thread dependencies. Local strict host, LK-header/loader,
@@ -1192,7 +1192,7 @@ checked. Rejected headers leave an independently recaptured current device
 byte-identical. Both FAT16 and FAT32 run all these checks. All eight NTSC/PAL
 raw/cooked multi-file coordinated captures also validate the typed GPU section.
 
-The production-only host link keeps 49 objects and 20 explicit pending imports
+The production-only host link keeps 50 objects and 20 explicit pending imports
 while resolving 216 required exports. Native inventory requires all four GPU
 state APIs and checks/uploads `gpu-state-imports.txt`; heap/file/thread imports
 in the binding reject. Local strict host, LK-header/loader, production-only link,
@@ -1210,13 +1210,13 @@ linked. All 83 upstream hashes remain unchanged. Native v5 load preserves
 cycle zero and legal terminal ADPCM cursors at the owned RAM's end/mute guard.
 The terminal one-past-guard cursor also requires the saved stop/loop flag.
 
-The version-6 native SPU section is 811,432 bytes: the real 528-byte v5 header,
+The version-7 native SPU section is 811,432 bytes: the real 528-byte v5 header,
 4-byte private-extra length, 44,600-byte private data, 512 KiB sound RAM,
 56-byte `XAF1` native audio descriptor, 44,100 XA and 16,384 CDDA stereo frames,
 and 20 bytes of native runtime flags. Those flags retain controller mixing
 volumes, capture-buffer clearing count, dead-channel mask and per-channel
-start/ignore-loop flags absent from legacy freeze. Container version 6 rejects
-older incomplete records. Complete managed snapshots are now 4,926,289 bytes,
+start/ignore-loop flags absent from legacy freeze. Container version 7 rejects
+older incomplete records. Complete managed snapshots are now 4,926,293 bytes,
 within the existing 6 MiB minimum record capacity.
 
 Native capture mode 3 preserves the pinned voice/register state while clearing
@@ -1263,8 +1263,8 @@ All eight managed-CD NTSC/PAL raw/cooked snapshots now contain both queued audio
 sources; valid recomputed CRCs cannot conceal a malformed FIFO index or plugin
 descriptor. The prior version also rejects with a recomputed header CRC.
 
-The production-only host link retains 49 objects and 20 explicit pending imports,
-resolving 234 required exports. Native inventory requires the real private SPU
+The production-only host link retains 50 objects and 20 explicit pending imports,
+resolving 242 required exports. Native inventory requires the real private SPU
 validator/history persistence, owned scratch and participant APIs. It audits
 `spu-state-imports.txt` and rejects state heap/file/thread imports. Local strict
 host, LK-header/loader, production-only link/imports, foreign mixer/freeze
@@ -1288,9 +1288,9 @@ All 83 source/license hashes stay unchanged. `pcsx_pico_bios_capture` now writes
 one checked 1,700-byte `HLE1` native record instead of the legacy 1,680-byte ROM
 staging layout: 32 actual file descriptors, file-search pattern/cursor, current
 CD directory, asynchronous card delay, diagnostic history, both real HLE branch
-history words and a guest tokenizer continuation address. Container version 6
+history words and a guest tokenizer continuation address. Container version 7
 checks this section independently of its CRC and rejects the previous framing.
-The complete host fixture is 4,926,289 bytes; caller scratch remains unchanged.
+The complete host fixture is 4,926,293 bytes; caller scratch remains unchanged.
 
 The native HLE `strtok` service now owns a guest address instead of libc's hidden
 process pointer. It supports non-null starts and null continuation, leading and
@@ -1337,7 +1337,7 @@ also reject. Cold reopen checks stale-state clearing. Eight NTSC/PAL managed-CD
 captures reject malformed HLE data even with valid recomputed checksums. Every
 prior audio/cache/GPU/card/CD/media/loader regression remains active.
 
-The production host link retains 49 objects, now resolves 234 required exports
+The production host link retains 50 objects, now resolves 242 required exports
 and reduces explicit pending imports from 21 to 20 by removing host `strtok`.
 Native inventory requires the real metadata codec and HLE service functions,
 audits `bios-state-imports.txt` for lifecycle/transport bindings and rejects
@@ -1345,6 +1345,70 @@ state heap/file/thread imports or a host tokenizer dependency. The workflow
 uploads this import evidence with the existing native inventory. Local strict
 host, loader, source-rejection, production-link/import, syntax and mode checks
 pass; actual ARM Linux, native ARM and full KPA results follow the push.
+
+## Typed MDEC state and real pending/partial DMA continuation
+
+`prepare_mdec.py` still verifies the exact source-pinned decoder before adapting
+its bounded RAM accesses. The actual IDCT, RLE, YUV/RGB conversion, DMA and IRQ
+code remains in production. A new private codec beside that real decoder
+exposes its registers, RAM-relative input/end cursors, exact partial-output
+cursor and full 768-byte pixel buffer, deferred DMA1 request and both actual
+prescaled quantization tables. Its generated `mdec_state_layout.h` extracts the
+real pending-request declaration for tests; it is not an alternate decoder.
+All 83 upstream source/license hashes remain unchanged.
+
+The 1,316-byte `MDC1` same-build payload adds a four-byte tag to the data covered
+by the prior native freeze. It has no host pointers. Pure inspection accepts
+unaligned input and checks native status bits, even ordered RAM cursors within
+2 MiB (including a legal one-past-RAM end), aligned partial output within the
+selected 15/24-bit block, BUSY/cursor coherence, and the complete deferred DMA
+request. A request at physical address zero is valid; inactive requests must
+have zero metadata. Active requests require the exact native channel-control
+word, nonzero bounded BCR word count and an aligned, mapped RAM destination span.
+DMA aliases follow the real pinned `getDmaRam` mapping rather than inventing a
+different address decoder. Both quantization tables must be exact products of
+a byte upload and the pinned AAN prescale lattice. Invalid values reject before
+any decoder field, RAM byte, hardware register or deadline changes.
+
+`pcsx_mdec.c` binds this codec to the production state transaction. Capture
+requires a parked exclusively owned initialized interpreter and active write
+token; callback/recursive-HLE admission and short-transfer failures remain
+checked. Restore preflights a disjoint source through the existing read lease,
+validates it completely, then copies the actual decoder globals and rebinds
+pointers to the current owned RAM/buffer. It does not initialize/reset a machine,
+execute guest code, copy RAM/HW, emit output, complete DMA or reschedule events.
+CPU/RAM/HW and event state belong to the future complete restore coordinator and
+must already match. The legacy trusted `mdecFreeze` remains covered separately.
+
+Version-7 coordinated capture now uses this participant and checks its typed
+payload independently of its CRC. Complete host fixtures occupy 4,926,293 bytes;
+the caller record minimum and 50,816-byte coordinator scratch remain unchanged.
+FAT16/FAT32 tests run the real decoder in four phases per filesystem: 15/24-bit
+partial output with an actual pending completion IRQ and 15/24-bit deferred
+output at RAM address zero. Restoring CPU/HW test context and the native payload
+reproduces exact pixel bytes and DMA flags. A subsequent coloured AC macroblock
+also reproduces exact pixels after live quantization/format/buffer state was
+perturbed, proving cached-table continuation rather than reloading changed
+source RAM. Maximal real byte uploads and cold zero tables both remain valid.
+
+Malformed tags, status combinations, RAM/buffer cursors, pending controls and
+spans, and nonrepresentable quantization values reject with byte-identical
+recapture of the different live decoder. Tests retain CPU/Config/RAM/HW/ROM
+nonmutation, unaligned record guards, live-arena aliases, active/read-mode
+transactions, short writes, recursive CPU and frame/audio/video callback
+rejection. Eight managed-CD NTSC/PAL snapshots reject an invalid MDEC RAM end
+with recomputed section/header checksums. Every existing device, loader,
+ADPCM/XA/CDDA, HLE, MDEC legacy replay and original MIPS picture fixture remains.
+
+The production-only host link now has 50 objects, 242 required exports and the
+same 20 explicit pending host imports. Native inventory audits and uploads
+`mdec-state-imports.txt` and requires actual codec, transport and lifecycle
+bindings while rejecting state heap/file/thread imports. Local strict host,
+loader, production-link/import, foreign-source rejection, syntax, whitespace and
+modes pass. Native ARM, ARM Linux and complete KPA results follow the push. These
+checks cover supported native decoder phases, not arbitrary external files or
+general game/movie compatibility; full-machine loading still requires the
+remaining participant and cross-field checks.
 
 ## Remaining integration and next executable step
 
@@ -1361,12 +1425,12 @@ machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
 Next: add typed, nonmutating validation for all nine payloads and a checked
-restore coordinator over the version-6 container. Cache, quiescent GPU and the
-SPU including queued CD audio and HLE services now have capture/typed validation/
-component restore. Next implement a typed MDEC participant over the actual
-private decoder/output cursors and quantization tables, validate its RAM spans
-and replay an in-flight DMA/partial-output continuation. Then validate
-SIO/cards, CD and CPU/Config cross-field
+restore coordinator over the version-7 container. Cache, quiescent GPU and the
+SPU including queued CD audio, HLE services and MDEC now have capture/typed
+validation/component restore. Next implement a typed SIO/card/pad participant
+over the actual native card revisions, serial state and pad protocol; replay
+a paused transfer and its pending IRQ without losing dirty-card tracking.
+Then validate CD, timers and CPU/Config cross-field
 constraints and cover pending GPU/serial/device phases
 before claiming complete machine round-trips. Validate lengths, offsets and supported fields before any
 destructive backend load; reject a failed load and cold-reset the machine.

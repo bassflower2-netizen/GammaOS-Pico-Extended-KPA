@@ -5,6 +5,7 @@
 #include "pcsx_memory.h"
 #include "pcsx_runtime.h"
 #include "pcsx_bios.h"
+#include "pcsx_mdec.h"
 #include "pcsx_gpu.h"
 #include "pcsx_spu.h"
 #include "pcsx_io.h"
@@ -70,7 +71,7 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 	uint32_t cpu_cycle = 0;
 	if (bytes < HEADER || bytes > PCSX_STATE_MAX_BYTES || !range(buffer, bytes) || !identity_ok(id) ||
 		overlap(buffer, bytes, id, sizeof(*id))) return PCSX_SNAPSHOT_ARGUMENT;
-	if (memcmp(p, "PSN1", 4) || get(p + 4) != 6 || get(p + 8) != HEADER || get(p + 12) != bytes ||
+	if (memcmp(p, "PSN1", 4) || get(p + 4) != 7 || get(p + 8) != HEADER || get(p + 12) != bytes ||
 		get(p + 16) != PCSX_SNAPSHOT_SECTIONS || get(p + 20) != layout() || get(p + 24) != header_crc(p) || get(p + 28))
 		return PCSX_SNAPSHOT_FORMAT;
 	for (unsigned i = 96; i < DIR; i++) if (p[i]) return PCSX_SNAPSHOT_FORMAT;
@@ -86,6 +87,7 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 		if (i == 3 && pcsx_pico_gpu_snapshot_check(p + at, n)) return PCSX_SNAPSHOT_FORMAT;
 		if (i == 4 && pcsx_pico_spu_snapshot_check(p + at, n, cpu_cycle)) return PCSX_SNAPSHOT_FORMAT;
 		if (i == 5 && pcsx_pico_bios_snapshot_check(p + at, n)) return PCSX_SNAPSHOT_FORMAT;
+		if (i == 6 && pcsx_pico_mdec_snapshot_check(p + at, n)) return PCSX_SNAPSHOT_FORMAT;
 		end += n;
 	}
 	return end == bytes ? PCSX_SNAPSHOT_OK : PCSX_SNAPSHOT_FORMAT;
@@ -140,7 +142,7 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 			if (pcsx_pico_spu_snapshot_capture(token, scratch, scratch_bytes)) goto failed;
 			break;
 		case 5: if (pcsx_pico_bios_capture(token)) goto failed; break;
-		case 6: if (mdecFreeze(token, 1)) goto failed; break;
+		case 6: if (pcsx_pico_mdec_snapshot_capture(token)) goto failed; break;
 		case 7: if (pcsx_pico_io_capture(token) || sioFreeze(token, 1) || padFreeze(token, 1)) goto failed; break;
 		case 8: if (pcsx_pico_cd_capture(token) || cdrFreeze(token, 1)) goto failed; break;
 		}
@@ -152,7 +154,7 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 	}
 	long end = SaveFuncs.seek(token, 0, 1);
 	if (end < 0) goto failed;
-	memcpy(header, "PSN1", 4); put(header + 4, 6); put(header + 8, HEADER); put(header + 12, (uint32_t)end);
+	memcpy(header, "PSN1", 4); put(header + 4, 7); put(header + 8, HEADER); put(header + 12, (uint32_t)end);
 	put(header + 16, PCSX_SNAPSHOT_SECTIONS); put(header + 20, layout()); memcpy(header + 32, &identity, sizeof(identity));
 	put(header + 24, header_crc(header));
 	if (SaveFuncs.seek(token, 0, 0) != 0 || !write_bytes(token, header, sizeof(header))) goto failed;

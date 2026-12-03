@@ -133,5 +133,92 @@ replace("\tmdec.block_buffer_pos = 0;\n\tif (v && v < sizeof(mdec.block_buffer))
 \t\tif (v >= block_bytes || (v & 3)) { mdecInit(); return -1; }
 \t\tmdec.block_buffer_pos = v ? mdec.block_buffer + v : NULL;
 \t}""")
+# A native participant retains the exact private decoder data without loading
+# through a partially consumed legacy stream or serializing host pointers.
+first = text.index("struct _pending_dma1 {")
+last = text.index("};", first) + 2
+layout = '''
+#define PCSX_NATIVE_MDEC_TAG 0x3143444du /* MDC1, native endian */
+typedef struct {
+    u32 tag, reg0, reg1, rl, rl_end, block_pos;
+    u8 block_buffer[16*16*3];
+    struct _pending_dma1 pending;
+    s32 quant_y[64], quant_uv[64];
+} PcsxNativeMdecState;
+'''
+out.with_name("mdec_state_layout.h").write_text(
+    '#ifndef PICO_MDEC_STATE_LAYOUT_H\n#define PICO_MDEC_STATE_LAYOUT_H\n'
+    '#include "psxcommon.h"\n' + text[first:last] + layout + '\n#endif\n')
+text += layout + '''
+typedef char native_mdec_state_fixed[(sizeof(PcsxNativeMdecState) == 1316 &&
+    sizeof(iq_y) == sizeof(((PcsxNativeMdecState *)0)->quant_y)) ? 1 : -1];
+size_t pcsx_backend_mdec_state_bytes(void) { return sizeof(PcsxNativeMdecState); }
+/* Pure inspection. Quantization values must come from the actual byte upload
+ * and pinned prescale lattice; no live RAM, events or decoder state is read. */
+int pcsx_backend_mdec_state_check(const void *buffer, size_t bytes)
+{
+    PcsxNativeMdecState s;
+    u32 words, block_bytes;
+    unsigned i;
+    if (!buffer || bytes != sizeof(s)) return -1;
+    memcpy(&s, buffer, sizeof(s));
+    block_bytes = (s.reg0 & MDEC0_RGB24) ? SIZE_OF_16B_BLOCK : SIZE_OF_24B_BLOCK;
+    if (s.tag != PCSX_NATIVE_MDEC_TAG || (s.reg1 & ~(MDEC1_BUSY | MDEC1_STP)) ||
+        ((s.reg1 & MDEC1_BUSY) && !(s.reg1 & MDEC1_STP)) ||
+        s.rl > s.rl_end || s.rl_end > 0x200000u || ((s.rl | s.rl_end) & 1u) ||
+        s.block_pos >= block_bytes || (s.block_pos & 3u) ||
+        (s.block_pos && !(s.reg1 & MDEC1_BUSY))) return -1;
+    if (!s.pending.chcr) {
+        if (s.pending.adr || s.pending.bcr) return -1;
+    } else {
+        words = (s.pending.bcr >> 16) * (s.pending.bcr & 0xffffu);
+        if (s.pending.chcr != 0x01000200u || (s.reg1 & MDEC1_BUSY) || s.block_pos ||
+            (s.pending.adr & 0x800003u) || !words ||
+            words > (0x200000u - (s.pending.adr & 0x1ffffcu)) / 4u) return -1;
+    }
+    for (i = 0; i < DSIZE2; i++) {
+        int step = SCALER(aanscales[zscan[i]], AAN_PRESCALE_SCALE);
+        if (s.quant_y[i] < 0 || s.quant_uv[i] < 0 ||
+            s.quant_y[i] > 255 * step || s.quant_uv[i] > 255 * step ||
+            s.quant_y[i] % step || s.quant_uv[i] % step) return -1;
+    }
+    return 0;
+}
+static int native_mdec_offset(const void *p, uintptr_t base, u32 limit, u32 *offset)
+{
+    uintptr_t v = (uintptr_t)p;
+    if (v < base || v - base > limit) return -1;
+    *offset = (u32)(v - base); return 0;
+}
+int pcsx_backend_mdec_capture(void *token)
+{
+    PcsxNativeMdecState s = {0};
+    uintptr_t base = (uintptr_t)psxRegs.ptrs.psxM;
+    if (!base || native_mdec_offset(mdec.rl, base, 0x200000u, &s.rl) ||
+        native_mdec_offset(mdec.rl_end, base, 0x200000u, &s.rl_end)) return -1;
+    if (mdec.block_buffer_pos &&
+        (native_mdec_offset(mdec.block_buffer_pos, (uintptr_t)mdec.block_buffer,
+            sizeof(mdec.block_buffer) - 1u, &s.block_pos) || !s.block_pos)) return -1;
+    s.tag = PCSX_NATIVE_MDEC_TAG; s.reg0 = mdec.reg0; s.reg1 = mdec.reg1;
+    memcpy(s.block_buffer, mdec.block_buffer, sizeof(s.block_buffer)); s.pending = mdec.pending_dma1;
+    memcpy(s.quant_y, iq_y, sizeof(iq_y)); memcpy(s.quant_uv, iq_uv, sizeof(iq_uv));
+    if (pcsx_backend_mdec_state_check(&s, sizeof(s))) return -1;
+    return SaveFuncs.write(token, &s, sizeof(s)) == (int)sizeof(s) ? 0 : -1;
+}
+int pcsx_backend_mdec_state_restore(const void *buffer, size_t bytes)
+{
+    PcsxNativeMdecState s;
+    u8 *base = psxRegs.ptrs.psxM;
+    if (pcsx_backend_mdec_state_check(buffer, bytes)) return -1;
+    memcpy(&s, buffer, sizeof(s));
+    mdec.reg0 = s.reg0; mdec.reg1 = s.reg1;
+    mdec.rl = (const u16 *)(base + s.rl); mdec.rl_end = (const u16 *)(base + s.rl_end);
+    memcpy(mdec.block_buffer, s.block_buffer, sizeof(s.block_buffer));
+    mdec.block_buffer_pos = s.block_pos ? mdec.block_buffer + s.block_pos : NULL;
+    mdec.pending_dma1 = s.pending;
+    memcpy(iq_y, s.quant_y, sizeof(iq_y)); memcpy(iq_uv, s.quant_uv, sizeof(iq_uv));
+    return 0;
+}
+'''
 out.write_text("/* Native adaptation; pinned transform retained, see prepare_mdec.py. */\n" + text)
-print("Pinned MDEC IDCT/YUV/DMA adapted: bounded streams, partial output, reset and trusted freeze cursor")
+print("Pinned MDEC IDCT/YUV/DMA retained; typed decoder/quantization/pending-output state exposed without host pointers")
