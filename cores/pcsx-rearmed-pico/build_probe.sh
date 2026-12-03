@@ -126,6 +126,7 @@ if [[ "$mode" == native ]]; then
   "${prefix}nm" -u "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/imports.txt"
   "${prefix}nm" -u "${spu_objects[@]}" > "$out/spu-imports.txt"
   "${prefix}nm" -u "$out/pcsx_spu.o" > "$out/spu-state-imports.txt"
+  "${prefix}nm" -u "$out/pcsx_bios.o" > "$out/bios-state-imports.txt"
   "${prefix}nm" -u "${gpu_objects[@]}" > "$out/gpu-imports.txt"
   "${prefix}nm" -u "$out/pcsx_gpu.o" > "$out/gpu-state-imports.txt"
   "${prefix}nm" -u "${font_objects[@]}" > "$out/font-imports.txt"

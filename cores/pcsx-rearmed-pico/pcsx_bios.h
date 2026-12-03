@@ -7,7 +7,20 @@ int pcsx_pico_bios_capture(void *token);
 #include <stddef.h>
 
 enum { PCSX_BIOS_OK = 0, PCSX_BIOS_ARGUMENT = -1, PCSX_BIOS_BUSY = -2, PCSX_BIOS_ENGINE = -3 };
+enum { PCSX_BIOS_FORMAT = -4 };
 enum { PCSX_BIOS_CLOSED = 0, PCSX_BIOS_PREPARED = 1, PCSX_BIOS_READY = 2, PCSX_BIOS_TRANSITION = 3 };
+
+/* Exact same-build tagged service metadata, including bounded guest strtok
+ * continuation and actual branch history; no RAM/ROM or host pointers.
+ * Inspection accepts unaligned bytes and never touches live device state. */
+size_t pcsx_pico_bios_snapshot_bytes(void);
+int pcsx_pico_bios_snapshot_check(const void *buffer, size_t bytes);
+/* Parked owned ready HLE after whole-container validation and restoration of
+ * CPU/RAM/cards by the future coordinator. Reject active callbacks, recursive
+ * HLE CPU calls, overlapping live arenas and any active state transaction.
+ * No guest execution, events, callbacks, RAM/ROM writes or font initialization.
+ * This is a component restore, not permission to load external state files. */
+int pcsx_pico_bios_snapshot_restore(const void *buffer, size_t bytes);
 
 /* Cold HLE initialization for an initialized, exclusively owned parked CPU.
  * Requires closed GPU/SPU/SIO/CD. Clears CPU/RAM/ROM/clock state; load the EXE AFTER

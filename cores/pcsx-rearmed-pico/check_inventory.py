@@ -7,7 +7,7 @@ import sys
 
 out = Path(sys.argv[1])
 imports = sorted({line.split()[-1] for line in (out / "imports.txt").read_text().splitlines() if line.strip()})
-if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose"}.intersection(imports):
+if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose", "strtok"}.intersection(imports):
     raise SystemExit("Desktop terminal/file stdio leaked into the native machine")
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
@@ -15,6 +15,9 @@ required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_cache_capture", "pcsx_pico_cache_check", "pcsx_pico_cache_restore",
             "pcsx_backend_cache_capture", "pcsx_backend_cache_restore",
             "pcsx_pico_gpu_capture", "pcsx_pico_spu_capture", "pcsx_pico_bios_capture", "pcsx_backend_bios_capture",
+            "pcsx_pico_bios_snapshot_bytes", "pcsx_pico_bios_snapshot_check", "pcsx_pico_bios_snapshot_restore",
+            "pcsx_backend_bios_state_bytes", "pcsx_backend_bios_state_check", "pcsx_backend_bios_state_restore",
+            "psxBios_strtok", "psxBiosCheckBranch",
             "pcsx_pico_gpu_snapshot_bytes", "pcsx_pico_gpu_snapshot_capture", "pcsx_pico_gpu_snapshot_check", "pcsx_pico_gpu_snapshot_restore",
             "pcsx_pico_spu_snapshot_bytes", "pcsx_pico_spu_snapshot_scratch_bytes", "pcsx_pico_spu_snapshot_capture",
             "pcsx_pico_spu_snapshot_check", "pcsx_pico_spu_snapshot_restore", "pcsx_backend_SPUextra_bytes",
@@ -74,7 +77,7 @@ if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "gzopen", 
     raise SystemExit("Snapshot capture bypasses caller-owned bounded storage")
 if not {"pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_spu_capture", "pcsx_pico_gpu_snapshot_capture", "pcsx_pico_gpu_snapshot_check", "pcsx_pico_bios_capture",
         "pcsx_pico_spu_snapshot_capture", "pcsx_pico_spu_snapshot_check", "pcsx_pico_io_capture", "pcsx_pico_cd_capture",
-        "pcsx_pico_cache_capture", "pcsx_pico_cache_check", "crc32"}.issubset(snapshot_imports):
+        "pcsx_pico_cache_capture", "pcsx_pico_cache_check", "pcsx_pico_bios_snapshot_check", "crc32"}.issubset(snapshot_imports):
     raise SystemExit("Coordinated snapshot lost real participant/transport/checksum bindings")
 gpu_state_imports = {line.split()[-1] for line in (out / "gpu-state-imports.txt").read_text().splitlines()
                      if line.strip() and not line.endswith(":")}
@@ -91,6 +94,14 @@ if not {"pcsx_backend_SPUfreeze", "pcsx_backend_SPUcheck", "pcsx_backend_SPUextr
         "pcsx_pico_state_begin", "pcsx_pico_state_abort", "pcsx_pico_state_scratch", "SaveFuncs",
         "pcsx_pico_runtime_busy", "pcsx_pico_cd_busy"}.issubset(spu_state_imports):
     raise SystemExit("Actual SPU state lost typed private fields, owned scratch or lifecycle bindings")
+bios_state_imports = {line.split()[-1] for line in (out / "bios-state-imports.txt").read_text().splitlines()
+                      if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "pthread_create"}.intersection(bios_state_imports):
+    raise SystemExit("HLE state bypasses bounded caller-owned storage")
+if not {"pcsx_backend_bios_capture", "pcsx_backend_bios_state_bytes", "pcsx_backend_bios_state_check",
+        "pcsx_backend_bios_state_restore", "pcsx_pico_state_begin", "pcsx_pico_state_abort",
+        "pcsx_pico_memory_state", "pcsx_pico_runtime_busy", "pcsx_pico_cd_busy"}.issubset(bios_state_imports):
+    raise SystemExit("Actual HLE state lost typed metadata, transport admission or lifecycle bindings")
 cache_imports = {line.split()[-1] for line in (out / "cache-imports.txt").read_text().splitlines()
                  if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "pthread_create"}.intersection(cache_imports):
@@ -157,7 +168,7 @@ if not {"zcalloc", "zcfree"}.issubset(font_imports):
     raise SystemExit("Missing actual inflater arena allocator bindings")
 bios_imports = {line.split()[-1] for line in (out / "bios-imports.txt").read_text().splitlines()
                 if line.strip() and not line.endswith(":")}
-if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose"}.intersection(bios_imports):
+if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose", "strtok"}.intersection(bios_imports):
     raise SystemExit("HLE bypasses native no-terminal handling")
 if "pcsx_pico_hle_uncompress" not in bios_imports or "uncompress" in bios_imports:
     raise SystemExit("Actual HLE fonts do not use the bounded inflate bridge")
@@ -222,8 +233,9 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_snapshot": "pinned real v5 header/extra/RAM plus native CD volume/clear/dead/start/loop flags; complete XA/CDDA physical FIFOs/cursors and Gaussian history; canonical inactive slots and zero legacy packet; saved-CPU clock/typed private validation, owned scratch and exact queued/future XA/CDDA PCM replay; no full-machine or external-file loader",
     "gpu_snapshot": "actual header, GPUREAD latch and 1 MiB VRAM; native typed header/slot validation, guarded quiescent device restore with real renderer/default-mode/output-cache rebuild; no CPU mutation, pending pipeline or complete machine load",
-    "interpreter_cache": "source-pinned actual 256 tag/four-word entries; pointer-free 5120-byte native payload; typed slot/tag check, guarded same-build component restore after Config/AFTER_LOAD_STATE; version-5 CPU snapshot section; no full-machine restore or external-state permission",
-    "snapshot_capture": "nine native sections: core/cache, memory, timers, GPU/GP0/VRAM, SPU/RAM/native flags/full XA/CDDA FIFOs/history, HLE metadata, MDEC, SIO/pads/cards, CD; bounded version-5 framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check inspects framing, typed cache tags, GPU and SPU payloads without mutation, not all backend fields or complete restore validation",
+    "interpreter_cache": "source-pinned actual 256 tag/four-word entries; pointer-free 5120-byte native payload; typed slot/tag check, guarded same-build component restore after Config/AFTER_LOAD_STATE; version-6 CPU snapshot section; no full-machine restore or external-state permission",
+    "snapshot_capture": "nine native sections: core/cache, memory, timers, GPU/GP0/VRAM, SPU/RAM/native flags/full XA/CDDA FIFOs/history, tagged HLE service metadata, MDEC, SIO/pads/cards, CD; bounded version-6 framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check inspects framing, typed cache tags, GPU, SPU and HLE payloads without mutation, not all backend fields or complete restore validation",
+    "hle_snapshot": "real pinned FileDesc/card iterator/directory/delay plus log/branch history and bounded guest strtok cursor; pure typed check and guarded component restore without RAM/ROM staging, execution or callbacks; cold reset owns process globals; no full-machine or external-file loader",
     "state_transport": "production fileless SaveFuncs; one parked-owner stream, 32 MiB cap, complete bounded transfers, checked seek/backpatch, sticky errors and exact read consumption; CD/MDEC trusted replay uses it; framed capture exists; typed restore/full machine state remain pending",
     "guest_console": "native has no debug terminal: getchar 0x7f, gets 0 without RAM writes, guest output discarded with pinned disabled-console returns; no guest printf/puts/stack parsing or stdout byte walk; cards and digital-pad input retain actual paths",
     "frontend_binding": "production Config and synchronous frame/256-byte diagnostic callbacks; runtime lease retains CPU memory, callback reentry rejects, missing/reentrant frames stop CPU; HLE debug stdio and full state/overlay remain unported",

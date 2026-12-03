@@ -5,6 +5,9 @@
 #include "pcsx_timing.h"
 #include "pcsx_io.h"
 #include "pcsx_cd.h"
+#include "pcsx_memory.h"
+#include "pcsx_runtime.h"
+#include "pcsx_state.h"
 #include "psxbios.h"
 #include "psxinterpreter.h"
 #include "../../include/lib/zlib.h"
@@ -15,10 +18,47 @@
 #define FONT_BYTES (64u * 1024u)
 static int phase, busy;
 int pcsx_backend_bios_capture(void *token);
+size_t pcsx_backend_bios_state_bytes(void);
+int pcsx_backend_bios_state_check(const void *buffer, size_t bytes);
+int pcsx_backend_bios_state_restore(const void *buffer, size_t bytes);
+static int mapped(void);
+static int state_blocked(void)
+{
+	return busy || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() ||
+		pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION;
+}
 int pcsx_pico_bios_capture(void *token)
 {
-	if (busy || phase != PCSX_BIOS_READY || !Config.HLE) return PCSX_BIOS_BUSY;
-	return pcsx_backend_bios_capture(token);
+	if (state_blocked() || psxRegs.cpuInRecursion) return PCSX_BIOS_BUSY;
+	if (phase != PCSX_BIOS_READY || !Config.HLE || !mapped() ||
+		pcsx_pico_memory_state() != PCSX_MEMORY_OPEN || !token || !pcsx_pico_state_live()) return PCSX_BIOS_ARGUMENT;
+	return pcsx_backend_bios_capture(token) ? PCSX_BIOS_ENGINE : PCSX_BIOS_OK;
+}
+size_t pcsx_pico_bios_snapshot_bytes(void) { return pcsx_backend_bios_state_bytes(); }
+int pcsx_pico_bios_snapshot_check(const void *buffer, size_t bytes)
+{
+	if (!buffer || bytes != pcsx_pico_bios_snapshot_bytes() || bytes > (uintptr_t)-1 - (uintptr_t)buffer)
+		return PCSX_BIOS_ARGUMENT;
+	return pcsx_backend_bios_state_check(buffer, bytes) ? PCSX_BIOS_FORMAT : PCSX_BIOS_OK;
+}
+int pcsx_pico_bios_snapshot_restore(const void *buffer, size_t bytes)
+{
+	void *token = NULL;
+	if (state_blocked() || pcsx_pico_state_live() || psxRegs.cpuInRecursion) return PCSX_BIOS_BUSY;
+	if (phase != PCSX_BIOS_READY || !Config.HLE || !mapped() ||
+		pcsx_pico_memory_state() != PCSX_MEMORY_OPEN) return PCSX_BIOS_ARGUMENT;
+	if (!buffer || bytes != pcsx_pico_bios_snapshot_bytes() || bytes > (uintptr_t)-1 - (uintptr_t)buffer)
+		return PCSX_BIOS_ARGUMENT;
+	/* Production read admission leases CPU memory and excludes all live arenas
+	 * and transport metadata before any service global can change. */
+	if (pcsx_pico_state_begin((void *)buffer, bytes, PCSX_STATE_READ, &token)) return PCSX_BIOS_ARGUMENT;
+	int rc = pcsx_pico_bios_snapshot_check(buffer, bytes);
+	if (pcsx_pico_state_abort(token)) return PCSX_BIOS_BUSY;
+	if (rc) return rc;
+	busy = 1;
+	rc = pcsx_backend_bios_state_restore(buffer, bytes);
+	busy = 0;
+	return rc ? PCSX_BIOS_ENGINE : PCSX_BIOS_OK;
 }
 static struct {
 	uint8_t *base;
