@@ -1039,7 +1039,7 @@ introduced. Active transfers retain the existing CPU lease. Runtime/device
 callbacks and an existing state transaction reject admission before mutation.
 
 The nine sections contain the actual CPU registers/deadlines, native Config,
-frame counter and interpreter instruction cache; RAM/PIO/HW/generated ROM; real timers; GPU freeze plus GPUREAD latch and VRAM;
+frame counter and interpreter instruction cache; RAM/PIO/HW/generated ROM; typed real timers and private raster progress; GPU freeze plus GPUREAD latch and VRAM;
 SPU freeze/extra, sound RAM, native runtime flags and complete XA/CDDA FIFOs/history; tagged HLE service metadata and guest tokenizer/branch continuation; tagged MDEC registers/RAM offsets/pixel buffer/pending DMA/quantization tables;
 tagged native pad/card metadata and raw cards plus typed SIO/digital-pad continuation; tagged native CD
 identity/cache/bootstrap metadata plus typed actual controller/status continuation. CPU memory LUTs,
@@ -1057,20 +1057,20 @@ commands or image transfers reject because the existing GPU freeze ABI cannot
 represent that pipeline state. This does not yet promise capture at every
 possible instruction or GPU phase.
 
-The 256-byte `PSN1` header has little-endian version 9, total size, native layout
+The 256-byte `PSN1` header has little-endian version 10, total size, native layout
 cookie, section directory and independent 32-byte build/media identities. The
 frontend must supply identities derived from the actual build and complete
 selected medium; all-zero placeholders reject. Header and each contiguous
 section carry CRC32. Native section payloads are tied to the exact build,
 pointer width and endianness rather than a portable cross-build state ABI.
 Failure invalidates the header and never publishes a length. A successful host
-fixture capture currently occupies 4,926,392 bytes, including the 5,120-byte cache,
+fixture capture currently occupies 4,926,424 bytes, including the 5,120-byte cache,
 four-byte GPU read latch, 20-byte native SPU runtime extension and 241,992-byte
-XA/CDDA FIFO/history extension plus the 20-byte HLE tag/runtime extension and four-byte MDEC tag, plus 30 bytes for tagged IO/SIO and pad request/replug continuation and 69 bytes for tagged CD binding/controller status.
+XA/CDDA FIFO/history extension plus the 20-byte HLE tag/runtime extension and four-byte MDEC tag, plus 30 bytes for tagged IO/SIO and pad request/replug continuation and 69 bytes for tagged CD binding/controller status, plus 32 bytes for complete timer/raster continuation.
 
 `pcsx_pico_snapshot_check` inspects framing, independent expected identities,
 section ordering/bounds and CRCs, plus the exact CPU-section length, typed
-cache tags, GPU, SPU, HLE, MDEC, IO and CD payloads, without calling backend load routines or
+cache tags, GPU, SPU, HLE, MDEC, IO, CD and timer payloads, without calling backend load routines or
 mutating the engine. SPU inspection uses the saved CPU cycle, not live globals. A
 valid CRC does not validate the remaining backend fields, authenticate a file
 or make arbitrary external bytes safe to restore. There is deliberately no
@@ -1086,7 +1086,7 @@ wrong build/media identities, changed payloads, truncation and a directory
 corruption with a correctly recomputed header CRC. Inspection preserves CPU
 context. All previous device, card, disc, loader and ownership tests remain.
 
-The production-only host link now resolves 266 required exports in 50 objects
+The production-only host link now resolves 276 required exports in 50 objects
 and retains 20 explicit pending host imports. Native inventory requires the
 actual capture participants and checks/uploads `snapshot-imports.txt`, rejecting
 snapshot heap/file/thread dependencies. Local strict host, LK-header/loader,
@@ -1210,13 +1210,13 @@ linked. All 83 upstream hashes remain unchanged. Native v5 load preserves
 cycle zero and legal terminal ADPCM cursors at the owned RAM's end/mute guard.
 The terminal one-past-guard cursor also requires the saved stop/loop flag.
 
-The version-9 native SPU section is 811,432 bytes: the real 528-byte v5 header,
+The version-10 native SPU section is 811,432 bytes: the real 528-byte v5 header,
 4-byte private-extra length, 44,600-byte private data, 512 KiB sound RAM,
 56-byte `XAF1` native audio descriptor, 44,100 XA and 16,384 CDDA stereo frames,
 and 20 bytes of native runtime flags. Those flags retain controller mixing
 volumes, capture-buffer clearing count, dead-channel mask and per-channel
-start/ignore-loop flags absent from legacy freeze. Container version 9 rejects
-older incomplete records. Complete managed snapshots are now 4,926,392 bytes,
+start/ignore-loop flags absent from legacy freeze. Container version 10 rejects
+older incomplete records. Complete managed snapshots are now 4,926,424 bytes,
 within the existing 6 MiB minimum record capacity.
 
 Native capture mode 3 preserves the pinned voice/register state while clearing
@@ -1264,7 +1264,7 @@ sources; valid recomputed CRCs cannot conceal a malformed FIFO index or plugin
 descriptor. The prior version also rejects with a recomputed header CRC.
 
 The production-only host link retains 50 objects and 20 explicit pending imports,
-resolving 266 required exports. Native inventory requires the real private SPU
+resolving 276 required exports. Native inventory requires the real private SPU
 validator/history persistence, owned scratch and participant APIs. It audits
 `spu-state-imports.txt` and rejects state heap/file/thread imports. Local strict
 host, LK-header/loader, production-only link/imports, foreign mixer/freeze
@@ -1288,9 +1288,9 @@ All 83 source/license hashes stay unchanged. `pcsx_pico_bios_capture` now writes
 one checked 1,700-byte `HLE1` native record instead of the legacy 1,680-byte ROM
 staging layout: 32 actual file descriptors, file-search pattern/cursor, current
 CD directory, asynchronous card delay, diagnostic history, both real HLE branch
-history words and a guest tokenizer continuation address. Container version 9
+history words and a guest tokenizer continuation address. Container version 10
 checks this section independently of its CRC and rejects the previous framing.
-The complete host fixture is 4,926,392 bytes; caller scratch remains unchanged.
+The complete host fixture is 4,926,424 bytes; caller scratch remains unchanged.
 
 The native HLE `strtok` service now owns a guest address instead of libc's hidden
 process pointer. It supports non-null starts and null continuation, leading and
@@ -1337,7 +1337,7 @@ also reject. Cold reopen checks stale-state clearing. Eight NTSC/PAL managed-CD
 captures reject malformed HLE data even with valid recomputed checksums. Every
 prior audio/cache/GPU/card/CD/media/loader regression remains active.
 
-The production host link retains 50 objects, now resolves 266 required exports
+The production host link retains 50 objects, now resolves 276 required exports
 and reduces explicit pending imports from 21 to 20 by removing host `strtok`.
 Native inventory requires the real metadata codec and HLE service functions,
 audits `bios-state-imports.txt` for lifecycle/transport bindings and rejects
@@ -1380,8 +1380,8 @@ execute guest code, copy RAM/HW, emit output, complete DMA or reschedule events.
 CPU/RAM/HW and event state belong to the future complete restore coordinator and
 must already match. The legacy trusted `mdecFreeze` remains covered separately.
 
-Version-9 coordinated capture now uses this participant and checks its typed
-payload independently of its CRC. Complete host fixtures occupy 4,926,392 bytes;
+Version-10 coordinated capture now uses this participant and checks its typed
+payload independently of its CRC. Complete host fixtures occupy 4,926,424 bytes;
 the caller record minimum and 50,816-byte coordinator scratch remain unchanged.
 FAT16/FAT32 tests run the real decoder in four phases per filesystem: 15/24-bit
 partial output with an actual pending completion IRQ and 15/24-bit deferred
@@ -1400,7 +1400,7 @@ rejection. Eight managed-CD NTSC/PAL snapshots reject an invalid MDEC RAM end
 with recomputed section/header checksums. Every existing device, loader,
 ADPCM/XA/CDDA, HLE, MDEC legacy replay and original MIPS picture fixture remains.
 
-The production-only host link now has 50 objects, 266 required exports and the
+The production-only host link now has 50 objects, 276 required exports and the
 same 20 explicit pending host imports. Native inventory audits and uploads
 `mdec-state-imports.txt` and requires actual codec, transport and lifecycle
 bindings while rejecting state heap/file/thread imports. Local strict host,
@@ -1451,10 +1451,10 @@ be acknowledged. Old pending SD completions therefore cannot clear restored or
 newer guest writes. Guest-visible new-card flags retain the saved value.
 Only persistence of a freshly copied current revision can acknowledge a card.
 
-Version-9 nine-section capture uses this combined participant and its pure
+Version-10 nine-section capture uses this combined participant and its pure
 checker, replacing raw sioFreeze/padFreeze for coordinated capture. It rejects
 version 7 even with recomputed header CRC. Managed snapshots now occupy
-4,926,392 bytes. Legacy trusted freeze entry points remain available; this is
+4,926,424 bytes. Legacy trusted freeze entry points remain available; this is
 not a full-machine or external-file loader.
 
 Original FAT16/32 tests pause both digital ports and card reads/writes before a
@@ -1469,13 +1469,13 @@ state. Both excess-clock paths run beyond 256 clocks. Eight managed-CD captures
 also reject malformed IO fields with valid section/header CRCs. All earlier
 core/device/media regressions remain active; fixtures supply no ROM or BIOS.
 
-The production host link retains 50 objects, 266 required exports and 20 pending
+The production host link retains 50 objects, 276 required exports and 20 pending
 host imports. Native inventory audits the real codecs and ownership/lifecycle
 bindings and uploads `io-state-imports.txt`; heap/file/thread imports reject.
 The 83 source/license hashes and pinned upstream revision are unchanged.
 The fully green fallback is
-[8e8f6cb](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/8e8f6cb2bebd24782a9a0d9094d9e5e9cdf43e70),
-including [firmware/SD and ARM/native checks](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47132416470).
+[4481a29](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/4481a29f7efc768eccc320c3c01bfefd07b477a1),
+including [firmware/SD and ARM/native checks](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47176444066).
 Local strict host, loader, production-link/import, source rejection and syntax/
 mode checks pass; new ARM-QEMU/native and full KPA results follow the push.
 Neo Geo, PCE, Lynx and the other firmware cores remain in their existing build.
@@ -1535,9 +1535,9 @@ An original tiny-disc fixture seeks outside its readable range, observes the
 real controller read error, then pauses and verifies 00:59:74. No large disc,
 commercial data or test-only CD provider is needed to exercise the boundary.
 
-Version-9 coordinated capture uses this participant and its pure checker,
+Version-10 coordinated capture uses this participant and its pure checker,
 replacing raw cdrFreeze in the ninth section. It rejects version 8 with a valid
-recomputed header CRC. Managed snapshots now occupy 4,926,392 bytes; caller
+recomputed header CRC. Managed snapshots now occupy 4,926,424 bytes; caller
 scratch stays unchanged. Legacy trusted freeze remains covered separately.
 
 Twelve FAT16/32 data cases cover raw Mode-1, raw Mode-2 and cooked Mode-1 in
@@ -1555,14 +1555,90 @@ and stored/virtual-gap layouts, retaining actual PCM/autopause/lead-out checks.
 Eight managed-CD captures reject bad typed CD metadata even with valid CRCs.
 All prior device/media/core regressions and the 83 source/license hashes remain.
 
-The production host link retains 50 real objects, now 266 required exports and
+The production host link retains 50 real objects, now 276 required exports and
 20 explicit pending host imports. Native inventory audits the real codecs,
 lease and lifecycle bindings and uploads `cd-state-imports.txt`; heap/file/thread
 imports reject. Strict local host, loader, production-link/import, foreign-source
 rejection, syntax, whitespace and modes pass. Actual ARM-QEMU/native and full
 firmware/SD results follow this push. The fully green fallback is
-[8e8f6cb](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/8e8f6cb2bebd24782a9a0d9094d9e5e9cdf43e70),
-including [all core checks and firmware/SD packaging](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47132416470).
+[4481a29](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/4481a29f7efc768eccc320c3c01bfefd07b477a1),
+including [all core checks and firmware/SD packaging](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47176444066).
+Neo Geo, PCE, Lynx and the other firmware cores retain their existing code/builds.
+
+## Typed root counters, raster progress and timer IRQ continuation
+
+`prepare_counters.py` checks the pinned `psxcounters.c` hash and each adaptation
+anchor before binding its real engine. The exact native frame/line calculations
+now have parameterized helpers, allowing pure saved-context inspection without
+reading or temporarily changing live Config. Native approximate pixel/HSync
+rates and existing raster behavior are otherwise retained; this does not add
+hardware-accurate synchronization modes or general game compatibility.
+
+The 160-byte `TMR1` record contains the actual four 28-byte Rcnt objects, public
+HSync count, previously omitted private HSync step, and an independent 32-byte
+CPU/Config/frame/deadline context. It preserves target/overflow phases,
+interrupt masks, one-shot latches, native rates, cycle starts and periods.
+Reserved words and exact native sizes are checked. The CPU section still owns
+frame_counter, event bits and deadlines; their duplicate timer context is
+cross-checked rather than used to overwrite CPU state.
+
+`pcsx_pico_timing_snapshot_check` is unaligned-safe and pure. It validates the
+saved region and effective explicit/inherited fractional setting, native rates,
+IRQ masks, counter/latch flags, exact target/overflow periods, both reachable
+raster phases and their HSync step/base period. It checks the root event against
+saved CPU scheduling, accepts 32-bit wrap and already due work, and rejects
+artificial catch-up more than one quarter second late. A native sync-mode
+Rcount0 query may move its cycle start forward without rescheduling; the saved
+CPU deadline is allowed to be conservatively early, but never later than the
+earliest represented counter. Stopped counter arithmetic retains its native
+modular representation and does not participate in active scheduling.
+
+`pcsx_pico_timing_snapshot_restore` leases a disjoint source, checks it against
+the already restored live CPU/Config/frame context, then assigns only real
+counters, HSync count and private raster progress. It does not call legacy
+psxRcntFreeze, recalculate deadlines, dispatch events or produce frame/audio
+output. CPU/Config/frame, RAM/HW and event state remain owned by the caller.
+Frame/audio/video/CD callbacks, transitions, recursive HLE execution and an
+active state transaction reject. State source/scratch leases now also exclude
+actual counters, HSync statics and frame_counter. External-file and complete
+machine loading remain unavailable until CPU/Config, cross-field and media
+identity/rebind validation and the restore coordinator are complete.
+
+The native stopped-counter sentinel UINT32_MAX previously made its wrapped
+period appear signed-overdue, repeatedly scheduling the current instant. The
+adapter excludes stopped timer 2 from active deadline selection and counter
+updates. Tests show both stop modes keep a future root deadline, remain unchanged
+while another timer fires, then resume correctly under the eighth-clock mode.
+A separate local mutant using the exact former scheduling fails that regression;
+the actual source and all positive tests retain the correction.
+
+FAT16/32 tests replay 56 timer traces across NTSC/PAL and both fractional choices:
+one-shot/repeated IRQs, target/overflow, pixel/HSync/eighth-clock rates, pending
+work, 32-bit wrap and conservative sync-query deadlines. After changing real
+counter and private raster state through MMIO and the retained trusted legacy
+loader, they restore CPU/HW separately and compare exact subsequent counter,
+IRQ, CPU and HW results. Latched one-shot state suppresses the next IRQ while
+repeated mode still generates it. Sixteen stopped-timer cases and sixteen raster
+configurations exercise explicit/inherited frame timing, both raster phases,
+actual frame/video/silent-PCM callbacks and frame advancement. Malformed fields,
+wrong contexts, unsafe old epochs, aliases, short/read-mode transactions and
+callback/recursive admission reject without replacing a different live state.
+
+Version-10 coordinated capture replaces raw psxRcntFreeze in section three with
+this participant and compares it to the independently saved CPU/Config/frame
+prefix. It rejects version 9 even with valid framing CRC. Eight managed-CD
+captures reject a zero period or changed timer frame despite recomputed section
+and header CRCs. Complete fixtures occupy 4,926,424 bytes; caller scratch is
+unchanged. All earlier core/device/media tests and 83 upstream hashes remain.
+
+The production host link retains 50 real objects, now 276 required exports and
+20 explicit pending host imports. Native inventory audits the real codec,
+transport and lifecycle bindings and uploads `timer-state-imports.txt`; heap/
+file/thread imports reject. Strict local host, loader, production-link/import,
+source rejection, syntax, whitespace and modes pass. Actual ARM-QEMU/native and
+full firmware/SD results follow this push. The fully green fallback is
+[4481a29](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/4481a29f7efc768eccc320c3c01bfefd07b477a1),
+including [all core checks and firmware/SD packaging](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47176444066).
 Neo Geo, PCE, Lynx and the other firmware cores retain their existing code/builds.
 
 ## Remaining integration and next executable step
@@ -1580,12 +1656,13 @@ machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
 Next: add typed, nonmutating validation for all nine payloads and a checked
-restore coordinator over the version-9 container. Cache, quiescent GPU and the
+restore coordinator over the version-10 container. Cache, quiescent GPU and the
 SPU including queued CD audio, HLE services, MDEC, digital SIO/pad/cards and CD now
-have capture/typed validation/component restore. Next implement a typed timer
-participant from the pinned root counters: validate counter/target/rate/deadline
-metadata without events, then replay a pending timer IRQ across restore.
-Then validate CPU/Config and all participant cross-field
+have capture/typed validation/component restore, as do the root counters and raster
+progress. Next implement typed CPU/Config validation over the actual saved prefix:
+check supported booleans/enums, instruction and exception state, clock/event
+bounds and required native bindings, then cross-check CPU deadlines and saved
+frame/region/rates with the timer participant. Follow with all participant cross-field
 constraints and cover pending GPU/serial/device phases
 before claiming complete machine round-trips. Validate lengths, offsets and supported fields before any
 destructive backend load; reject a failed load and cold-reset the machine.

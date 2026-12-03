@@ -14,6 +14,7 @@
 #include "pcsx_io.h"
 #include "io_state_layout.h"
 #include "cd_state_layout.h"
+#include "timer_state_layout.h"
 #include "../../include/lib/zlib.h"
 #include "r3000a.h"
 #include "gpu.h"
@@ -597,6 +598,8 @@ struct snapshot_call {
 };
 static void snapshot_frame(void *ctx, unsigned frame, unsigned cycle)
 {
+	assert(pcsx_pico_timing_snapshot_capture(NULL) == PCSX_TIMING_BUSY);
+	assert(pcsx_pico_timing_snapshot_restore(NULL, 0) == PCSX_TIMING_BUSY);
 	assert(pcsx_pico_cd_capture(NULL) == PCSX_CD_BUSY);
 	assert(pcsx_pico_cd_snapshot_restore(NULL, 0) == PCSX_CD_BUSY);
 	assert(pcsx_pico_io_capture(NULL) == PCSX_IO_BUSY);
@@ -642,10 +645,10 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	assert(psxRegs.stop == 1); psxRegs.stop = old_stop;
 	assert(c.result > 0x400000u && c.result < cap && !pcsx_pico_state_live());
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
-	assert(snapshot_word(c.record + 4) == 9);
-	put32(c.record + 4, 8); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
-	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	assert(snapshot_word(c.record + 4) == 10);
 	put32(c.record + 4, 9); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	put32(c.record + 4, 10); put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
 	/* Even independently valid CRCs cannot conceal a malformed cache tag. */
 	unsigned cpu = snapshot_word(c.record + 112 + 4), cpu_bytes = snapshot_word(c.record + 112 + 8);
 	uint8_t *cache = c.record + cpu + cpu_bytes - PCSX_CACHE_BYTES, old_tag[4];
@@ -754,6 +757,28 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	put32(cdd + 12, crc32(0, c.record + cd_at, cd_bytes));
 	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
+	/* A valid CRC cannot conceal a malformed timer period, nor can a timer
+	 * payload supply its own replacement CPU/frame/Config context. */
+	uint8_t *td = c.record + 112 + 2 * 16;
+	unsigned timer_at = snapshot_word(td + 4), timer_bytes = snapshot_word(td + 8);
+	assert(timer_bytes == sizeof(PcsxNativeTimerState));
+	uint8_t *period = c.record + timer_at + offsetof(PcsxNativeTimerState, counters) + offsetof(Rcnt, cycle);
+	u32 saved_period; memcpy(&saved_period, period, 4);
+	put32(period, 0);
+	put32(td + 12, crc32(0, c.record + timer_at, timer_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	memcpy(period, &saved_period, 4);
+	uint8_t *timer_frame = c.record + timer_at + offsetof(PcsxNativeTimerState, context) +
+		offsetof(struct pcsx_pico_timing_context, frame);
+	u32 saved_frame; memcpy(&saved_frame, timer_frame, 4); put32(timer_frame, saved_frame + 1);
+	put32(td + 12, crc32(0, c.record + timer_at, timer_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(pcsx_pico_snapshot_check(c.record, c.result, &c.id) == PCSX_SNAPSHOT_FORMAT);
+	memcpy(timer_frame, &saved_frame, 4);
+	put32(td + 12, crc32(0, c.record + timer_at, timer_bytes));
+	put32(c.record + 24, 0); put32(c.record + 24, crc32(0, c.record, 256));
+	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id));
 	assert(!memcmp(c.record + memory, psxRegs.ptrs.psxM, 0x210000));
 	assert(!memcmp(c.record + memory + 0x210000, psxRegs.ptrs.psxH, 0x10000));
 	assert(!memcmp(c.record + memory + 0x220000, psxRegs.ptrs.psxR, 0x80000));
@@ -772,7 +797,7 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	for (unsigned i = 0; i < 16; i++) assert(raw[i] == 0xcc && raw[cap + 16 + i] == 0xcc);
 	for (unsigned i = 0; i < 64; i++) assert(c.scratch[-64 + (int)i] == 0xcc && c.scratch[sb + i] == 0xcc);
 	assert(!pcsx_pico_io_close(1));
-	printf("PCSX coordinated nine-section snapshot capture/identity/CRC/cache-tag/GPU/SPU/HLE/MDEC/IO/CD/nonmutating inspection passed: PAL=%u media=%d bytes=%zu\n", pal, selected, c.result);
+	printf("PCSX coordinated nine-section snapshot capture/identity/CRC/cache-tag/GPU/SPU/HLE/MDEC/IO/CD/timers/nonmutating inspection passed: PAL=%u media=%d bytes=%zu\n", pal, selected, c.result);
 	free(work); free(raw);
 }
 static unsigned bootstrap_read(void *ctx, uint32_t lba, uint32_t n, void *dst)

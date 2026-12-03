@@ -29,10 +29,14 @@ spu_objects=()
 gpu_objects=()
 font_objects=()
 io_objects=()
-for unit in r3000a gte gte_nf gte_divider psxhw psxcounters psxevents psxdma spu gpu; do
+for unit in r3000a gte gte_nf gte_divider psxhw psxevents psxdma spu gpu; do
   "$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/$unit.c" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
 done
+python3 cores/pcsx-rearmed-pico/prepare_counters.py "$src/libpcsxcore/psxcounters.c" "$out/psxcounters_native.c"
+"$compiler" "${arch[@]}" "${common[@]}" -I"$root/cores/pcsx-rearmed-pico" \
+  -c "$out/psxcounters_native.c" -o "$out/psxcounters.o"
+objects+=("$out/psxcounters.o")
 python3 cores/pcsx-rearmed-pico/prepare_interpreter.py "$src/libpcsxcore/psxinterpreter.c" "$out/psxinterpreter_native.c"
 "$compiler" "${arch[@]}" "${common[@]}" -I"$src" -I"$root/cores/pcsx-rearmed-pico" \
   -c "$out/psxinterpreter_native.c" -o "$out/psxinterpreter.o"
@@ -141,6 +145,7 @@ if [[ "$mode" == native ]]; then
   "${prefix}nm" -u "${io_objects[@]}" > "$out/io-imports.txt"
   "${prefix}nm" -u "$out/pcsx_io.o" > "$out/io-state-imports.txt"
   "${prefix}nm" -u "$out/pcsx_cd.o" > "$out/cd-state-imports.txt"
+  "${prefix}nm" -u "$out/pcsx_timing.o" > "$out/timer-state-imports.txt"
   "${prefix}nm" -u "$out/mdec.o" > "$out/mdec-imports.txt"
   "${prefix}nm" -u "$out/pcsx_mdec.o" > "$out/mdec-state-imports.txt"
   "${prefix}nm" -u "$out/cdrom.o" "$out/pcsx_cd.o" "$out/ps1_disc.o" "$out/ps1_iso.o" "$out/ps1_media.o" "$out/decode_xa.o" > "$out/cd-imports.txt"
