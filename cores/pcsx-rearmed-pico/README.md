@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `43b0ca110e70f6a0d403cad970404859eb078eee`.
-[Extended run 47023194287](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47023194287)
-passed declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `2556b693e007e6e478cd4925da29049e8f506664`.
+[Extended run 47030897552](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47030897552)
+passed caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -18,9 +18,10 @@ Shinonome font now supply BIOS HLE services, generated kernel trampolines and
 boot defaults. GPU, SPU and BIOS services have no test backend replacements.
 The actual pinned `pad.c` and adapted `sio.c` now supply digital controller
 serial transport, timed IRQs and two raw memory cards. The pinned MDEC decoder
-now supplies actual IDCT, YUV/RGB conversion, MMIO and DMA0/1. Only the frontend
-frame notice and unbound real-BIOS bypass/cleanup providers
-remain test-only services; reaching one aborts the runtime probe. The actual
+now supplies actual IDCT, YUV/RGB conversion, MMIO and DMA0/1. The native runtime
+now owns configuration, real frame notices and diagnostics. Only forbidden
+real-BIOS bypass/desktop cleanup providers remain test-only; reaching either
+aborts the runtime probe. The actual
 CD controller, FIFO, timed IRQs and DMA3 now use synchronous FAT sector access.
 
 `pcsx_pico_gpu_open` binds real command FIFO, VRAM read/write, DMA-chain,
@@ -70,7 +71,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 183 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
+packaging. The inventory now requires 191 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -889,6 +890,51 @@ shell/Python/workflow syntax and modes pass. Actual ARM QEMU/native/full KPA
 results follow this push. The artifact remains NOT-FOR-FLASHING; the complete
 PS1 overlay/worker/menu and Saturn integration are still pending.
 
+## Native configuration, frame notices and diagnostic callbacks
+
+`pcsx_runtime.c` now supplies the actual `PcsxConfig` object, `EmuUpdate`,
+`SysPrintf` and `SysMessage` in production. Configuration uses the pinned ABI
+with interpreter, HLE and default cycle-multiplier initial values; frontend
+settings validation and persistence remain separate. The old probe no longer
+supplies those engine providers. It registers a real native frame callback
+and observes its counts, so the existing timing, GPU/SPU and full machine tests
+exercise the same production binding that the future worker will use.
+
+`pcsx_pico_runtime_open` binds a synchronous frame/cycle notice and optional
+diagnostic sink on a parked owned interpreter. A live binding retains the CPU
+arena even when all other devices are closed. Close/rebind from callbacks or
+device transitions reject. Close detaches both function pointers and their
+shared context before memory may close. Each delivered frame reports the actual
+engine frame counter and cycle; it does not invent pacing, output or a host
+frame loop. Missing or recursive frame delivery latches an error and stops the
+CPU with `0xf2`. Further notices cannot resume callbacks until a new binding;
+rebinding clears the error but never clears CPU stop or recovers old execution.
+
+Native diagnostic formatting uses a 256-byte stack buffer and synchronous
+callback. Long messages truncate to 255 bytes plus NUL; the callback receives
+the exact available length and a normal/message discriminator. No diagnostic
+is retained after return. Detached, absent-sink and recursive diagnostics are
+dropped without filesystem/terminal I/O. The production unit has no direct
+heap/thread/file imports; `vsnprintf` remains an explicit formatter provider
+to bind when linking the complete native image. HLE debug stdin/stdout is
+still unported: runtime open rejects its enabled flags, and diagnostic delivery
+also rejects them before formatting guest-console data. This does not claim a
+ported terminal or a fully validated HLE guest printf implementation.
+
+New regressions cover rejected bindings without register mutation, actual
+frame/cycle values including cycle wrap, idle and callback memory retention,
+close/rebind rejection, optional sinks, recursive diagnostic suppression,
+message truncation, absent/reentrant frame stop and latched error handling,
+detached contexts and clean reuse. All original FAT16/32 machine tests remain
+active through the native binding. The production-only host link now resolves
+191 required exports in 46 objects and has 25 pending imports, down from 28.
+Native inventory requires the real config/frame/diagnostic providers, rejects
+probe exports, and checks/uploads `runtime-imports.txt` alongside every prior
+inventory. The source closure remains pinned to the same 83 upstream files.
+Local strict host, LK-header/loader, production-only link/import, source-pin,
+Python/shell/workflow syntax and file modes pass. Actual ARM/native/full KPA
+results follow this push. No ROM, BIOS, disc or recorded audio is supplied.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -903,8 +949,8 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: replace the remaining HLE stdin/getc/printf and frontend logging/bypass/
-cleanup imports with explicit native providers, preserving the owned memory,
+Next: replace the remaining HLE stdin/getc/printf and unsupported real-BIOS/
+desktop cleanup imports with explicit bounded native behavior, preserving the owned memory,
 checked ISO, real controller and managed bootstrap lifecycle. Keep unsupported
 layouts and the current fixed CNF thread/event configuration explicit. Supply a bounded SaveFuncs serializer
 and validate full-machine state round-trips, including serial transport and

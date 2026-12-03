@@ -15,7 +15,7 @@ enum { PCSX_MEMORY_CLOSED = 0, PCSX_MEMORY_OPEN, PCSX_MEMORY_TRANSITION };
 size_t pcsx_pico_memory_bytes(void);
 int pcsx_pico_memory_state(void);
 int pcsx_pico_memory_open(void *arena, size_t bytes);
-/* Close CD, SIO, GPU, SPU and HLE first. Close stops interpreter deadlines,
+/* Close runtime callbacks, CD, SIO, GPU, SPU and HLE first. Close stops interpreter deadlines,
  * detaches every pointer and clears the used arena; repeated close is harmless.
  * Callers must park the CPU before closing; this API cannot join a running CPU. */
 int pcsx_pico_memory_close(void);

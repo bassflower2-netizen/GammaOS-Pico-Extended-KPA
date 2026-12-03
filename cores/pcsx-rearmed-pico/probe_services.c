@@ -1,47 +1,28 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Probe-only unbound real-BIOS bypass/cleanup providers. CPU/MMIO/timers/IRQs,
- * GPU, SPU, BIOS HLE, SIO, pads, cards, MDEC and CD controller use the actual engine. EmuUpdate counts frame notices. */
-#include "r3000a.h"
-#include "psxhw.h"
-#include "psxbios.h"
-#include "psxhle.h"
-#include "psxevents.h"
-#include "psxdma.h"
-#include "mdec.h"
-#include "cdrom.h"
+ * Probe-only forbidden real-BIOS bypass/desktop cleanup providers. Every actual
+ * machine device uses production code; frame counts observe the runtime API. */
+#include "pcsx_runtime.h"
 #include "probe_services.h"
 #include <assert.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-PcsxConfig Config;
-
+#include <string.h>
 static void unavailable(void)
 {
-	fputs("Unbound PS1 BIOS/ISO-executable provider in machine probe\n", stderr);
-	abort();
-}
-
-void SysPrintf(const char *fmt, ...)
-{
-	va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
-}
-void SysMessage(const char *fmt, ...)
-{
-	va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
+ fputs("Unbound PS1 real-BIOS bypass/desktop cleanup reached in probe\n", stderr);
+ abort();
 }
 int BiosBootBypass(void) { unavailable(); return 0; }
 void MiscShutdown(void) { unavailable(); }
 struct pcsx_probe_frames pcsx_probe_frame_counts;
-static int frames_allowed;
+static void frame_notice(void *ctx, unsigned frame, unsigned cycle)
+{
+ (void)ctx; (void)frame; (void)cycle;
+ pcsx_probe_frame_counts.updates++;
+}
 void pcsx_probe_allow_frames(int allow)
 {
-	memset(&pcsx_probe_frame_counts, 0, sizeof(pcsx_probe_frame_counts));
-	frames_allowed = allow;
-}
-void EmuUpdate(void)
-{
-	assert(frames_allowed);
-	pcsx_probe_frame_counts.updates++;
+ memset(&pcsx_probe_frame_counts, 0, sizeof(pcsx_probe_frame_counts));
+ assert(!pcsx_pico_runtime_close());
+ if (allow) assert(!pcsx_pico_runtime_open(frame_notice, NULL, NULL));
 }

@@ -10,6 +10,7 @@
 #ifdef PCSX_INTERPRETER_TEST
 #include "pcsx_exe.h"
 #include "pcsx_memory.h"
+#include "probe_services.h"
 #include "pcsx_timing.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
@@ -24,6 +25,7 @@ void pcsx_probe_cd_test(fat_vol *vol);
 void pcsx_probe_iso_test(fat_vol *vol);
 void pcsx_probe_memory_begin(void);
 void pcsx_probe_memory_end(void);
+void pcsx_probe_runtime_test(void);
 #endif
 
 #define TEXT_BYTES (65536u + 4096u)
@@ -176,6 +178,7 @@ int main(int argc, char **argv)
 	memset(&Config, 0, sizeof(Config));
 	Config.cycle_multiplier = CYCLE_MULT_DEFAULT;
 	pcsx_probe_memory_begin();
+	pcsx_probe_runtime_test();
 #endif
 	for (i = 0; i < sizeof(bases) / sizeof(bases[0]); i++) {
 		fixture(data, bases[i]); inspect_tests(data);
@@ -259,7 +262,7 @@ int main(int argc, char **argv)
 		assert(!memcmp(&saved, &psxRegs, sizeof(saved)));
 		assert(!memcmp(&config, &Config, sizeof(config)));
 	}
-	pcsx_probe_memory_end();
+	pcsx_probe_allow_frames(0); pcsx_probe_memory_end();
 #endif
 	assert(!fclose(disk)); free(data); free(guarded);
 	printf("PS1 FAT EXE loader boundaries and short reads passed (%u block reads)\n", reads);

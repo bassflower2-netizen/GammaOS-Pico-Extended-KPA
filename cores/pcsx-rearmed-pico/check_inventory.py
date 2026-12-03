@@ -9,6 +9,8 @@ out = Path(sys.argv[1])
 imports = sorted({line.split()[-1] for line in (out / "imports.txt").read_text().splitlines() if line.strip()})
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
+            "Config", "EmuUpdate", "SysPrintf", "SysMessage", "pcsx_pico_runtime_open", "pcsx_pico_runtime_close",
+            "pcsx_pico_runtime_live", "pcsx_pico_runtime_error",
             "psxMemReset", "psxMemShutdown", "psxMap", "psxUnmap", "pcsx_backend_mem_init", "pcsx_backend_mem_shutdown",
             "pcsx_backend_mem_reset", "pcsx_pico_memory_bytes", "pcsx_pico_memory_state", "pcsx_pico_memory_open",
             "pcsx_pico_memory_close", "pcsx_pico_memory_overlaps",
@@ -53,6 +55,14 @@ if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
     raise SystemExit("Test-only device providers leaked into the native object")
+if {"Config", "EmuUpdate", "SysPrintf", "SysMessage"}.intersection(imports):
+    raise SystemExit("Native config/frame/diagnostic providers remain unresolved")
+runtime_imports = {line.split()[-1] for line in (out / "runtime-imports.txt").read_text().splitlines()
+                   if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "printf", "vprintf", "vfprintf", "fopen", "fread", "fwrite", "getc", "stdin", "pthread_create"}.intersection(runtime_imports):
+    raise SystemExit("Native runtime bypasses synchronous frontend callbacks")
+if not {"vsnprintf", "pcsx_pico_memory_state"}.issubset(runtime_imports):
+    raise SystemExit("Native runtime lost bounded formatting or owned-memory admission")
 memory_imports = {line.split()[-1] for line in (out / "memory-imports.txt").read_text().splitlines()
                   if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "mmap", "munmap", "fopen", "fread", "fwrite", "fclose", "snprintf", "pthread_create"}.intersection(memory_imports):
@@ -148,7 +158,7 @@ if not re.search(r"Type:\s+REL\b", elf):
 providers = {
     "fat": [s for s in imports if s.startswith("fat_")],
     "runtime": [s for s in imports if s.startswith("__") or s in {
-        "calloc", "malloc", "free", "memset", "memcpy", "memmove", "strcmp", "strcpy", "abs", "snprintf", "crc32"}],
+        "calloc", "malloc", "free", "memset", "memcpy", "memmove", "strcmp", "strcpy", "abs", "snprintf", "vsnprintf", "crc32"}],
     "file_io": [s for s in imports if s in {"fopen", "fread", "fclose", "getc", "stdin", "printf"}],
     "machine_frontend": [],
 }
@@ -157,6 +167,7 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
     "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap; state/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
+    "frontend_binding": "production Config and synchronous frame/256-byte diagnostic callbacks; runtime lease retains CPU memory, callback reentry rejects, missing/reentrant frames stop CPU; HLE debug stdio and full state/overlay remain unported",
     "cpu_allocation": "caller-owned 64-byte aligned RAM/PIO/HW/generated HLE ROM and actual read/write LUT slots; no CPU heap, OS map hooks or desktop BIOS stdio; guarded close clears pointers/deadlines/used arena",
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
     "gpu_allocation": "caller-owned VRAM plus guard region; no backend libc heap/OS map imports",
