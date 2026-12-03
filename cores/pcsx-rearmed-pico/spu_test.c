@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Original 16-byte looping ADPCM block; no ROM, BIOS or recorded audio. */
 #include "pcsx_spu.h"
+#include "pcsx_memory.h"
 #include "pcsx_gpu.h"
 #include "pcsx_timing.h"
 #include "pcsx_exe.h"
@@ -31,6 +32,7 @@ static void capture(void *ctx, const int16_t *samples, unsigned frames)
 		psxRegisters old = psxRegs;
 		PcsxConfig config = Config;
 		assert(pcsx_pico_spu_close() == PCSX_SPU_BUSY);
+		assert(pcsx_pico_memory_close() == PCSX_MEMORY_BUSY);
 		assert(pcsx_pico_spu_flush(psxRegs.cycle) == PCSX_SPU_BUSY);
 		assert(pcsx_pico_spu_open(p->arena, p->bytes, capture, p) == PCSX_SPU_BUSY);
 		assert(pcsx_pico_timing_reset(0, 0) < 0 && pcsx_pico_timing_restore() < 0);

@@ -52,7 +52,7 @@ jobs:
           test -x cores/pcsx-rearmed-pico/test_loader.sh
           test -x cores/pcsx-rearmed-pico/build_probe.sh
           bash -n cores/pcsx-rearmed-pico/test_loader.sh cores/pcsx-rearmed-pico/build_probe.sh
-          python3 -m py_compile cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_mdec.py cores/pcsx-rearmed-pico/prepare_cdrom.py cores/pcsx-rearmed-pico/prepare_bios.py
+          python3 -m py_compile cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_memory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_mdec.py cores/pcsx-rearmed-pico/prepare_cdrom.py cores/pcsx-rearmed-pico/prepare_bios.py
       - name: Test loader and rejection paths on FAT16 and FAT32
         if: matrix.mode == 'host'
         run: bash cores/pcsx-rearmed-pico/test_loader.sh "$RUNNER_TEMP/ps1-loader"
@@ -71,6 +71,7 @@ jobs:
             ${{ runner.temp }}/ps1-probe/gpu-imports.txt
             ${{ runner.temp }}/ps1-probe/font-imports.txt
             ${{ runner.temp }}/ps1-probe/bios-imports.txt
+            ${{ runner.temp }}/ps1-probe/memory-imports.txt
             ${{ runner.temp }}/ps1-probe/io-imports.txt
             ${{ runner.temp }}/ps1-probe/mdec-imports.txt
             ${{ runner.temp }}/ps1-probe/cd-imports.txt

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
  * Original BIOS-free MIPS graphics/sound program and original texture data. */
 #include "pcsx_gpu.h"
+#include "pcsx_memory.h"
 #include "pcsx_spu.h"
 #include "pcsx_exe.h"
 #include "pcsx_timing.h"
@@ -44,6 +45,7 @@ static void frame_output(void *ctx, const struct pcsx_pico_frame *f)
 	}
 	assert(pcsx_pico_gpu_present() == PCSX_GPU_BUSY);
 	assert(pcsx_pico_gpu_close() == PCSX_GPU_BUSY);
+	assert(pcsx_pico_memory_close() == PCSX_MEMORY_BUSY);
 	assert(pcsx_pico_gpu_open(p->arena, p->bytes, frame_output, p) == PCSX_GPU_BUSY);
 	assert(pcsx_pico_spu_close() == PCSX_SPU_BUSY);
 	assert(pcsx_pico_spu_flush(psxRegs.cycle) == PCSX_SPU_BUSY);

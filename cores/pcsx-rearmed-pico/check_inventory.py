@@ -9,6 +9,9 @@ out = Path(sys.argv[1])
 imports = sorted({line.split()[-1] for line in (out / "imports.txt").read_text().splitlines() if line.strip()})
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
+            "psxMemReset", "psxMemShutdown", "psxMap", "psxUnmap", "pcsx_backend_mem_init", "pcsx_backend_mem_shutdown",
+            "pcsx_backend_mem_reset", "pcsx_pico_memory_bytes", "pcsx_pico_memory_state", "pcsx_pico_memory_open",
+            "pcsx_pico_memory_close", "pcsx_pico_memory_overlaps",
             "gteRTPS_sf1lm0", "pcsx_pico_load_exe", "ps1_exe_load", "ps1_exe_inspect",
             "psxHwRead32", "psxHwWrite32", "psxRcntInit", "psxRcntUpdate", "rcnts",
             "irq_test", "gen_interupt", "events_restore", "pcsx_pico_boot_exe",
@@ -50,6 +53,16 @@ if required - exports:
     raise SystemExit(f"Missing actual CPU/loader exports: {sorted(required - exports)}")
 if any(name.startswith("pcsx_probe_") for name in exports):
     raise SystemExit("Test-only device providers leaked into the native object")
+memory_imports = {line.split()[-1] for line in (out / "memory-imports.txt").read_text().splitlines()
+                  if line.strip() and not line.endswith(":")}
+if {"malloc", "calloc", "free", "mmap", "munmap", "fopen", "fread", "fwrite", "fclose", "snprintf", "pthread_create"}.intersection(memory_imports):
+    raise SystemExit("CPU memory bypasses the owned arena or native HLE-only reset")
+if not {"psxMap", "psxUnmap", "pcsx_backend_mem_init", "pcsx_backend_mem_shutdown", "pcsx_backend_mem_reset"}.issubset(memory_imports):
+    raise SystemExit("Actual CPU mapper/LUT/lifecycle bypasses native owned storage")
+if {"psxMapHook", "psxUnmapHook"}.intersection(exports):
+    raise SystemExit("Desktop mutable CPU mapping hooks leaked into the native object")
+if {"psxMap", "psxUnmap", "pcsx_backend_mem_init", "pcsx_backend_mem_shutdown", "pcsx_backend_mem_reset"}.intersection(imports):
+    raise SystemExit("Owned CPU memory providers remain unresolved")
 resolved_spu = {"SPU_async", "SPU_readRegister", "SPU_writeRegister", "SPU_readDMAMem",
                 "SPU_writeDMAMem", "SPU_freeze", "SPUirq", "spuUpdate", "spuDelayedIrq",
                 "SetupSound", "out_current", "psxDma4", "psxDma6", "spuInterrupt",
@@ -144,6 +157,7 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
     "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap; state/overlay bindings remain",
     "required_exports": sorted(required), "unresolved_providers": providers,
+    "cpu_allocation": "caller-owned 64-byte aligned RAM/PIO/HW/generated HLE ROM and actual read/write LUT slots; no CPU heap, OS map hooks or desktop BIOS stdio; guarded close clears pointers/deadlines/used arena",
     "spu_allocation": "seven preflighted caller-owned blocks; no backend libc heap imports",
     "gpu_allocation": "caller-owned VRAM plus guard region; no backend libc heap/OS map imports",
     "bios_allocation": "64 KiB caller-owned font-only scratch, released after cold prepare; no BIOS file",

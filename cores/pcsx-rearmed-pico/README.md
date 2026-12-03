@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `93298c4b277b25ad70402f260cf71d4e31c717c4`.
-[Extended run 47015313135](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47015313135)
-passed multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
+The checked green fallback is `43b0ca110e70f6a0d403cad970404859eb078eee`.
+[Extended run 47023194287](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47023194287)
+passed declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
 state tests, every existing core build, KPA firmware and SD packaging. Preserve
 it until this change's complete CI passes. Hardware tests remain pending.
 
@@ -54,8 +54,9 @@ synchronous signed 16-bit stereo sink at 44100 Hz. All seven allocations in the
 pinned non-threaded init are preflighted and redirected to fixed arena slots.
 Call `pcsx_pico_spu_bytes` for the actual build's requirement. Closing clears
 pending sound/DMA4 work and preserves unrelated DMA state. No OS audio driver,
-sound/render worker, semaphore or dynarec is enabled. CPU mapper/newlib
-allocation is not yet part of these GPU/SPU-only workspace contracts.
+sound/render worker, semaphore or dynarec is enabled. CPU memory now uses the
+separate caller-owned arena contract below; remaining host I/O/state imports
+are still explicit in native inventory.
 
 ## Startup, tests and native inventory
 
@@ -69,7 +70,7 @@ remain covered. This is not a full machine state-file parser.
 
 The Extended workflow requires host execution, ARM Linux soft-float execution
 in QEMU and freestanding ARMv7 soft-float production inventory before firmware
-packaging. The inventory now requires 171 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
+packaging. The inventory now requires 183 actual CPU/GPU/SPU/DMA/timer/HLE/SIO/card/MDEC/CD/CUE/ISO/inflater/CRC exports,
 rejects unresolved graphics/sound callbacks and leaked test providers, and lists
 all remaining imports. Separate `gpu-imports.txt` and `spu-imports.txt` checks
 reject device heap/OS-map bypasses and require the SPU arena allocator hooks.
@@ -130,7 +131,8 @@ source closure and native artifact preserve the Shinonome 14-dot font notice
 conversion), upstream PCSX license and repository zlib license. These fonts
 are free source assets, not extracted commercial BIOS data.
 
-Startup order is now: allocate CPU memory; prepare HLE; open actual SPU and
+Startup order is now: call `pcsx_pico_memory_open` with a checked CPU arena;
+prepare HLE; open actual SPU and
 GPU; call `pcsx_pico_bios_boot_state`; load the selected EXE with
 `pcsx_pico_load_exe`; then run the interpreter. Boot-state setup uses the
 actual GPU/SPU callbacks. Loading the EXE afterward preserves HLE RAM tables
@@ -835,6 +837,58 @@ source-pin/adaptation, syntax and mode checks pass. Native inventory now
 requires 171 exports and the controller's actual pregap import; prior provider
 checks remain active. Actual ARM/native/full KPA results follow the push.
 
+## Caller-owned native CPU memory and lifecycle
+
+`pcsx_pico_memory_open` now preflights one 64-byte aligned caller-owned arena
+for the actual interpreter's four memory slots: 2 MiB RAM plus 64 KiB PIO,
+64 KiB hardware/scratch, 512 KiB generated HLE ROM, and both actual read/write
+LUTs. `pcsx_pico_memory_bytes` uses the real build's pointer width: 2818048 bytes
+on ARM32 and 2883584 on the 64-bit host probe. These are CPU slots only; GPU,
+SPU and temporary HLE font scratch keep their separate disjoint arena APIs.
+Invalid, short, misaligned, wrapping, global-overlapping or already occupied
+memory is rejected before registers/configuration or caller bytes change.
+
+The new source-pinned `prepare_memory.py` retains the real emulated bus,
+LUT construction, mirrors, cache-isolation and MMIO behavior. Its only changes
+replace desktop allocation/mutable map hooks, guard public lifecycle entry and
+make raw memory reset HLE-only. RAM, ROM, hardware and LUT requests must match
+the exact preflighted slots and sequence. There is no malloc/calloc/free, OS
+mapping, preferred-address retry or mutable host-hook fallback in this path.
+The native reset fills PIO, restores writable mirrors and clears the generated
+ROM without probing Config.Bios filenames through stdio. A separately supplied
+commercial BIOS is not supported by this HLE-only stage.
+
+Opening calls the actual `psxInit`/interpreter/LUT implementations within the
+transition lease, not replacement CPU test code. Direct public memory init,
+unmap or shutdown calls cannot allocate outside that lease or detach a live
+machine. The exposed internal backend names remain core-only implementation
+details. The public close requires a parked CPU and closed CD, SIO, GPU, SPU
+and HLE lifecycles; output callbacks cannot release their CPU storage. Close
+shuts down interpreter bookkeeping, detaches all RAM/ROM/LUT/fetch pointers,
+clears register/deadline state and erases the used arena. Repeated close is
+harmless, and the same arena may then initialize a fresh machine. There is no
+CPU thread/join or common KPA overlay admission in this API yet.
+
+All existing CPU/GTE, timer, IRQ, DMA, GPU/SPU, HLE, SIO/card, MDEC, CDDA/CUE/ISO
+and ROM-bootstrap regressions now execute through this production arena on
+FAT16 and FAT32. New checks cover full-arena guards, rejected argument/output
+isolation, all four slot bounds, KUSEG/KSEG0/KSEG1 and RAM mirrors, isolated
+writes and writable-LUT reset, HLE-only reset despite a configured filename,
+blocked direct mapper/lifecycle misuse, HLE/SIO leases in isolation, GPU/SPU
+callback close rejection, full close erasure/pointer clearing and clean reuse.
+The real source closure remains pinned to the same 83 files. No ROM, BIOS,
+disc or recorded-audio asset is supplied.
+
+The production-only host link resolves all 183 required exports in 45 objects
+and reduces its explicit pending imports from 34 to 28. Native inventory now
+requires the CPU memory providers, rejects desktop map-hook exports and checks
+`memory-imports.txt` for CPU heap/OS-map/BIOS-stdio bypasses. The workflow retains
+all prior checks and uploads this additional inventory with the native object.
+Local strict host, LK-header/loader, production-only link/import, source-pin,
+shell/Python/workflow syntax and modes pass. Actual ARM QEMU/native/full KPA
+results follow this push. The artifact remains NOT-FOR-FLASHING; the complete
+PS1 overlay/worker/menu and Saturn integration are still pending.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -849,13 +903,13 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: replace the remaining CPU mapper/stdio allocation/file imports with
-bounded owned storage and explicit native providers, preserving the checked
-ISO, real controller and managed bootstrap lifecycle. Keep unsupported layouts
-and the current fixed CNF thread/event configuration explicit. Link the complete
-machine behind a native overlay ABI. Supply a bounded SaveFuncs serializer
+Next: replace the remaining HLE stdin/getc/printf and frontend logging/bypass/
+cleanup imports with explicit native providers, preserving the owned memory,
+checked ISO, real controller and managed bootstrap lifecycle. Keep unsupported
+layouts and the current fixed CNF thread/event configuration explicit. Supply a bounded SaveFuncs serializer
 and validate full-machine state round-trips, including serial transport and
-pad protocol state, on ARM. Then connect
+pad protocol state, on ARM, then link the complete machine behind a native
+overlay ABI. Then connect
 KPA memory ownership and its reusable worker, CD I/O, input, memory cards,
 manual/suspend states and both menu themes. Preserve common emulator admission
 and all existing cores. Saturn follows PS1; then deliver the consolidated
