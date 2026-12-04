@@ -41,4 +41,7 @@ for bits in 16 32; do
   # A separate new crypto/state replay gate; retain the existing 60s cases.
   python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
   timeout 120 "${runner[@]}" "${args[@]}" snapshot
+  # Independent reset/reopen fault gate; keep all existing limits unchanged.
+  python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
+  timeout 90 "${runner[@]}" "${args[@]}" reset
 done

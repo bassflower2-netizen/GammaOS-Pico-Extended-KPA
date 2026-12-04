@@ -1,18 +1,18 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked green fallback is
-[`73484344506a8a30548b02e7b7f51a60b85db5cd`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/73484344506a8a30548b02e7b7f51a60b85db5cd).
-[Extended run 47319427807](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47319427807)
+[`ab99d5d12210302da9a35ec93de8fe1191f344f5`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/ab99d5d12210302da9a35ec93de8fe1191f344f5).
+[Extended run 47327871456](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47327871456)
 completed successfully. Host and ARM-QEMU suites retained all 40 CD, 32 MDEC and
 32 SIO/card whole-machine continuations. The native job linked the actual
-541,712-byte ABI 3 PS1 overlay (902,432-byte span) with zero unresolved imports
-and executed it through the real FAT firmware loader under ARM-QEMU. Selected
-ISO/CUE/BIN starts and two-card MIPS SIO persistence passed for PAL/NTSC on
-FAT16/FAT32, including read failures, partial data writes, dirty-close rejection,
-retry and exact saved-byte reopen. Each native FAT image used 14 actual forwarded
-file writes and 16 forwarded directory operations. Neo Geo's actual runtime,
-existing cores and KPA firmware/SD packaging passed; the [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47319427807/artifacts/15833197942)
-contains 42,047,117 bytes. Preserve this point until the leased-snapshot overlay
+544,256-byte ABI 4 PS1 overlay (905,056-byte span) with zero unresolved imports
+and executed it through the real FAT firmware loader under ARM-QEMU. All eight
+PAL/NTSC card/no-card snapshot cases passed exact RAM/pixel/PCM replay, SHA-256
+tamper rejection, no-I/O restore and session/drop/close invalidation on FAT16/32.
+Selected media, two-card MIPS SIO persistence and SHA-256 known-answer tests
+also passed. Neo Geo's actual runtime, existing cores and KPA firmware/SD
+packaging passed; the [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47327871456/artifacts/15839336939)
+contains 42,047,121 bytes. Preserve this point until the checked-reset overlay
 integration's complete CI passes. Hardware tests remain pending.
 
 ## Production integration
@@ -2111,9 +2111,10 @@ The new generator rejects an altered CPU source before producing output.
 
 ## Link and execute the actual freestanding PS1 overlay
 
-ABI 4 (`ps1_blob_abi.h`) exposes fixed-width ARM32 soft-float requirements,
+ABI 5 (`ps1_blob_abi.h`) exposes fixed-width ARM32 soft-float requirements,
 private-runtime initialization, direct EXE or selected CD/HLE/AV open, bounded
-frames, optional raw cards, checked card persistence, one trusted snapshot and close. The caller retains
+frames, optional raw cards, checked persistence, one trusted snapshot, cold reset
+and close. The caller retains
 four distinct aligned CPU/SPU/GPU/font arenas, optional card staging storage, the
 FAT volume and synchronous callback contexts. Heap, image, live arenas and input
 metadata are excluded from conflicting spans before mutation. Reentry rejects;
@@ -2148,20 +2149,20 @@ engine, loads the exact freestanding file from FAT through the firmware loader,
 and executes that same ABI under QEMU. The Linux host must contain no interpreter
 or production CPU-memory definitions. Thus the intended native test cannot pass
 by accidentally linking the engine into its runner. The green fallback above
-proved actual native flat execution for selected-CD/cards ABI 3. ABI 4 repeats
-that gate with the leased snapshot and exact replay; local linked-boundary coverage
+proved actual native flat execution for selected-CD/cards/snapshot ABI 4. ABI 5
+repeats that gate with checked cold reset; local linked-boundary coverage
 does not substitute for the new native ARM-QEMU result.
 
 The existing trusted same-selection state coordinator is now exposed through a
-leased snapshot below. Reset and external/reopened-media state loading still need
-integration through the overlay controller. KPA ownership, worker/audio/video hardware and both menu themes are
+leased snapshot below, alongside checked cold reset. External/reopened-media
+state loading still needs its separate validation and rebind coordinator. KPA ownership, worker/audio/video hardware and both menu themes are
 also still pending, as is Saturn. No commercial ROM or BIOS is included.
 
 ## Selected CD boot through the executable overlay
 
 ABI 2 introduced `open_cd` in a 36-byte ARM32 export table. ABI 3 preserves this
 entry with the extended memory descriptor below. The on-disk header, linker,
-export table and firmware loader now require version 4; old images reject before
+export table and firmware loader now require version 5; old images reject before
 execution. The loader validates every function pointer. `open_exe` remains
 available alongside selected CD boot.
 
@@ -2204,7 +2205,7 @@ arenas, image, private heap, volume and argument metadata. Retain all arenas and
 the FAT volume until close; a cleanup failure retains ownership. Requirements
 cannot overwrite live card staging or the retained volume. ARM32 descriptor and
 export sizes are checked at compile time; the current header/linker/loader agree
-on ABI 4 and its extended requirements/exports.
+on ABI 5 and its extended requirements/exports.
 
 Every enabled non-create slot must load exactly 128 KiB from
 `/saves/ps1/CARD1.MCD` or `CARD2.MCD` before CPU/device mutation. A missing file or
@@ -2256,8 +2257,8 @@ The caller cannot supply a state record or identity to restore. The wrapper
 records the exact successful capture, its used length and a private SHA-256
 digest. Restore verifies that digest before invoking the real nine-section
 preflight/restore coordinator. Even CRC-repaired changed RAM data is rejected
-without guest writes, AV callbacks or disk access. Dropped, closed and reopened
-sessions cannot restore an earlier buffer. Successful restore makes enabled
+without guest writes, AV callbacks or disk access. Dropped, closed, successfully
+reset and reopened sessions cannot restore an earlier buffer. Successful restore makes enabled
 cards dirty with the existing monotonic revision rules; normal close still
 requires persistence. Backend COLD clears the session only after completed cold
 cleanup. Failed cleanup keeps a failed main-arena lease requiring close.
@@ -2286,7 +2287,53 @@ admission and no-I/O restore, preserve dirty-card persistence, and invalidate
 snapshots on drop/close/reopen. PAL/NTSC, cards enabled/disabled, cooked CUE/raw
 BIN and FAT16/FAT32 are exercised. Snapshot/crypto cases have their own new
 120-second gate; all existing 30/60-second device/overlay gates remain unchanged.
-Actual ABI 4 native execution and complete firmware results follow this push.
+Actual ABI 4 native execution and complete firmware results passed at the green
+fallback above; ABI 5 repeats those gates.
+
+## Checked cold reset through the executable overlay
+
+ABI 5 appends `reset()` to the 60-byte ARM32 export table. The image header,
+linker, build assertion and firmware loader require the new version and validate
+its function pointer. Successful open retains a bounded copy of the selected
+path, EXE/CD entry type, region and fractional timing, plus the already-owned
+memory/AV descriptors and FAT volume. Reset uses these private copies, so later
+caller edits to a path buffer cannot redirect a reset.
+
+Only healthy parked sessions can reset. Pending card changes return
+`PS1_BLOB_DIRTY` before any CPU/device mutation, SD access or snapshot release;
+the old machine and its snapshot remain usable. The caller must explicitly save
+cards first or choose a separate close/discard path. Reset itself never saves
+or discards them. Admission, teardown and reopen stay under one continuous busy
+interval, so SD/AV callbacks cannot enter another exported operation between
+closing the old machine and opening the new one.
+
+After checked normal teardown, the original selection cold-opens with the same
+owned arenas and timing. Card create bits are cleared in the reset descriptor:
+enabled cards must read their existing exact files, even if they were initially
+formatted by this session. This prevents a repeated create request from silently
+formatting saved data. The private newlib heap is not initialized again. EXE
+load or the real selected-CD HLE bootstrap prepares the new guest entry; reset
+itself does not execute game frames or publish AV output.
+
+Successful teardown releases snapshots before any new SD read. A missing volume,
+source/card read error or partial CD executable load cannot resume the old guest.
+Successful failure cleanup leaves the CPU arena cleared and exported frame/reset
+calls reject until a new explicit open. Unexpected incomplete teardown/cleanup
+keeps a failed owned lease requiring close; unclassified close errors also latch
+that failure rather than allowing frames on partially detached devices. Only a
+successful new open receives another private session identity.
+
+The original new reset cases run through the same public ABI and real FAT readers
+on host, ARM-Linux and the exact native blob. Repeated PAL/NTSC EXE/cooked-CUE/raw
+BIN resets compare cold and subsequent complete CPU arenas plus exact pixel/PCM
+streams. Cases mutate the caller's path buffer, reject dirty formatted and
+MIPS-written cards without I/O, verify exact saved-card reload without reformat,
+preserve a snapshot on rejected reset and invalidate it on successful reset.
+Block-read, second-card-read and partial CD body failures prove cold cleanup and
+later recovery. Reentry checks cover reset during actual SD reads/writes and AV.
+The new reset cases have an independent 90-second limit; existing 30/60/120-second
+gates remain unchanged. Actual ABI 5 native execution and firmware results follow
+this push.
 
 ## Remaining integration and next executable step
 
@@ -2302,11 +2349,12 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: verify ABI 4 leased snapshot capture/exact replay in the actual native blob
-and firmware CI, fixing the first concrete error if any. Add checked cold reset
-with explicit dirty-card handling and snapshot invalidation, then bind KPA memory
-ownership, reusable worker, hardware callbacks and both menu themes before SD
-packaging. External-file persistence still requires the separate media identity
+Next: verify ABI 5 reset/reopen and failure recovery in the actual native blob
+and firmware CI, fixing the first concrete error if any. Add an explicit
+`EMU_CORE_PS1` admission ID and a KPA owner adapter that partitions the reserved
+boot arena using these runtime requirements, excludes live firmware/menu/stack
+ranges and retains ownership through cleanup. Then connect a reusable PS1 worker,
+hardware callbacks and both menu themes before SD packaging. External-file persistence still requires the separate media identity
 and rebind work below. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA
 ownership and worker services. Queued-sector/playback CD phases and further

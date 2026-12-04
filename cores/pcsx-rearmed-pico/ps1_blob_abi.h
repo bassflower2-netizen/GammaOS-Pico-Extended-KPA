@@ -3,7 +3,7 @@
 #define PICO_PS1_BLOB_ABI_H
 #include <stdint.h>
 #define PS1_BLOB_MAGIC 0x31585350u /* PSX1 */
-#define PS1_BLOB_VERSION 4u
+#define PS1_BLOB_VERSION 5u
 #define PS1_BLOB_VMA 0x4f000000u
 #define PS1_BLOB_SLOT_BYTES 0x01000000u
 #define PS1_BLOB_CARD_BYTES (128u * 1024u)
@@ -40,9 +40,9 @@ struct ps1_blob_av {
     void (*video)(void *, const struct ps1_blob_frame *);
     void (*audio)(void *, const int16_t *, uint32_t);
 };
-/* Version 4 adds one leased trusted snapshot of the same still-open selected CD.
+/* Version 5 adds checked cold reset of the retained EXE/CD selection and timing.
  * Region is explicit (0 NTSC, 1 PAL); no live clock/region switching occurs.
- * Reset and persistent machine states are not yet exposed by this boundary.
+ * External/reopened-media machine states are not exposed by this boundary.
  * Caller retains distinct aligned arenas, FAT volume and callback contexts.
  * Synchronous views expire on return. Reentry rejects; failed execution parks
  * until close. This is not a hardware driver or a complete KPA frontend. */
@@ -74,6 +74,14 @@ struct ps1_blob_exports {
     int32_t (*snapshot_capture)(void *, uint32_t, void *, uint32_t, uint32_t *used);
     int32_t (*snapshot_restore)(void);
     int32_t (*snapshot_drop)(void);
+    /* Healthy parked session only. DIRTY rejects before any mutation or I/O,
+     * retaining snapshots. Otherwise cold-close and reopen the saved selection
+     * under one busy interval. Read existing cards; never reuse create bits.
+     * Successful close invalidates snapshots even if reopening later fails.
+     * Read/boot failure leaves the machine closed after successful cleanup;
+     * incomplete cleanup retains a failed lease requiring close, never frames.
+     * Does not save/discard dirty cards, run game frames or reinitialize heap. */
+    int32_t (*reset)(void);
 };
 typedef const struct ps1_blob_exports *(*ps1_blob_entry_fn)(void);
 const struct ps1_blob_exports *ps1_blob_entry(void);

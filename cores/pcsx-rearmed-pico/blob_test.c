@@ -14,6 +14,7 @@
 static const struct ps1_blob_exports *api;
 static unsigned reads,writes,videos,samples,nonzero,green;
 static unsigned fail_body,body_faults;
+static unsigned fail_reads,reset_read_faults;
 static uintptr_t fail_card_lo;
 static uintptr_t fail_write_lo;
 static unsigned card_read_faults,card_write_faults,partial_sectors,forwarded_puts,forwarded_paths;
@@ -30,11 +31,13 @@ static void reentry(void)
     assert(api->card_dirty()==PS1_BLOB_BUSY && api->card_save(0)==PS1_BLOB_BUSY);
     assert(api->snapshot_capture(NULL,0,NULL,0,NULL)==PS1_BLOB_BUSY);
     assert(api->snapshot_restore()==PS1_BLOB_BUSY && api->snapshot_drop()==PS1_BLOB_BUSY);
+    assert(api->reset()==PS1_BLOB_BUSY);
 }
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
 {
     ++reads;
     if(api)reentry();
+    if(fail_reads) {++reset_read_faults;return 0;}
     if(fail_card_lo && (uintptr_t)p>=fail_card_lo && (uintptr_t)p-fail_card_lo<PS1_BLOB_CARD_BYTES) {
         ++card_read_faults;return 0;
     }
@@ -357,13 +360,97 @@ static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const stru
     }
     free(copy);free(gold);free(before);free(rr);free(wr);free(cr);
 }
+static void reset_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av,
+    const struct ps1_blob_requirements *r)
+{
+    void *rr,*wr,*cr;uint8_t *record=arena(r->snapshot_min,&rr),*work=arena(r->snapshot_work,&wr);
+    uint8_t *boot=malloc(r->cpu),*gold=malloc(r->cpu),*cards=malloc(r->card_work);assert(boot&&gold&&cards);
+    struct ps1_blob_memory cm=*m;cm.card_work=arena(r->card_work,&cr);cm.card_work_bytes=r->card_work;cm.card_enabled=3;
+    uint32_t used=0;assert(api->reset()==PS1_BLOB_ARGUMENT);
+    for(unsigned pal=0;pal<2;pal++) {
+        /* Reset must repeat the original cold program/timing and actual AV,
+         * independent of later caller path-buffer edits. */
+        const char *paths[]={"/roms/ps1/FLAT.EXE","/roms/ps1/BOOT.CUE","/roms/ps1/MODE2.BIN"};
+        for(unsigned mode=0;mode<3;mode++) {
+            char selected[64];strcpy(selected,paths[mode]);
+            int rc=mode ? api->open_cd(v,selected,m,av,pal,pal) : api->open_exe(v,selected,m,av,pal,pal);
+            assert(!rc);memset(selected,'X',sizeof(selected));selected[sizeof(selected)-1]=0;
+            memcpy(boot,m->cpu,r->cpu);assert(!word((uint8_t *)m->cpu+0x19000));
+            trace=(struct output_trace){0};for(unsigned i=0;i<3;i++)assert(!api->frame(0x4018,0x2020));
+            struct output_trace expected=trace;memcpy(gold,m->cpu,r->cpu);
+            assert(word((uint8_t *)m->cpu+0x19000)&&expected.video_calls&&expected.audio_frames);
+            if(mode)assert(!api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used));
+            for(unsigned repeat=0;repeat<2;repeat++) {
+                struct output_trace unchanged=trace;unsigned rd_before=reads,wr_before=writes;
+                assert(!api->reset());
+                assert(reads>rd_before&&writes==wr_before&&!memcmp(&unchanged,&trace,sizeof(trace)));
+                assert(!memcmp(boot,m->cpu,r->cpu)&&!api->card_dirty()&&api->snapshot_restore()==PS1_BLOB_ARGUMENT);
+                trace=(struct output_trace){0};for(unsigned i=0;i<3;i++)assert(!api->frame(0x4018,0x2020));
+                assert(!memcmp(gold,m->cpu,r->cpu)&&!memcmp(&expected,&trace,sizeof(trace)));
+            }
+            assert(!api->close(0));
+        }
+        /* Formatting is initial-open-only. Save real guest card changes,
+         * reset with the retained create request, and demand exact reload. */
+        cm.card_create=3;assert(!api->open_exe(v,"/roms/ps1/CARDA.EXE",&cm,av,pal,pal));
+        memcpy(boot,m->cpu,r->cpu);struct output_trace unchanged=trace;unsigned rd_before=reads,wr_before=writes;
+        assert(api->reset()==PS1_BLOB_DIRTY&&!memcmp(boot,m->cpu,r->cpu));
+        assert(reads==rd_before&&writes==wr_before&&!memcmp(&unchanged,&trace,sizeof(trace)));
+        assert(!api->card_save(0)&&!api->card_save(1));card_guest(&cm);memcpy(gold,m->cpu,r->cpu);
+        unchanged=trace;rd_before=reads;wr_before=writes;
+        assert(api->reset()==PS1_BLOB_DIRTY&&api->card_dirty()==3&&!memcmp(gold,m->cpu,r->cpu));
+        assert(reads==rd_before&&writes==wr_before&&!memcmp(&unchanged,&trace,sizeof(trace)));
+        assert(!api->card_save(0)&&!api->card_save(1));memcpy(cards,cm.card_work,r->card_work);
+        wr_before=writes;assert(!api->reset()&&!api->card_dirty()&&writes==wr_before);
+        assert(!memcmp(cards,cm.card_work,r->card_work)&&!memcmp(boot,m->cpu,r->cpu));
+        card_guest(&cm);assert(!api->card_save(0)&&!api->card_save(1)&&!api->close(0));
+        /* A rejected dirty reset preserves the existing snapshot capability;
+         * a successful reset drops it, even with originally created cards. */
+        assert(!api->open_cd(v,"/roms/ps1/BOOT.CUE",&cm,av,pal,pal));
+        for(unsigned i=0;i<3;i++)assert(!api->frame(0x4018,0x2020));
+        assert(!api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used));
+        memcpy(gold,m->cpu,r->cpu);unchanged=trace;rd_before=reads;wr_before=writes;
+        assert(api->reset()==PS1_BLOB_DIRTY&&!memcmp(gold,m->cpu,r->cpu));
+        assert(reads==rd_before&&writes==wr_before&&!memcmp(&unchanged,&trace,sizeof(trace)));
+        assert(!api->snapshot_restore()&&api->card_dirty()==3);
+        assert(!api->card_save(0)&&!api->card_save(1)&&!api->reset());
+        assert(api->snapshot_restore()==PS1_BLOB_ARGUMENT&&!api->close(0));
+        /* Block-device failure after successful teardown must not leave the
+         * old program resumable. No automatic save or format is permitted. */
+        assert(!api->open_exe(v,"/roms/ps1/FLAT.EXE",m,av,pal,pal)&&!api->frame(0,0));
+        unchanged=trace;wr_before=writes;fail_reads=1;assert(api->reset()==PS1_BLOB_IO);fail_reads=0;
+        filled(m->cpu,r->cpu,0);assert(writes==wr_before&&!memcmp(&unchanged,&trace,sizeof(trace)));
+        assert(api->reset()==PS1_BLOB_ARGUMENT&&api->frame(0,0)==PS1_BLOB_ARGUMENT&&!api->close(0));
+        assert(!api->open_cd(v,"/roms/ps1/BOOT.ISO",m,av,pal,pal)&&!api->frame(0,0));
+        assert(!api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used));
+        unchanged=trace;wr_before=writes;fail_body=1;boot_ram=(const uint8_t *)m->cpu+0x10000;
+        assert(api->reset()==PS1_BLOB_ENGINE);fail_body=0;boot_ram=NULL;
+        filled(m->cpu,r->cpu,0);assert(body_faults==pal+1&&writes==wr_before&&!memcmp(&unchanged,&trace,sizeof(trace)));
+        assert(api->snapshot_restore()==PS1_BLOB_ARGUMENT&&api->frame(0,0)==PS1_BLOB_ARGUMENT&&!api->close(0));
+        assert(!api->open_exe(v,"/roms/ps1/CARDA.EXE",&cm,av,pal,pal));
+        assert(!api->card_save(0)&&!api->card_save(1));wr_before=writes;
+        fail_card_lo=(uintptr_t)cm.card_work+PS1_BLOB_CARD_BYTES;
+        assert(api->reset()==PS1_BLOB_IO);fail_card_lo=0;
+        filled(m->cpu,r->cpu,0);filled(cm.card_work,r->card_work,0);
+        assert(card_read_faults==pal+1&&writes==wr_before&&api->frame(0,0)==PS1_BLOB_ARGUMENT&&!api->close(0));
+        cm.card_create=0;assert(!api->open_exe(v,"/roms/ps1/FLAT.EXE",&cm,av,pal,pal));
+        assert(!api->frame(0,0)&&!api->card_dirty()&&!api->close(0));
+        printf("PS1 overlay checked cold reset retained EXE/CUE/BIN timing/exact RAM-pixel-PCM, dirty-card refusal/reload, snapshot invalidation and failed-reopen recovery passed: PAL=%u\n",pal);
+    }
+    assert(reset_read_faults&&body_faults==2&&card_read_faults==2);
+    free(boot);free(gold);free(cards);free(rr);free(wr);free(cr);
+}
 int main(int argc,char **argv)
 {
 #ifdef PS1_BLOB_LINKED
-    assert(argc==2||argc==3);int snapshot_only=argc==3; if(snapshot_only)assert(!strcmp(argv[2],"snapshot"));
+    const int base_argc=2;
 #else
-    assert(argc==3||argc==4);int snapshot_only=argc==4; if(snapshot_only)assert(!strcmp(argv[3],"snapshot"));
+    const int base_argc=3;
 #endif
+    assert(argc==base_argc||argc==base_argc+1);
+    int snapshot_only=argc>base_argc&&!strcmp(argv[base_argc],"snapshot");
+    int reset_only=argc>base_argc&&!strcmp(argv[base_argc],"reset");
+    assert(argc==base_argc||snapshot_only||reset_only);
     FILE *disk=fopen(argv[1],"r+b");assert(disk);fat_vol v;assert(!fat_mount(&v,rd,disk));fat_set_writer(&v,wr);
     fixture(&v);
 #ifdef PS1_BLOB_LINKED
@@ -372,8 +459,8 @@ int main(int argc,char **argv)
     FILE *f=fopen(argv[2],"rb");assert(f);assert(!fseek(f,0,SEEK_END));long bytes=ftell(f);assert(bytes>20);rewind(f);
     void *blob=malloc((size_t)bytes);assert(blob&&fread(blob,1,(size_t)bytes,f)==(size_t)bytes);assert(!fclose(f));
     assert(!fat_wr_mkpath(&v,"/cores"));
-    /* Old ABI images cannot be admitted with missing card function slots. */
-    put32((uint8_t *)blob+4,3);
+    /* Old ABI images cannot be admitted with a missing reset function slot. */
+    put32((uint8_t *)blob+4,4);
     assert(!fat_wr_put(&v,"/cores","pcsx-pico.blob",blob,(uint32_t)bytes));
     assert(ps1_core_check(&v)==CORE_FILE_HEADER);
     put32((uint8_t *)blob+4,PS1_BLOB_VERSION);
@@ -393,8 +480,8 @@ int main(int argc,char **argv)
     struct ps1_blob_memory m={.size=sizeof(m),.cpu_bytes=r.cpu,.spu_bytes=r.spu,.gpu_bytes=r.gpu,.font_bytes=r.font};
     m.cpu=arena(r.cpu,&raw[0]);m.spu=arena(r.spu,&raw[1]);m.gpu=arena(r.gpu,&raw[2]);m.font=arena(r.font,&raw[3]);
     const struct ps1_blob_av av={sizeof(av),NULL,video,audio};
-    if(snapshot_only) {
-        snapshot_tests(&v,&m,&av,&r);
+    if(snapshot_only||reset_only) {
+        if(snapshot_only)snapshot_tests(&v,&m,&av,&r);else reset_tests(&v,&m,&av,&r);
         for(unsigned i=0;i<4;i++) {free(raw[i]);}
         free(heap_raw);assert(!fclose(disk));return 0;
     }

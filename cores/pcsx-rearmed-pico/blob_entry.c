@@ -24,6 +24,9 @@ static unsigned notices;
 static struct ps1_blob_av av;
 static struct ps1_blob_memory memory;
 static fat_vol *session_volume;
+static char session_path[512];
+static uint32_t session_region,session_fractional;
+static int session_cd;
 static uint64_t session_generation;
 static struct pcsx_pico_snapshot_id session_id;
 static const uint8_t build_id[32]=PS1_BLOB_BUILD_ID;
@@ -34,6 +37,7 @@ static void snapshot_forget(void) { memset(&snapshot,0,sizeof(snapshot)); }
 static void session_clear(void)
 {
     opened=failed=presenting=0;session_volume=NULL;snapshot_forget();
+    memset(session_path,0,sizeof(session_path));session_region=session_fractional=0;session_cd=0;
     memset(&session_id,0,sizeof(session_id));memset(&av,0,sizeof(av));memset(&memory,0,sizeof(memory));
 }
 static void bind_identity(const char *name,const fat_file *file,uint32_t region,uint32_t fractional)
@@ -50,7 +54,7 @@ static void bind_identity(const char *name,const fat_file *file,uint32_t region,
 #ifdef PCSX_BLOB_NEWLIB
 static struct ps1_blob_host host;
 extern void __libc_init_array(void);
-typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 56 &&
+typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 60 &&
     sizeof(struct ps1_blob_host) == 24 && sizeof(struct ps1_blob_memory) == 52 &&
     sizeof(struct ps1_blob_requirements) == 36 && PS1_BLOB_CARD_BYTES == PCSX_CARD_BYTES) ? 1 : -1];
 int fat_wr_put(fat_vol *v, const char *d, const char *n, const void *p, uint32_t bytes)
@@ -106,24 +110,28 @@ static void video(void *ctx, const struct pcsx_pico_frame *f)
     av.video(av.context,&view);
 }
 static void audio(void *ctx, const int16_t *p, unsigned n) { (void)ctx; av.audio(av.context,p,n); }
-static int32_t close_machine(uint32_t discard)
+/* Caller holds busy continuously, including reset's close/reopen interval. */
+static int32_t close_owned(uint32_t discard)
 {
-    if (busy) return PS1_BLOB_BUSY;
     if (discard > 1) return PS1_BLOB_ARGUMENT;
     if (!opened) return 0;
-    busy = 1;
     int rc = pcsx_pico_machine_close(discard);
     if (!rc) session_clear();
-    busy = 0;
+    else if (rc!=PCSX_MACHINE_BUSY && rc!=PCSX_MACHINE_DIRTY) failed=1;
     if (rc==PCSX_MACHINE_DIRTY) return PS1_BLOB_DIRTY;
     if (rc==PCSX_MACHINE_BUSY) return PS1_BLOB_BUSY;
     return rc ? PS1_BLOB_ENGINE : 0;
 }
-static int32_t open_machine(void *volume, const char *path, const struct ps1_blob_memory *m,
+static int32_t close_machine(uint32_t discard)
+{
+    if (busy) return PS1_BLOB_BUSY;
+    busy=1;int32_t rc=close_owned(discard);busy=0;return rc;
+}
+static int32_t open_owned(void *volume, const char *path, const struct ps1_blob_memory *m,
     const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional, int selected_cd)
 {
     char name[512]; fat_file file;
-    if (busy || opened) return PS1_BLOB_BUSY;
+    if (opened) return PS1_BLOB_BUSY;
     if (session_generation==UINT64_MAX) return PS1_BLOB_ENGINE;
     if (!ready || region > 1 || fractional > 1 || !external(m,sizeof(*m)) || m->size != sizeof(*m) ||
         !external(cb,sizeof(*cb)) || cb->size != sizeof(*cb) || !cb->video || !cb->audio ||
@@ -146,15 +154,14 @@ static int32_t open_machine(void *volume, const char *path, const struct ps1_blo
         for (unsigned j=0;j<i;j++) if (overlap(areas[i],need[i],areas[j],need[j])) return PS1_BLOB_ARGUMENT;
     }
     if (pcsx_pico_memory_state()!=PCSX_MEMORY_CLOSED) return PS1_BLOB_BUSY;
-    busy=1;
-    if (fat_open(volume,name,&file)) { busy=0; return PS1_BLOB_ARGUMENT; }
+    if (fat_open(volume,name,&file)) return PS1_BLOB_ARGUMENT;
     const void *cards[2]={NULL,NULL};
     for (unsigned i=0;i<2;i++) if ((m->card_enabled & (1u<<i)) && !(m->card_create & (1u<<i))) {
         void *image=(uint8_t *)m->card_work+i*PS1_BLOB_CARD_BYTES;
         int rc=ps1_card_sd_read(volume,i,image,PS1_BLOB_CARD_BYTES);
         if (rc) {
             memset(m->card_work,0,PS1_BLOB_CARD_WORK_BYTES);
-            busy=0; return rc==PS1_CARD_FORMAT ? PS1_BLOB_CARD_FORMAT : PS1_BLOB_IO;
+            return rc==PS1_CARD_FORMAT ? PS1_BLOB_CARD_FORMAT : PS1_BLOB_IO;
         }
         cards[i]=image;
     }
@@ -183,10 +190,17 @@ static int32_t open_machine(void *volume, const char *path, const struct ps1_blo
         int cleanup=pcsx_pico_machine_close(1);
         opened=cleanup!=0; failed=opened;
         if (!opened) session_clear();
-        busy=0; return PS1_BLOB_ENGINE;
+        return PS1_BLOB_ENGINE;
     }
     bind_identity(name,&file,region,fractional);
-    opened=1; failed=0; busy=0; return 0;
+    memcpy(session_path,name,len+1);session_region=region;session_fractional=fractional;session_cd=selected_cd;
+    opened=1; failed=0; return 0;
+}
+static int32_t open_machine(void *volume, const char *path, const struct ps1_blob_memory *m,
+    const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional, int selected_cd)
+{
+    if (busy || opened) return PS1_BLOB_BUSY;
+    busy=1;int32_t rc=open_owned(volume,path,m,cb,region,fractional,selected_cd);busy=0;return rc;
 }
 static int32_t open_exe(void *volume, const char *path, const struct ps1_blob_memory *m,
     const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional)
@@ -194,6 +208,25 @@ static int32_t open_exe(void *volume, const char *path, const struct ps1_blob_me
 static int32_t open_cd(void *volume, const char *path, const struct ps1_blob_memory *m,
     const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional)
 { return open_machine(volume,path,m,cb,region,fractional,1); }
+static int32_t reset(void)
+{
+    if (busy) return PS1_BLOB_BUSY;
+    if (!opened || failed) return PS1_BLOB_ARGUMENT;
+    if (pcsx_pico_card_dirty()) return PS1_BLOB_DIRTY;
+    if (session_generation==UINT64_MAX) return PS1_BLOB_ENGINE;
+    /* Save descriptors on the worker stack before close clears the session.
+     * These copies retain only caller-owned storage, never core view pointers. */
+    struct ps1_blob_memory m=memory;struct ps1_blob_av cb=av;
+    fat_vol *v=session_volume;char name[sizeof(session_path)];memcpy(name,session_path,sizeof(name));
+    uint32_t region=session_region,fractional=session_fractional;int cd=session_cd;
+    m.card_create=0; /* Formatting is an explicit initial-open choice only. */
+    busy=1;int32_t rc=close_owned(0);
+    if (!rc) {
+        rc=open_owned(v,name,&m,&cb,region,fractional,cd);
+        if (rc==PS1_BLOB_ARGUMENT) rc=PS1_BLOB_IO; /* retained file/volume unavailable */
+    }
+    busy=0;return rc;
+}
 static int32_t card_dirty(void)
 {
     if (busy) return PS1_BLOB_BUSY;
@@ -277,5 +310,5 @@ static int32_t frame(uint16_t a, uint16_t b)
     failed=rc!=0; busy=0;
     return rc ? PS1_BLOB_ENGINE : 0;
 }
-static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine,open_cd,card_dirty,card_save,snapshot_capture,snapshot_restore,snapshot_drop};
+static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine,open_cd,card_dirty,card_save,snapshot_capture,snapshot_restore,snapshot_drop,reset};
 const struct ps1_blob_exports *ps1_blob_entry(void) { return &api; }

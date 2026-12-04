@@ -28,7 +28,8 @@ const struct ps1_blob_exports *ps1_core_load(fat_vol *v, int *error)
                     !code((uintptr_t)api->frame,end) || !code((uintptr_t)api->close,end) ||
                     !code((uintptr_t)api->open_cd,end) || !code((uintptr_t)api->card_dirty,end) ||
                     !code((uintptr_t)api->card_save,end) || !code((uintptr_t)api->snapshot_capture,end) ||
-                    !code((uintptr_t)api->snapshot_restore,end) || !code((uintptr_t)api->snapshot_drop,end)) e=CORE_FILE_REJECTED;
+                    !code((uintptr_t)api->snapshot_restore,end) || !code((uintptr_t)api->snapshot_drop,end) ||
+                    !code((uintptr_t)api->reset,end)) e=CORE_FILE_REJECTED;
             }
         }
     }
