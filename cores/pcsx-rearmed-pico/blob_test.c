@@ -495,7 +495,7 @@ static void reset_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct 
 #ifndef PS1_BLOB_LINKED
 volatile int g_genesis_aspect=3,g_genesis_filter=4;
 volatile unsigned g_genesis_aspect_x1000=1777;
-static unsigned hardware_closes,hardware_fps;
+static unsigned hardware_closes,hardware_fps=59727,hardware_div=1;
 void ayaneo_genesis_show_frame(const unsigned short *p,unsigned w,unsigned h,unsigned pitch)
 {
     worker_reentry();owner_excluded();assert(p && w && h && w<=1024 && h<=512 && pitch==w);
@@ -513,10 +513,10 @@ void ayaneo_snes_rsz_restore(void)
     worker_reentry();owner_excluded();++hardware_closes;
     assert(g_genesis_aspect==3 && g_genesis_filter==4 && g_genesis_aspect_x1000==1777);
 }
-unsigned ayaneo_dsi_set_fps_milli(unsigned fps)
-{worker_reentry();owner_excluded();assert(fps==50000 || fps==60000 || fps==49747 || fps==59817);hardware_fps=fps;return 123;}
-unsigned ayaneo_dsi_default_vfp(void) {worker_reentry();owner_excluded();return 456;}
-void ayaneo_dsi_set_vfp(unsigned vfp) {worker_reentry();owner_excluded();assert(vfp==456);}
+unsigned ayaneo_dsi_vfp_for_fps(unsigned fps)
+{worker_reentry();owner_excluded();assert(fps==50000 || fps==60000 || fps==49747 || fps==59817);hardware_fps=fps;hardware_div=fps<57692 ? 2 : 1;return 123;}
+unsigned ayaneo_dsi_default_vfp(void) {worker_reentry();owner_excluded();hardware_fps=59727;hardware_div=1;return 456;}
+void ayaneo_dsi_set_vfp(unsigned vfp) {worker_reentry();owner_excluded();assert(vfp==123 || vfp==456);}
 void card_writer_flush(void) {worker_reentry();owner_excluded();assert(ps1_session_frame(0,0)==PS1_BLOB_BUSY);}
 int card_writer_pending(void) {worker_reentry();owner_excluded();return writer_pending;}
 static int case_begin(const struct ps1_session_request *q)
@@ -534,7 +534,7 @@ static int case_card_save(uint32_t slot) {return worker_mode ? ps1_worker_card_s
 static void owner_released(void)
 {
     assert(!case_retained());
-    if(worker_mode)assert(g_genesis_aspect==3 && g_genesis_filter==4 && g_genesis_aspect_x1000==1777);
+    if(worker_mode)assert(g_genesis_aspect==3 && g_genesis_filter==4 && g_genesis_aspect_x1000==1777 && hardware_fps==59727 && hardware_div==1);
     for(int id=EMU_CORE_GBA;id<EMU_CORE_COUNT;id++) {
         assert(emu_core_acquire((enum emu_core_id)id));emu_core_release((enum emu_core_id)id);
     }
@@ -582,6 +582,7 @@ static void owner_tests(fat_vol *v)
         for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
         if(worker_mode) {
             assert(hardware_fps==ps1_video_fps_milli(pal,pal));
+            assert(hardware_div==(pal ? 2u : 1u));
             unsigned counter=word((uint8_t *)reserved+0x19000),sound=samples;
             assert(!ps1_worker_pause(1) && ps1_worker_frame(0,0)==PS1_BLOB_BUSY && !ps1_worker_present());
             assert(counter==word((uint8_t *)reserved+0x19000) && samples==sound && !ps1_worker_pause(0));

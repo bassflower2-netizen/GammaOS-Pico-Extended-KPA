@@ -9,7 +9,7 @@ extern void ayaneo_genesis_show_frame(const unsigned short *,unsigned,unsigned,u
 extern void ayaneo_snes_audio_submit(const short *,unsigned,unsigned);
 extern void ayaneo_menu_audio_silence(void), ayaneo_gbc_audio_pause(int);
 extern void ayaneo_snes_rsz_restore(void);
-extern unsigned ayaneo_dsi_set_fps_milli(unsigned), ayaneo_dsi_default_vfp(void);
+extern unsigned ayaneo_dsi_vfp_for_fps(unsigned), ayaneo_dsi_default_vfp(void);
 extern void ayaneo_dsi_set_vfp(unsigned);
 extern volatile int g_genesis_aspect,g_genesis_filter;
 extern volatile unsigned g_genesis_aspect_x1000;
@@ -78,7 +78,7 @@ int ps1_lk_begin(const struct ps1_launch *selected)
                 old_aspect=g_genesis_aspect; old_filter=g_genesis_filter; old_ratio=g_genesis_aspect_x1000;
                 g_genesis_aspect=1; g_genesis_filter=0; g_genesis_aspect_x1000=1333;
                 prepared=1;
-                ayaneo_dsi_set_fps_milli(ps1_video_fps_milli(selected->region,selected->fractional));
+                ayaneo_dsi_set_vfp(ayaneo_dsi_vfp_for_fps(ps1_video_fps_milli(selected->region,selected->fractional)));
                 ayaneo_gbc_audio_pause(0);
             }
         }

@@ -2432,6 +2432,11 @@ against reentry/arena/image/metadata aliases as appropriate.
 Local strict/UBSan tests cover all 32768 native 15-bit colours, original 24-bit
 vectors, placement/blanking/span rejection, every controller bit and four refresh
 profiles, plus reusable-thread/stack/create/resume failures and command reentry.
+The display bridge selects `ayaneo_dsi_vfp_for_fps` before applying its porch,
+so the board updates its actual pacer/PLL and PAL 2x refresh divider. The older
+porch-only `ayaneo_dsi_set_fps_milli` does not update that pacing state. A separate
+regression compiles the real shared KPA timing helpers and board constants,
+checking all four profiles and restoration to the default 59727/1x cadence.
 The native workflow adds a separate 90-second worker gate on both FAT16/32 images,
 using the exact blob, FAT loader, KPA owner, session, worker and hardware bridge.
 Only scheduler/physical mapping and hardware services are hosted; real pthreads

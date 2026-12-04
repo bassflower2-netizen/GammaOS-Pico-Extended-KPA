@@ -9,6 +9,10 @@ case "$mode" in
   *) exit 2 ;;
 esac
 mkdir -p "$out"
+python3 cores/pcsx-rearmed-pico/pacer_test.py "$out/ps1-pacer-test.c"
+"$compiler" "${arch[@]}" -std=gnu99 -O2 -Wall -Wextra -Werror \
+  "$out/ps1-pacer-test.c" -o "$out/ps1-pacer-test"
+timeout 30 "${runner[@]}" "$out/ps1-pacer-test"
 "$compiler" "${arch[@]}" -std=gnu99 -O2 -Wall -Wextra -Werror \
   cores/pcsx-rearmed-pico/video_test.c emu/ps1/ps1_video.c -o "$out/ps1-video-test"
 timeout 30 "${runner[@]}" "$out/ps1-video-test"
