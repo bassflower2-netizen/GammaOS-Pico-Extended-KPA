@@ -7,6 +7,7 @@ static struct {
     struct ps1_session_owner owner;
     struct ps1_session_memory memory;
     struct ps1_blob_identity identity;
+    uint32_t snapshot_used;
     fat_vol *volume;
     void *host_context,*av_context;
     void *arena; uint32_t arena_bytes;
@@ -106,6 +107,7 @@ static void release(void)
     memset(&session.memory,0,sizeof(session.memory)); memset(&session.owner,0,sizeof(session.owner));
     memset(&session.identity,0,sizeof(session.identity));
     session.volume=0;session.host_context=session.av_context=0;
+    session.snapshot_used=0;
 }
 int ps1_session_begin_owned(const struct ps1_session_request *request, const struct ps1_session_owner *owner)
 {
@@ -191,23 +193,29 @@ int ps1_session_frame(uint16_t a, uint16_t b)
     int rc=ready(); if (rc) return rc;
     session.busy=1; rc=session.api->frame(a,b); if (rc) session.failed=1; session.busy=0; return rc;
 }
-int ps1_session_identity(struct ps1_blob_identity *out)
+static int metadata_output(const void *out,uint32_t bytes)
 {
-    int rc=ready();if(rc)return rc;
-    if(((uintptr_t)out&3u) || !outside(session.arena,session.arena_bytes,out,sizeof(*out)) ||
-       !apart((uintptr_t)&session,sizeof(session),(uintptr_t)out,sizeof(*out)) ||
-       !apart((uintptr_t)session.volume,sizeof(*session.volume),(uintptr_t)out,sizeof(*out)))return PS1_BLOB_ARGUMENT;
+    if(((uintptr_t)out&3u) || !outside(session.arena,session.arena_bytes,out,bytes) ||
+       !apart((uintptr_t)&session,sizeof(session),(uintptr_t)out,bytes) ||
+       !apart((uintptr_t)session.volume,sizeof(*session.volume),(uintptr_t)out,bytes))return 0;
     const void *contexts[]={session.host_context,session.av_context,session.volume->ctx,
         session.owner.context,session.release_context};
     for(unsigned i=0;i<sizeof(contexts)/sizeof(contexts[0]);i++)
-        if(contexts[i] && !apart((uintptr_t)contexts[i],1,(uintptr_t)out,sizeof(*out)))return PS1_BLOB_ARGUMENT;
-    if(out->size!=sizeof(*out))return PS1_BLOB_ARGUMENT;
+        if(contexts[i] && !apart((uintptr_t)contexts[i],1,(uintptr_t)out,bytes))return 0;
+    return 1;
+}
+int ps1_session_identity(struct ps1_blob_identity *out)
+{
+    int rc=ready();if(rc)return rc;
+    if(!metadata_output(out,sizeof(*out)) || out->size!=sizeof(*out))return PS1_BLOB_ARGUMENT;
     session.busy=1;rc=identity_check(out);session.busy=0;return rc;
 }
 int ps1_session_reset(void)
 {
     int rc=ready(); if (rc) return rc;
-    session.busy=1; rc=session.api->reset();if(!rc)rc=identity_check(0);
+    session.busy=1; rc=session.api->reset();
+    if(rc!=PS1_BLOB_DIRTY)session.snapshot_used=0;
+    if(!rc)rc=identity_check(0);
     if (rc && rc!=PS1_BLOB_DIRTY) session.failed=1;
     session.busy=0; return rc;
 }
@@ -224,23 +232,46 @@ int ps1_session_card_save(uint32_t slot)
 int ps1_session_snapshot_capture(void)
 {
     int rc=ready(); if (rc) return rc;
+    if(session.snapshot_used)return PS1_BLOB_BUSY;
     uint32_t used=0; session.busy=1;
     rc=identity_check(0);
     if(!rc)rc=session.api->snapshot_capture(session.memory.snapshot,session.memory.snapshot_bytes,
         session.memory.snapshot_work,session.memory.snapshot_work_bytes,&used);
+    if(!rc && (!used || used>session.memory.snapshot_bytes)) {
+        /* A successful core capture with an invalid published extent must not
+         * become a usable firmware snapshot or leak its leased buffers. */
+        if(session.api->snapshot_drop())session.failed=1;
+        rc=PS1_BLOB_ENGINE;
+    }
+    if(!rc)session.snapshot_used=used;
     session.busy=0; return rc;
+}
+int ps1_session_snapshot_info(struct ps1_session_snapshot_info *out)
+{
+    int rc=ready();if(rc)return rc;
+    if(!session.snapshot_used || !metadata_output(out,sizeof(*out)) || out->size!=sizeof(*out))return PS1_BLOB_ARGUMENT;
+    session.busy=1;rc=identity_check(0);
+    if(!rc) {
+        struct ps1_session_snapshot_info info={.size=sizeof(info),.format=PS1_SESSION_SNAPSHOT_INFO_FORMAT,
+            .bytes=session.snapshot_used,.capacity=session.memory.snapshot_bytes,.identity=session.identity};
+        *out=info;
+    }
+    session.busy=0;return rc;
 }
 int ps1_session_snapshot_restore(void)
 {
     int rc=ready(); if (rc) return rc;
+    if(!session.snapshot_used)return PS1_BLOB_ARGUMENT;
     session.busy=1;rc=identity_check(0);if(!rc)rc=session.api->snapshot_restore();
-    if (rc==PS1_BLOB_ENGINE || rc==PS1_BLOB_COLD) session.failed=1;
+    if (rc==PS1_BLOB_ENGINE || rc==PS1_BLOB_COLD) {session.failed=1;session.snapshot_used=0;}
     session.busy=0; return rc;
 }
 int ps1_session_snapshot_drop(void)
 {
     int rc=ready(); if (rc) return rc;
-    session.busy=1; rc=session.api->snapshot_drop(); session.busy=0; return rc;
+    session.busy=1;rc=session.api->snapshot_drop();
+    if(!rc)session.snapshot_used=0;
+    session.busy=0;return rc;
 }
 int ps1_session_end(uint32_t discard)
 {

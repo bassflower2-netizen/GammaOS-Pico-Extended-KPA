@@ -61,6 +61,17 @@ int ps1_session_card_save(uint32_t);
 /* Trusted same-open-media capsule only, in the reserved arena. No external
  * file loader, manual slot or automatic persistence is implied. */
 int ps1_session_snapshot_capture(void);
+#define PS1_SESSION_SNAPSHOT_INFO_FORMAT 1u
+struct ps1_session_snapshot_info {
+    uint32_t size,format,bytes,capacity;
+    struct ps1_blob_identity identity;
+};
+/* Actual nonzero captured extent and checked launch identity. Initialize size;
+ * caller output excludes arena/overlay/metadata/volume/contexts. No record or
+ * pointer is returned, no I/O or restore occurs, and failure leaves output
+ * unchanged. Valid only until successful drop/reset/close; dirty reset keeps
+ * the capture. This is not record integrity checking or external load authority. */
+int ps1_session_snapshot_info(struct ps1_session_snapshot_info *);
 int ps1_session_snapshot_restore(void);
 int ps1_session_snapshot_drop(void);
 /* Dirty cards or incomplete cleanup retain the lease, overlay and all buffers.

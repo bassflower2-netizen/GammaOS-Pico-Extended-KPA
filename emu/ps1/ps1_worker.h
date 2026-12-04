@@ -18,6 +18,7 @@ int ps1_worker_identity(struct ps1_blob_identity *);
 int ps1_worker_card_dirty(void);
 int ps1_worker_card_save(uint32_t);
 int ps1_worker_snapshot_capture(void);
+int ps1_worker_snapshot_info(struct ps1_session_snapshot_info *);
 int ps1_worker_snapshot_restore(void);
 int ps1_worker_snapshot_drop(void);
 int ps1_worker_retained(void);

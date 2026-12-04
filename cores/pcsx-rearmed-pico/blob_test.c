@@ -40,6 +40,7 @@ static void worker_reentry(void)
     assert(ps1_worker_snapshot_capture()==PS1_BLOB_BUSY && ps1_worker_snapshot_restore()==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_drop()==PS1_BLOB_BUSY && ps1_worker_card_save(0)==PS1_BLOB_BUSY);
     assert(ps1_worker_identity(NULL)==PS1_BLOB_BUSY);
+    assert(ps1_worker_snapshot_info(NULL)==PS1_BLOB_BUSY);
 }
 static void owner_excluded(void)
 {
@@ -67,6 +68,7 @@ static void reentry(void)
         assert(ps1_session_card_save(0)==PS1_BLOB_BUSY && ps1_session_snapshot_capture()==PS1_BLOB_BUSY);
         assert(ps1_session_snapshot_restore()==PS1_BLOB_BUSY && ps1_session_snapshot_drop()==PS1_BLOB_BUSY);
         assert(ps1_session_identity(NULL)==PS1_BLOB_BUSY);
+        assert(ps1_session_snapshot_info(NULL)==PS1_BLOB_BUSY);
         return;
     }
 #endif
@@ -603,6 +605,8 @@ CASE_ZERO(retained) CASE_ZERO(reset) CASE_ZERO(card_dirty)
 CASE_ZERO(snapshot_capture) CASE_ZERO(snapshot_restore) CASE_ZERO(snapshot_drop)
 static int case_identity(struct ps1_blob_identity *id)
 {return worker_mode?ps1_worker_identity(id):ps1_session_identity(id);}
+static int case_snapshot_info(struct ps1_session_snapshot_info *info)
+{return worker_mode?ps1_worker_snapshot_info(info):ps1_session_snapshot_info(info);}
 static int case_frame(uint16_t a,uint16_t b) {return worker_mode ? ps1_worker_frame(a,b) : ps1_session_frame(a,b);}
 static int case_end(uint32_t discard) {return worker_mode ? ps1_worker_end(discard) : ps1_session_end(discard);}
 static int case_card_save(uint32_t slot) {return worker_mode ? ps1_worker_card_save(slot) : ps1_session_card_save(slot);}
@@ -679,9 +683,18 @@ static void owner_tests(fat_vol *v)
         assert(case_end(0)==PS1_BLOB_DIRTY && case_retained());
         for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
         assert(!case_snapshot_capture() && case_reset()==PS1_BLOB_DIRTY);
+        struct ps1_session_snapshot_info info={.size=sizeof(info)};
+        query_reads=reads;query_writes=writes;
+        assert(!case_snapshot_info(&info)&&info.format==PS1_SESSION_SNAPSHOT_INFO_FORMAT&&
+            info.bytes>1024u*1024u&&info.bytes<info.capacity&&!memcmp(&info.identity,&id,sizeof id));
+        assert(reads==query_reads&&writes==query_writes);
+        assert(case_snapshot_info(reserved)==PS1_BLOB_ARGUMENT&&case_snapshot_info((void *)v)==PS1_BLOB_ARGUMENT);
+        struct ps1_session_snapshot_info captured_info=info;
+        printf("PS1 actual KPA %s captured extent/info no-I-O and alias checks passed: PAL=%u bytes=%u capacity=%u\n",worker_mode?"worker":"owner",pal,info.bytes,info.capacity);
         assert(!case_snapshot_restore() && case_card_dirty()==3);
         assert(!case_card_save(0) && !case_card_save(1) && !case_reset());
         assert(case_snapshot_restore()==PS1_BLOB_ARGUMENT && !case_card_dirty());
+        assert(case_snapshot_info(&info)==PS1_BLOB_ARGUMENT&&!memcmp(&info,&captured_info,sizeof info));
         for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
         assert(!case_snapshot_capture());trace=(struct output_trace){0};
         for(unsigned i=0;i<5;i++)assert(!case_frame(0x4018,0x2020));

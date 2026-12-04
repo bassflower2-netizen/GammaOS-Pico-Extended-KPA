@@ -1,16 +1,49 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked CI-green fallback is
-[`ab4dbea23a94f2dbdb2f094873264226948ab155`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/ab4dbea23a94f2dbdb2f094873264226948ab155).
-[Extended run 47439103971](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47439103971)
-passed all three PS1 host/ARM/native profiles, the 8 MiB linear-read/fragmentation
-regressions, embedded Geolith probes, full firmware, original cores, input
+[`9e83de35fb98e19141847094b6c5c633fe07779c`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/9e83de35fb98e19141847094b6c5c633fe07779c).
+[Extended run 47442796653](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47442796653)
+passed all PS1 host/ARM/native ABI 6 identity, owner/worker, reset and snapshot
+profiles, embedded Geolith probes, full firmware, original cores, input
 sanitizers and both generated menu themes. Its
-[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47439103971/artifacts/15898382827)
-contains 42,601,648 bytes. Preserve this point while the ABI 6 firmware identity
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47442796653/artifacts/15898148946)
+contains 42,603,633 bytes. Preserve this point while the captured-extent firmware
 integration completes fresh CI. No hardware/game compatibility result is implied.
 
 ## Production integration
+
+### Checked captured extent and firmware metadata
+
+The firmware session now consumes the actual used length returned by a successful
+core snapshot capture. Zero or a value larger than the reserved capture capacity
+returns ENGINE and triggers checked drop of the incomplete capture. A failed
+drop parks the session while retaining ownership until checked close. A valid
+capture records its nonzero bounded extent; a second capture remains BUSY and
+does not erase the first one. Restore requires that firmware-owned capture.
+
+`ps1_session_snapshot_info` and the reusable worker command return a pointer-free
+format-1 descriptor containing used bytes, reserved capacity and the checked
+actual build/media/launch identity. Query performs no disk access, allocation,
+AV callback, frame or restore; output publishes only on success. Shared metadata
+output preflight excludes the overlay, arena, session/volume and retained
+callback contexts. The caller owns its output until Done. No record pointer or
+buffer view escapes. Successful drop/reset/close clears the extent; a rejected
+dirty reset retains it. Restore cold/engine failures make it unavailable.
+The loaded-core ABI remains 6; only the firmware session/worker API is extended.
+
+Local strict tests cover zero/over-capacity/max-uint published lengths, checked
+drop/retry and failed-drop ownership retention, unchanged failure output,
+metadata/identity dispatch, capture/reset/drop lifetime, guarded stack/reentry,
+video and real KPA pacing. Native owner/worker tests on both FAT16/32 compare the
+real sub-capacity extent with the active launch identity, reject arena/volume
+aliases without I/O and demand invalidation after successful reset. Every old
+capture/restore, card, native, input/menu and packaging gate/timeout remains.
+
+This descriptor supplies a bounded capture extent for the next persistence
+stage; it is not a serialized save format or a check of arbitrary record bytes.
+Next: verify new native jobs, then add checked record export/framing plus the
+separate reopened-media rebind coordinator and card image/revision binding
+before exposing PS1 manual files and separate suspend/resume. Saturn follows.
 
 ### Firmware-owned launch identity, ABI 6
 
@@ -2650,9 +2683,9 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks now use the
 KPA video/audio bridge on the worker; physical hardware testing is still pending.
 
-Next: verify the new complete-content identity and changed-media reset cases
-under actual ARM-QEMU and full firmware CI. Then implement the separately
-validated reopened-media state/rebind coordinator before PS1 manual slots and
+Next: verify the captured-extent metadata on the actual ARM-QEMU worker, then
+add checked record export/framing and the separately validated reopened-media
+state/rebind coordinator with card image/revision binding before PS1 manual slots and
 automatic suspend/resume persistence. Keep temporary snapshots restricted to
 the same open session; a stable content digest alone does not authorize loading
 external records. Preserve dirty-card refusal, explicit creation/discard,

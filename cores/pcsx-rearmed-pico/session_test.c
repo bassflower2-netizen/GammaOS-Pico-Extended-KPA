@@ -14,6 +14,7 @@ static int prepare_error;
 static int critical_depth,unavailable,load_error,requirements_error,init_error,open_error,close_error,frame_error,save_error;
 static unsigned dirty,captured;
 static int identity_mode;
+static int capture_mode,drop_error;
 static struct ps1_blob_identity launch_id;
 static struct ps1_blob_requirements needs={sizeof(needs),4096,1024,4096,1024,65536,
     PS1_BLOB_CARD_WORK_BYTES,8192,4096};
@@ -33,6 +34,7 @@ static void reentry(void)
     assert(ps1_session_snapshot_restore()==PS1_BLOB_BUSY && ps1_session_snapshot_drop()==PS1_BLOB_BUSY);
     assert(ps1_session_video_buffer(0,0)==PS1_BLOB_BUSY);
     assert(ps1_session_identity(0)==PS1_BLOB_BUSY);
+    assert(ps1_session_snapshot_info(0)==PS1_BLOB_BUSY);
 }
 static void before_release(void *context) {assert(context==&releases);reentry();++releases;}
 static int after_acquire(void *context) {assert(context==&releases);reentry();++prepares;return prepare_error;}
@@ -72,10 +74,10 @@ static int32_t capture(void *record,uint32_t bytes,void *work,uint32_t work_byte
 {
     reentry();assert(record && work && bytes==needs.snapshot_min && work_bytes==needs.snapshot_work);
     if(captured)return PS1_BLOB_BUSY;
-    captured=1;*used=bytes;return 0;
+    captured=1;*used=capture_mode==1?0:capture_mode==2?bytes+1:capture_mode==3?(uint32_t)-1:bytes;return 0;
 }
 static int32_t restore(void) {reentry();return captured ? 0 : PS1_BLOB_ARGUMENT;}
-static int32_t drop(void) {reentry();captured=0;return 0;}
+static int32_t drop(void) {reentry();if(drop_error)return drop_error;captured=0;return 0;}
 static int32_t reset(void) {reentry();if(dirty)return PS1_BLOB_DIRTY;captured=0;return 0;}
 static int32_t identity(struct ps1_blob_identity *out)
 {
@@ -165,9 +167,15 @@ int main(void)
     assert(ps1_session_video_buffer(&pixels,(void *)&pixels)==PS1_BLOB_ARGUMENT);
     assert(ps1_session_card_dirty()==3 && ps1_session_end(0)==PS1_BLOB_DIRTY && ps1_session_retained());
     assert(!ps1_session_snapshot_capture() && ps1_session_snapshot_capture()==PS1_BLOB_BUSY);
+    struct ps1_session_snapshot_info info={.size=sizeof(info)};
+    assert(!ps1_session_snapshot_info(&info)&&info.format==PS1_SESSION_SNAPSHOT_INFO_FORMAT&&
+        info.bytes==needs.snapshot_min&&info.capacity==needs.snapshot_min&&!memcmp(&info.identity,&launch_id,sizeof launch_id));
+    struct ps1_session_snapshot_info saved_info=info;
+    assert(ps1_session_snapshot_info(arena)==PS1_BLOB_ARGUMENT&&ps1_session_snapshot_info((void *)&volume)==PS1_BLOB_ARGUMENT);
     assert(ps1_session_reset()==PS1_BLOB_DIRTY && !ps1_session_snapshot_restore());
     save_error=PS1_BLOB_IO;assert(ps1_session_card_save(0)==PS1_BLOB_IO && ps1_session_card_dirty()==3);save_error=0;
     assert(!ps1_session_card_save(0) && !ps1_session_card_save(1) && !ps1_session_reset());
+    assert(ps1_session_snapshot_info(&info)==PS1_BLOB_ARGUMENT&&!memcmp(&info,&saved_info,sizeof info));
     assert(ps1_session_snapshot_restore()==PS1_BLOB_ARGUMENT && !ps1_session_frame(0,0));
     close_error=PS1_BLOB_ENGINE;assert(ps1_session_end(0)==PS1_BLOB_ENGINE);excluded();
     assert(ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT);close_error=0;assert(!ps1_session_end(0));released();
@@ -191,7 +199,23 @@ int main(void)
     assert(!ps1_session_end(0));released();
     identity_mode=0;assert(!ps1_kpa_begin(&q)&&!ps1_session_snapshot_capture());identity_mode=1;
     assert(ps1_session_snapshot_restore()==PS1_BLOB_CHANGED&&captured);
-    assert(!ps1_session_end(0));released();free(arena);
+    assert(!ps1_session_end(0));released();
+    identity_mode=0;
+    for(capture_mode=1;capture_mode<=3;capture_mode++) {
+        assert(!ps1_kpa_begin(&q));
+        assert(ps1_session_snapshot_capture()==PS1_BLOB_ENGINE&&!captured);
+        assert(ps1_session_snapshot_info(&info)==PS1_BLOB_ARGUMENT&&ps1_session_snapshot_restore()==PS1_BLOB_ARGUMENT);
+        assert(!ps1_session_frame(0,0)&&!ps1_session_end(0));released();
+    }
+    capture_mode=0;assert(!ps1_kpa_begin(&q)&&!ps1_session_snapshot_capture());
+    assert(!ps1_session_snapshot_info(&info)&&!ps1_session_snapshot_drop());saved_info=info;
+    assert(ps1_session_snapshot_info(&info)==PS1_BLOB_ARGUMENT&&!memcmp(&info,&saved_info,sizeof info));
+    assert(!ps1_session_end(0));released();
+    capture_mode=1;drop_error=PS1_BLOB_ENGINE;assert(!ps1_kpa_begin(&q));
+    assert(ps1_session_snapshot_capture()==PS1_BLOB_ENGINE&&captured&&ps1_session_retained());
+    assert(ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT&&ps1_session_snapshot_info(&info)==PS1_BLOB_ARGUMENT);
+    drop_error=0;assert(!ps1_session_end(0));released();free(arena);
+    puts("PS1 captured extent/info lifecycle, zero/oversize rejection, checked drop recovery and failed-drop ownership retention passed");
     puts("PS1 session launch identity validation, copy publication, drift parking and pre-snapshot rejection passed");
     printf("PS1 KPA shared arena partition/competitor exclusion/dirty-close/failed-cleanup/reentry passed: loads=%u opens=%u closes=%u frames=%u\n",loads,opens,closes,frames);
     return 0;

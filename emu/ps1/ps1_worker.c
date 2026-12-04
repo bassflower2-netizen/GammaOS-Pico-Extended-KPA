@@ -3,14 +3,14 @@
 #include "../gba/emu_stack.h"
 #include <kernel/event.h>
 #include <string.h>
-enum { BEGIN=1,FRAME,PAUSE,PRESENT,RESET,DIRTY,SAVE,CAPTURE,RESTORE,DROP,RETAINED,END,IDENTITY };
+enum { BEGIN=1,FRAME,PAUSE,PRESENT,RESET,DIRTY,SAVE,CAPTURE,RESTORE,DROP,RETAINED,END,IDENTITY,SNAPSHOT_INFO };
 static thread_t *worker;
 static event_t kick,done;
 static int requested,unavailable;
 static struct {
     int command,result; uint32_t argument;
     uint16_t pads[2]; struct ps1_launch launch; char path[512];
-    struct ps1_blob_identity *identity_out;
+    void *metadata_out;
 } request;
 static int run(void *context)
 {
@@ -24,7 +24,8 @@ static int run(void *context)
         case PAUSE: rc=ps1_lk_pause(request.argument); break;
         case PRESENT: rc=ps1_lk_present(); break;
         case RESET: rc=ps1_session_reset(); if (!rc) ps1_lk_invalidate(); break;
-        case IDENTITY:rc=ps1_session_identity(request.identity_out);break;
+        case IDENTITY:rc=ps1_session_identity(request.metadata_out);break;
+        case SNAPSHOT_INFO:rc=ps1_session_snapshot_info(request.metadata_out);break;
         case DIRTY: rc=ps1_session_card_dirty(); break;
         case SAVE: rc=ps1_session_card_save(request.argument); break;
         case CAPTURE: rc=ps1_session_snapshot_capture(); break;
@@ -38,14 +39,14 @@ static int run(void *context)
     }
     return 0;
 }
-static int call(int command,const struct ps1_launch *launch,uint32_t argument,uint16_t a,uint16_t b,struct ps1_blob_identity *identity)
+static int call(int command,const struct ps1_launch *launch,uint32_t argument,uint16_t a,uint16_t b,void *metadata)
 {
     enter_critical_section();
     if (requested) { exit_critical_section(); return PS1_BLOB_BUSY; }
     requested=1; exit_critical_section();
     int rc=PS1_BLOB_ENGINE;
     if (unavailable) goto finish;
-    if(command==IDENTITY && (!identity || ((uintptr_t)identity&3u))) {
+    if((command==IDENTITY || command==SNAPSHOT_INFO) && (!metadata || ((uintptr_t)metadata&3u))) {
         rc=PS1_BLOB_ARGUMENT;goto finish;
     }
     if (command==BEGIN) {
@@ -68,12 +69,12 @@ static int call(int command,const struct ps1_launch *launch,uint32_t argument,ui
         if (thread_resume(worker)) { unavailable=1; goto finish; }
     }
     request.command=command; request.argument=argument; request.pads[0]=a; request.pads[1]=b;
-    request.identity_out=identity;
+    request.metadata_out=metadata;
     event_signal(&kick,false);
     while (event_wait(&done)) {} /* events live for the complete boot, never destroyed */
     rc=request.result;
 finish:
-    request.identity_out=0;
+    request.metadata_out=0;
     enter_critical_section(); requested=0; exit_critical_section(); return rc;
 }
 int ps1_worker_begin(const struct ps1_launch *q) { return call(BEGIN,q,0,0,0,0); }
@@ -89,3 +90,4 @@ int ps1_worker_snapshot_drop(void) { return call(DROP,0,0,0,0,0); }
 int ps1_worker_retained(void) { return call(RETAINED,0,0,0,0,0); }
 int ps1_worker_end(uint32_t discard) { return call(END,0,discard,0,0,0); }
 int ps1_worker_identity(struct ps1_blob_identity *id) { return call(IDENTITY,0,0,0,0,id); }
+int ps1_worker_snapshot_info(struct ps1_session_snapshot_info *out) { return call(SNAPSHOT_INFO,0,0,0,0,out); }
