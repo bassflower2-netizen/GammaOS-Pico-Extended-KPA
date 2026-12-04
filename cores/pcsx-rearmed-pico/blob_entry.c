@@ -16,6 +16,7 @@
 #include "blob_media.h"
 #include "blob_build_id.h"
 #include "../../emu/ps1/ps1_cards.h"
+#include "../../emu/ps1/ps1_state_file.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include "psxcounters.h"
@@ -58,7 +59,7 @@ static void bind_identity(const char *name,const fat_file *file,uint32_t region,
 }
 #ifdef PCSX_BLOB_NEWLIB
 extern void __libc_init_array(void);
-typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 64 &&
+typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 68 &&
     sizeof(struct ps1_blob_identity) == 88 &&
     sizeof(struct ps1_blob_host) == 24 && sizeof(struct ps1_blob_memory) == 52 &&
     sizeof(struct ps1_blob_requirements) == 36 && PS1_BLOB_CARD_BYTES == PCSX_CARD_BYTES) ? 1 : -1];
@@ -316,6 +317,26 @@ static int32_t snapshot_restore(void)
     if (rc==PCSX_SNAPSHOT_ARGUMENT) return PS1_BLOB_ARGUMENT;
     return rc==PCSX_SNAPSHOT_ENGINE ? PS1_BLOB_ENGINE : PS1_BLOB_CHANGED;
 }
+static int32_t snapshot_export(void *destination,uint32_t capacity,uint32_t *used)
+{
+    if(busy)return PS1_BLOB_BUSY;
+    if(!opened||failed||!snapshot.record||capacity<PS1_STATE_FILE_HEADER||
+       snapshot.used>capacity-PS1_STATE_FILE_HEADER||!external(destination,capacity)||
+       !external(used,sizeof(*used))||((uintptr_t)used&3u)||
+       overlap(destination,capacity,used,sizeof(*used)))return PS1_BLOB_ARGUMENT;
+    busy=1;Ps1BlobHash hash;ps1_blob_hash_init(&hash);
+    ps1_blob_hash_update(&hash,snapshot.record,snapshot.used);
+    int rc=PS1_BLOB_CHANGED;
+    if(!memcmp(snapshot.digest,ps1_blob_hash_final(&hash),32) &&
+       !pcsx_pico_snapshot_check(snapshot.record,snapshot.used,&session_id)) {
+        struct ps1_blob_identity id={.size=sizeof(id),.format=PS1_BLOB_IDENTITY_FORMAT,
+            .cd=(uint32_t)session_cd,.region=session_region,.fractional=session_fractional,
+            .card_enabled=memory.card_enabled};
+        memcpy(id.build,build_id,32);memcpy(id.media,session_content,32);
+        rc=ps1_state_file_pack(destination,capacity,&id,snapshot.record,snapshot.used,used);
+    }
+    busy=0;return rc;
+}
 static int32_t frame(uint16_t a, uint16_t b)
 {
     if (busy) return PS1_BLOB_BUSY;
@@ -337,5 +358,5 @@ static int32_t frame(uint16_t a, uint16_t b)
     failed=rc!=0; busy=0;
     return rc ? PS1_BLOB_ENGINE : 0;
 }
-static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine,open_cd,card_dirty,card_save,snapshot_capture,snapshot_restore,snapshot_drop,reset,identity};
+static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine,open_cd,card_dirty,card_save,snapshot_capture,snapshot_restore,snapshot_drop,reset,identity,snapshot_export};
 const struct ps1_blob_exports *ps1_blob_entry(void) { return &api; }

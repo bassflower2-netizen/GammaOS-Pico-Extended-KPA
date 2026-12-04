@@ -1,16 +1,68 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked CI-green fallback is
-[`9e83de35fb98e19141847094b6c5c633fe07779c`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/9e83de35fb98e19141847094b6c5c633fe07779c).
-[Extended run 47442796653](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47442796653)
-passed all PS1 host/ARM/native ABI 6 identity, owner/worker, reset and snapshot
-profiles, embedded Geolith probes, full firmware, original cores, input
-sanitizers and both generated menu themes. Its
-[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47442796653/artifacts/15898148946)
-contains 42,603,633 bytes. Preserve this point while the captured-extent firmware
-integration completes fresh CI. No hardware/game compatibility result is implied.
+[`bf99c670e3056ef03396c2a903bc7b89776efacb`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/bf99c670e3056ef03396c2a903bc7b89776efacb).
+[Extended run 47445740117](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47445740117)
+passed all PS1 host/ARM/native captured-extent, identity, owner/worker, reset and
+snapshot profiles, embedded Geolith probes, full firmware, original cores,
+input sanitizers and both generated menu themes. Its
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47445740117/artifacts/15899489041)
+contains 42,604,513 bytes. Preserve this point while the checked framed SD export
+completes fresh CI. No hardware/game compatibility result is implied.
 
 ## Production integration
+
+### Checked framed recovery export through the real SD writer, ABI 7
+
+`ps1_worker_snapshot_export()` now routes an explicit export of the still-leased
+trusted capture through the owned firmware session. The core first verifies its
+private captured-record SHA-256 and the existing typed snapshot coordinator's
+nonmutating check. Only then can it copy into a disjoint caller buffer. Bad
+length/alias/integrity requests leave both destination and published length
+untouched. No guest execution, AV or disk callback occurs inside this core copy.
+The private generation-bound snapshot and restore capability remain unchanged.
+
+`ps1_state_file.c` defines a pointer-free format-1 envelope with a 256-byte
+explicit little-endian header: PS1STATE magic, exact total/payload lengths,
+core ABI, CD/region/fractional/card-slot options, build and complete-media
+identities, payload SHA-256, header SHA-256 and 80 zero reserved bytes. The header
+hash uses its own zeroed field. Exactly the used capture bytes follow; unused
+capture capacity is never written. Header, profile, size, reserved fields and
+both digests are checked again by the session before any writer callback.
+Neither public SHA nor framing authorizes arbitrary external state restoration.
+The inner record still contains the original per-open backend binding.
+
+A separate aligned export staging span is partitioned from the existing 256 MiB
+owned arena, with overflow and overlap preflight and no fallback allocation.
+The session retains the synchronized host callbacks and writes only
+`/saves/ps1/EXPORT.PS1`, using checked mkdir/whole-file replacement on the worker.
+This explicit recovery archive is separate from future manual-slot and automatic
+suspend/resume files. Export does not acknowledge, save or discard dirty memory
+cards, advance frames, drop the capture or release admission. I/O failure leaves
+the capture and dirty cards available for retry. A malformed core-produced
+frame is rejected before any filesystem callback and parks the session for close.
+The menu does not expose an incomplete load/export workflow; no external import
+or reopened-media load is added by this stage.
+
+The appended `snapshot_export` function requires ABI 7 (68-byte ARM32 table).
+Header/linker, builder, exact loader, SD packager and package/native tests agree;
+ABI 4/5/6 rejection is retained. The build identity includes the shared framing
+sources. Firmware and native host link the same framing/portable AVB SHA adapter;
+the native host still contains no PS1 engine. All earlier core/menu gates and
+30/60/90/120-second limits remain unchanged.
+
+Local strict/UBSan tests check an independent Python header/body SHA/LE vector,
+every header byte, payload/profile/size/alias failures and unchanged outputs.
+Session tests cover staging, malformed frames, writer failure/retry, capture and
+dirty-card retention, and reentry. Native regressions export the actual guarded
+record, reject CRC-repaired tampering without output, then use real FAT16/32
+owner/worker export, a deliberately partial data write, full old-file digest
+preservation and a successful retry without AV or memory-card acknowledgement.
+
+Next: verify native and full firmware CI, then implement the separate validated
+reopened-media/card-image/revision rebind and external record preflight before
+exposing loadable manual slots and separate suspend/resume. The recovery envelope
+is not a promise of cross-build or cross-session compatibility. Saturn follows.
 
 ### Checked captured extent and firmware metadata
 
@@ -29,7 +81,8 @@ output preflight excludes the overlay, arena, session/volume and retained
 callback contexts. The caller owns its output until Done. No record pointer or
 buffer view escapes. Successful drop/reset/close clears the extent; a rejected
 dirty reset retains it. Restore cold/engine failures make it unavailable.
-The loaded-core ABI remains 6; only the firmware session/worker API is extended.
+That metadata stage retained core ABI 6; the checked export stage above now
+requires ABI 7.
 
 Local strict tests cover zero/over-capacity/max-uint published lengths, checked
 drop/retry and failed-drop ownership retention, unchanged failure output,
@@ -2683,9 +2736,9 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks now use the
 KPA video/audio bridge on the worker; physical hardware testing is still pending.
 
-Next: verify the captured-extent metadata on the actual ARM-QEMU worker, then
-add checked record export/framing and the separately validated reopened-media
-state/rebind coordinator with card image/revision binding before PS1 manual slots and
+Next: verify checked framed SD export on the actual ARM-QEMU worker and full
+firmware, then implement the separately validated reopened-media state/rebind
+coordinator with card image/revision binding before PS1 manual slots and
 automatic suspend/resume persistence. Keep temporary snapshots restricted to
 the same open session; a stable content digest alone does not authorize loading
 external records. Preserve dirty-card refusal, explicit creation/discard,
@@ -2710,6 +2763,7 @@ Reproduce on Linux with the exact source revision from `upstream.json`:
 bash cores/pcsx-rearmed-pico/test_loader.sh /tmp/ps1-loader
 bash cores/pcsx-rearmed-pico/test_frontend.sh
 bash cores/pcsx-rearmed-pico/test_media_identity.sh
+bash cores/pcsx-rearmed-pico/test_state_file.sh
 bash cores/pcsx-rearmed-pico/test_worker.sh /tmp/ps1-worker host
 bash cores/pcsx-rearmed-pico/build_probe.sh /path/to/pcsx_rearmed /tmp/ps1-host host
 bash cores/pcsx-rearmed-pico/build_probe.sh /path/to/pcsx_rearmed /tmp/ps1-arm arm-linux

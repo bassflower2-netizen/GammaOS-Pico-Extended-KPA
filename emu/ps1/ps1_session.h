@@ -3,6 +3,7 @@
 #define PICO_PS1_SESSION_H
 #include "ps1_core_loader.h"
 #include "ps1_video.h"
+#include "ps1_state_file.h"
 
 #define PS1_SESSION_HEAP_MIN (2u * 1024u * 1024u)
 struct ps1_session_range { uintptr_t base; uint32_t bytes; };
@@ -12,6 +13,7 @@ struct ps1_session_memory {
     void *card_work; uint32_t card_work_bytes;
     void *snapshot; uint32_t snapshot_bytes;
     void *snapshot_work; uint32_t snapshot_work_bytes;
+    void *export_buffer; uint32_t export_bytes;
     uint16_t *video; uint32_t video_pixels;
 };
 /* No allocation or writes to arena. Requirements come from the loaded ABI.
@@ -72,6 +74,11 @@ struct ps1_session_snapshot_info {
  * unchanged. Valid only until successful drop/reset/close; dirty reset keeps
  * the capture. This is not record integrity checking or external load authority. */
 int ps1_session_snapshot_info(struct ps1_session_snapshot_info *);
+/* Explicit checked recovery export to /saves/ps1/EXPORT.PS1, using the owned
+ * staging span and synchronized host writer. No automatic save, card ack,
+ * manual-slot/suspend selection or external load. I/O failure retains the
+ * capture and dirty cards for retry. Worker admission stays held throughout. */
+int ps1_session_snapshot_export(void);
 int ps1_session_snapshot_restore(void);
 int ps1_session_snapshot_drop(void);
 /* Dirty cards or incomplete cleanup retain the lease, overlay and all buffers.

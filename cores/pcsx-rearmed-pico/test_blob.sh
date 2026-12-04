@@ -15,8 +15,9 @@ if [[ "$mode" == host || "$mode" == arm-linux ]]; then
       -isystem "$src" -isystem "$src/include" -isystem "$src/libpcsxcore" \
       -c "cores/pcsx-rearmed-pico/$unit.c" -o "$out/host_$unit.o"
   done
+  "$compiler" "${arch[@]}" -std=gnu11 -O2 -g -Wall -Wextra -Werror -c emu/ps1/ps1_state_file.c -o "$out/host_state_file.o"
   "$compiler" "${arch[@]}" -std=gnu11 -O2 -g -Wall -Wextra -Werror -DPS1_BLOB_LINKED -pthread \
-    cores/pcsx-rearmed-pico/blob_test.c "$@" "$out/host_blob_entry.o" "$out/host_blob_runtime.o" "$out/host_blob_hash.o" "$out/host_blob_media.o" \
+    cores/pcsx-rearmed-pico/blob_test.c "$@" "$out/host_blob_entry.o" "$out/host_blob_runtime.o" "$out/host_blob_hash.o" "$out/host_blob_media.o" "$out/host_state_file.o" \
     "$out/fat_ro.o" "$out/fat_exfat.o" "$out/fat_wr.o" -o "$out/ps1-blob-host-test"
   runner=("${run_prefix[@]}" "$out/ps1-blob-host-test")
 elif [[ "$mode" == flat ]]; then
@@ -26,6 +27,7 @@ elif [[ "$mode" == flat ]]; then
     -Icores/pcsx-rearmed-pico/test_headers -Iplatform/mt6785/include cores/pcsx-rearmed-pico/blob_test.c \
     emu/ps1/ps1_session.c emu/ps1/ps1_kpa_owner.c emu/gba/emu_ownership.c \
     emu/ps1/ps1_video.c emu/ps1/ps1_lk_host.c emu/ps1/ps1_worker.c cores/pcsx-rearmed-pico/worker_posix.c \
+    emu/ps1/ps1_state_file.c cores/pcsx-rearmed-pico/blob_hash.c \
     emu/ps1/ps1_core_loader.c emu/gba/core_file.c emu/gba/fat_ro.c emu/gba/fat_exfat.c emu/gba/fat_wr.c \
     -o "$out/ps1-flat-test"
   if arm-linux-gnueabi-nm --defined-only "$out/ps1-flat-test" | grep -Eq ' (psxInt|psxRegs|pcsx_pico_memory_open)$'; then
@@ -47,6 +49,7 @@ bash cores/pcsx-rearmed-pico/test_worker.sh "$out" "$mode"
   cores/pcsx-rearmed-pico/blob_hash_test.c -o "$out/ps1-hash-test"
 "${run_prefix[@]}" "$out/ps1-hash-test"
 bash cores/pcsx-rearmed-pico/test_media_identity.sh
+bash cores/pcsx-rearmed-pico/test_state_file.sh
 for bits in 16 32; do
   python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
   args=("$out/blob-fat$bits.img")

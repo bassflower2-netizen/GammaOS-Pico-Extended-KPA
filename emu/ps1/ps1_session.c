@@ -10,6 +10,7 @@ static struct {
     uint32_t snapshot_used;
     fat_vol *volume;
     void *host_context,*av_context;
+    struct ps1_blob_host host;
     void *arena; uint32_t arena_bytes;
     void (*before_release)(void *);
     void *release_context;
@@ -43,7 +44,8 @@ int ps1_session_partition(void *arena, uint32_t bytes, const struct ps1_blob_req
 {
     if (!r || !out || r->size!=sizeof(*r) || !arena_ok(arena,bytes,live,count) ||
         !outside(arena,bytes,out,sizeof(*out)) || !r->heap_min ||
-        r->card_work!=PS1_BLOB_CARD_WORK_BYTES) return PS1_BLOB_ARGUMENT;
+        r->card_work!=PS1_BLOB_CARD_WORK_BYTES ||
+        r->snapshot_min>(uint32_t)-1-PS1_STATE_FILE_HEADER) return PS1_BLOB_ARGUMENT;
     struct ps1_session_memory m; memset(&m,0,sizeof(m));
     uintptr_t p=(uintptr_t)arena; uint32_t left=bytes;
     m.machine.size=sizeof(m.machine);
@@ -52,12 +54,14 @@ int ps1_session_partition(void *arena, uint32_t bytes, const struct ps1_blob_req
     m.heap_bytes=r->heap_min>PS1_SESSION_HEAP_MIN ? r->heap_min : PS1_SESSION_HEAP_MIN;
     m.card_work_bytes=r->card_work; m.snapshot_bytes=r->snapshot_min;
     m.snapshot_work_bytes=r->snapshot_work;
+    m.export_bytes=r->snapshot_min+PS1_STATE_FILE_HEADER;
     void *video=0;
     if (take(&p,&left,r->cpu,&m.machine.cpu) || take(&p,&left,r->spu,&m.machine.spu) ||
         take(&p,&left,r->gpu,&m.machine.gpu) || take(&p,&left,r->font,&m.machine.font) ||
         take(&p,&left,m.heap_bytes,&m.heap) || take(&p,&left,m.card_work_bytes,&m.card_work) ||
         take(&p,&left,m.snapshot_bytes,&m.snapshot) ||
         take(&p,&left,m.snapshot_work_bytes,&m.snapshot_work) ||
+        take(&p,&left,m.export_bytes,&m.export_buffer) ||
         take(&p,&left,PS1_VIDEO_PIXELS*2u,&video)) return PS1_BLOB_ARGUMENT;
     m.video=video; m.video_pixels=PS1_VIDEO_PIXELS;
     *out=m; return 0;
@@ -108,6 +112,7 @@ static void release(void)
     memset(&session.identity,0,sizeof(session.identity));
     session.volume=0;session.host_context=session.av_context=0;
     session.snapshot_used=0;
+    memset(&session.host,0,sizeof(session.host));
 }
 int ps1_session_begin_owned(const struct ps1_session_request *request, const struct ps1_session_owner *owner)
 {
@@ -139,6 +144,7 @@ int ps1_session_begin_owned(const struct ps1_session_request *request, const str
     session.before_release=q.before_release; session.release_context=q.lifecycle_context;
     session.arena=arena; session.arena_bytes=bytes;
     session.volume=q.volume;session.host_context=q.host.context;session.av_context=q.av.context;
+    session.host=q.host;
     if (q.after_acquire) { rc=q.after_acquire(q.lifecycle_context); if (rc) goto done; }
     session.api=ps1_core_load(q.volume,&rc);
     if (!session.api) { if (!rc) rc=CORE_FILE_REJECTED; goto done; }
@@ -265,6 +271,21 @@ int ps1_session_snapshot_restore(void)
     session.busy=1;rc=identity_check(0);if(!rc)rc=session.api->snapshot_restore();
     if (rc==PS1_BLOB_ENGINE || rc==PS1_BLOB_COLD) {session.failed=1;session.snapshot_used=0;}
     session.busy=0; return rc;
+}
+int ps1_session_snapshot_export(void)
+{
+    int rc=ready();if(rc)return rc;
+    if(!session.snapshot_used)return PS1_BLOB_ARGUMENT;
+    session.busy=1;uint32_t used=0;rc=identity_check(0);
+    if(!rc)rc=session.api->snapshot_export(session.memory.export_buffer,session.memory.export_bytes,&used);
+    if(!rc && (used!=PS1_STATE_FILE_HEADER+session.snapshot_used ||
+       ps1_state_file_check(session.memory.export_buffer,used,&session.identity,session.snapshot_used))) {
+        session.failed=1;rc=PS1_BLOB_ENGINE;
+    }
+    if(!rc && (session.host.mkpath(session.volume,PS1_STATE_FILE_DIRECTORY) ||
+       session.host.put(session.volume,PS1_STATE_FILE_DIRECTORY,PS1_STATE_FILE_EXPORT_NAME,
+           session.memory.export_buffer,used)))rc=PS1_BLOB_IO;
+    session.busy=0;return rc;
 }
 int ps1_session_snapshot_drop(void)
 {

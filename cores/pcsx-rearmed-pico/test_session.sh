@@ -12,6 +12,7 @@ mkdir -p "$out"
 "$compiler" "${arch[@]}" -std=gnu99 -O2 -Wall -Wextra -Werror -DKONKR_KPA \
   -ffunction-sections -fdata-sections -Icores/pcsx-rearmed-pico/test_headers -Iplatform/mt6785/include \
   cores/pcsx-rearmed-pico/session_test.c emu/ps1/ps1_session.c emu/ps1/ps1_kpa_owner.c \
+  emu/ps1/ps1_state_file.c cores/pcsx-rearmed-pico/blob_hash.c \
   emu/gba/emu_ownership.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   -Wl,--gc-sections -o "$out/ps1-session-test"
 timeout 30 "${runner[@]}" "$out/ps1-session-test"

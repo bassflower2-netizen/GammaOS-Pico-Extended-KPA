@@ -13,6 +13,7 @@ root = core.parents[1]
 sources = sorted(p for p in core.iterdir() if p.suffix in {".c", ".h", ".py", ".sh", ".ld", ".json"})
 sources += [root / "platform/common/avb/libavb" / p for p in ["avb_sha256.c", "avb_sha.h"]]
 sources += [root / "emu/gba" / p for p in ["fat_ro.c", "fat_ro.h", "fat_exfat.c", "fat_exfat.h"]]
+sources += [root / "emu/ps1" / p for p in ["ps1_state_file.c", "ps1_state_file.h"]]
 h = hashlib.sha256(b"PS1 executable overlay snapshot build v1\0")
 inventory = []
 for p in objects + sources:

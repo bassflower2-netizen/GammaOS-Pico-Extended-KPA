@@ -72,8 +72,8 @@ def check_core(name, data):
         sys.exit("handy-pico: expected complete ABI 2 image and aligned entry")
     if name == "geolith-pico" and (ver != 3 or entry % 4 or load != len(data)):
         sys.exit("geolith-pico: expected complete ABI 3 image and aligned entry")
-    if name == "pcsx-rearmed-pico" and (ver != 6 or entry % 4 or load != len(data)):
-        sys.exit("pcsx-rearmed-pico: expected complete ABI 6 image and aligned entry")
+    if name == "pcsx-rearmed-pico" and (ver != 7 or entry % 4 or load != len(data)):
+        sys.exit("pcsx-rearmed-pico: expected complete ABI 7 image and aligned entry")
     # the LK accepts a file up to 16 bytes short of the load size (the dropped end pad)
     if not (20 <= entry < load <= span <= CORE_SLOT[name]) or len(data) + 16 < load:
         sys.exit("%s: header sizes do not fit (entry 0x%x load 0x%x span 0x%x file 0x%x slot 0x%x)" %

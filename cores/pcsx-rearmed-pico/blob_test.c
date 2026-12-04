@@ -2,6 +2,8 @@
  * Only the linked-host variant directly links the production machine. */
 #define _GNU_SOURCE
 #include "ps1_blob_abi.h"
+#include "blob_hash.h"
+#include "../../emu/ps1/ps1_state_file.h"
 #include "../../emu/gba/fat_wr.h"
 #ifndef PS1_BLOB_LINKED
 #include "../../emu/ps1/ps1_core_loader.h"
@@ -18,6 +20,7 @@
 static const struct ps1_blob_exports *api;
 static unsigned reads,writes,videos,samples,nonzero,green,media_beats;
 static unsigned fail_body,body_faults;
+static unsigned fail_export_write,export_write_faults;
 static unsigned fail_reads,reset_read_faults;
 static uintptr_t fail_card_lo;
 static uintptr_t fail_write_lo;
@@ -41,6 +44,7 @@ static void worker_reentry(void)
     assert(ps1_worker_snapshot_drop()==PS1_BLOB_BUSY && ps1_worker_card_save(0)==PS1_BLOB_BUSY);
     assert(ps1_worker_identity(NULL)==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_info(NULL)==PS1_BLOB_BUSY);
+    assert(ps1_worker_snapshot_export()==PS1_BLOB_BUSY);
 }
 static void owner_excluded(void)
 {
@@ -69,6 +73,7 @@ static void reentry(void)
         assert(ps1_session_snapshot_restore()==PS1_BLOB_BUSY && ps1_session_snapshot_drop()==PS1_BLOB_BUSY);
         assert(ps1_session_identity(NULL)==PS1_BLOB_BUSY);
         assert(ps1_session_snapshot_info(NULL)==PS1_BLOB_BUSY);
+        assert(ps1_session_snapshot_export()==PS1_BLOB_BUSY);
         return;
     }
 #endif
@@ -79,6 +84,7 @@ static void reentry(void)
     assert(api->snapshot_restore()==PS1_BLOB_BUSY && api->snapshot_drop()==PS1_BLOB_BUSY);
     assert(api->reset()==PS1_BLOB_BUSY);
     assert(api->identity(NULL)==PS1_BLOB_BUSY);
+    assert(api->snapshot_export(NULL,0,NULL)==PS1_BLOB_BUSY);
 }
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
 {
@@ -114,6 +120,9 @@ static unsigned wr(void *ctx,uint32_t lba,uint32_t n,const void *p)
     )reentry();
     FILE *f=ctx;
     if(fseek(f,(long)lba*512,SEEK_SET))return 0;
+    if(fail_export_write && n && !memcmp(p,"PS1STATE",8)) {
+        assert(fwrite(p,512,1,f)==1);++export_write_faults;return n>1?1:0;
+    }
     if(fail_write_lo && (uintptr_t)p>=fail_write_lo && (uintptr_t)p-fail_write_lo<PS1_BLOB_CARD_BYTES) {
         /* Accept one actual data sector, then report a short/failed transfer.
          * Metadata and cleanup writes still use the real FAT implementation. */
@@ -382,13 +391,15 @@ static void identity_tests(fat_vol *v,const struct ps1_blob_memory *m,const stru
         if(kind==1)iso=id;
         if(kind==2)assert(!memcmp(&iso,&id,sizeof id));
     }
-    puts("PS1 actual ABI 6 pointer-free identity: EXE/ISO/CUE, PAL/NTSC, no-I/O query, stable reopen and ISO/CUE equivalence passed");
+    puts("PS1 actual ABI 7 pointer-free identity: EXE/ISO/CUE, PAL/NTSC, no-I/O query, stable reopen and ISO/CUE equivalence passed");
 }
 static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av,
     const struct ps1_blob_requirements *r)
 {
     void *rr,*wr,*cr;uint8_t *record=arena(r->snapshot_min,&rr),*work=arena(r->snapshot_work,&wr);
     uint8_t *copy=malloc(r->snapshot_min),*gold=malloc(r->cpu),*before=malloc(r->cpu);assert(copy&&gold&&before);
+    uint32_t export_capacity=r->snapshot_min+PS1_STATE_FILE_HEADER;
+    uint8_t *exported=malloc(export_capacity);assert(exported);
     struct ps1_blob_memory cm=*m;cm.card_work=arena(r->card_work,&cr);cm.card_work_bytes=r->card_work;
     uint32_t used=0xabcdef01u;
     assert(api->snapshot_restore()==PS1_BLOB_ARGUMENT&&!api->snapshot_drop());
@@ -413,6 +424,19 @@ static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const stru
         assert(api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used)==PS1_BLOB_BUSY);
         assert(api->requirements((void *)record)==PS1_BLOB_ARGUMENT&&api->requirements((void *)work)==PS1_BLOB_ARGUMENT);
         assert(api->identity((void *)record)==PS1_BLOB_ARGUMENT&&api->identity((void *)work)==PS1_BLOB_ARGUMENT);
+        struct ps1_blob_identity id={.size=sizeof(id)};assert(!api->identity(&id));
+        uint32_t exported_bytes=0xabcdef01u;memset(exported,0xa5,export_capacity);
+        assert(api->snapshot_export(exported,used,&exported_bytes)==PS1_BLOB_ARGUMENT);
+        assert(api->snapshot_export(record,export_capacity,&exported_bytes)==PS1_BLOB_ARGUMENT);
+        assert(api->snapshot_export(exported,export_capacity,(void *)exported)==PS1_BLOB_ARGUMENT);
+        assert(exported_bytes==0xabcdef01u);filled(exported,export_capacity,0xa5);
+        unsigned export_reads=reads,export_writes=writes;struct output_trace export_trace=trace;
+        assert(!api->snapshot_export(exported,export_capacity,&exported_bytes));
+        assert(exported_bytes==PS1_STATE_FILE_HEADER+used&&
+            !memcmp(exported+PS1_STATE_FILE_HEADER,record,used)&&
+            !ps1_state_file_check(exported,exported_bytes,&id,used));
+        assert(reads==export_reads&&writes==export_writes&&!memcmp(&trace,&export_trace,sizeof trace));
+        filled(exported+exported_bytes,export_capacity-exported_bytes,0xa5);
         /* Repair both container CRCs after editing guest RAM: CRC-valid bytes
          * still lack the private capture's SHA-256 capability. */
         unsigned at=word(record+112+16+4),n=word(record+112+16+8);assert(at+n<=used&&n>0x19000);
@@ -420,6 +444,9 @@ static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const stru
         put32(record+24,0);put32(record+24,fixture_crc(record,256));
         struct output_trace unchanged=trace;unsigned rd_before=reads,wr_before=writes;
         assert(api->snapshot_restore()==PS1_BLOB_CHANGED);
+        memset(exported,0xa5,export_capacity);exported_bytes=0xabcdef01u;
+        assert(api->snapshot_export(exported,export_capacity,&exported_bytes)==PS1_BLOB_CHANGED);
+        assert(exported_bytes==0xabcdef01u);filled(exported,export_capacity,0xa5);
         assert(!memcmp(before,m->cpu,r->cpu)&&!memcmp(&unchanged,&trace,sizeof(trace))&&reads==rd_before&&writes==wr_before);
         memcpy(record,copy,used);
         trace=(struct output_trace){0};
@@ -444,7 +471,7 @@ static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const stru
         assert(api->snapshot_restore()==PS1_BLOB_ARGUMENT&&!api->close(0));
         printf("PS1 overlay leased snapshot exact RAM/pixel/PCM replay, SHA-256 tamper rejection, no-I/O restore and session/drop/close invalidation passed: PAL=%u cards=%u bytes=%u\n",pal,cards,used);
     }
-    free(copy);free(gold);free(before);free(rr);free(wr);free(cr);
+    free(exported);free(copy);free(gold);free(before);free(rr);free(wr);free(cr);
 }
 /* An external card edit while the guest is parked, outside core callbacks.
  * Do not apply the callback-reentry assertion to this independent test writer. */
@@ -607,6 +634,22 @@ static int case_identity(struct ps1_blob_identity *id)
 {return worker_mode?ps1_worker_identity(id):ps1_session_identity(id);}
 static int case_snapshot_info(struct ps1_session_snapshot_info *info)
 {return worker_mode?ps1_worker_snapshot_info(info):ps1_session_snapshot_info(info);}
+static int case_snapshot_export(void)
+{return worker_mode?ps1_worker_snapshot_export():ps1_session_snapshot_export();}
+/* Independent offline FAT inspection while the production worker is idle.
+ * Detach only test reentry probes, never the real common admission/lease. */
+static void check_export_file(fat_vol *v,const struct ps1_blob_identity *id,uint32_t record_bytes,uint8_t hash[32])
+{
+    const struct ps1_blob_exports *saved_api=api;int saved_owner=owner_mode,saved_worker=worker_mode;
+    api=NULL;owner_mode=worker_mode=0;
+    fat_file file;assert(!fat_open(v,PS1_STATE_FILE_DIRECTORY "/" PS1_STATE_FILE_EXPORT_NAME,&file));
+    assert(file.size==PS1_STATE_FILE_HEADER+record_bytes);uint8_t *bytes=malloc(file.size);assert(bytes);
+    assert(fat_read(&file,0,bytes,file.size)==file.size);
+    api=saved_api;owner_mode=saved_owner;worker_mode=saved_worker;
+    assert(!ps1_state_file_check(bytes,file.size,id,record_bytes));
+    Ps1BlobHash h;ps1_blob_hash_init(&h);ps1_blob_hash_update(&h,bytes,file.size);
+    memcpy(hash,ps1_blob_hash_final(&h),32);free(bytes);
+}
 static int case_frame(uint16_t a,uint16_t b) {return worker_mode ? ps1_worker_frame(a,b) : ps1_session_frame(a,b);}
 static int case_end(uint32_t discard) {return worker_mode ? ps1_worker_end(discard) : ps1_session_end(discard);}
 static int case_card_save(uint32_t slot) {return worker_mode ? ps1_worker_card_save(slot) : ps1_session_card_save(slot);}
@@ -691,6 +734,17 @@ static void owner_tests(fat_vol *v)
         assert(case_snapshot_info(reserved)==PS1_BLOB_ARGUMENT&&case_snapshot_info((void *)v)==PS1_BLOB_ARGUMENT);
         struct ps1_session_snapshot_info captured_info=info;
         printf("PS1 actual KPA %s captured extent/info no-I-O and alias checks passed: PAL=%u bytes=%u capacity=%u\n",worker_mode?"worker":"owner",pal,info.bytes,info.capacity);
+        uint8_t exported_hash[32],retry_hash[32];struct output_trace export_trace=trace;
+        assert(!case_snapshot_export()&&case_card_dirty()==3);
+        check_export_file(v,&id,info.bytes,exported_hash);
+        fail_export_write=1;unsigned old_export_faults=export_write_faults;
+        assert(case_snapshot_export()==PS1_BLOB_IO&&export_write_faults==old_export_faults+1);fail_export_write=0;
+        check_export_file(v,&id,info.bytes,retry_hash);assert(!memcmp(exported_hash,retry_hash,32));
+        assert(!case_snapshot_export()&&case_card_dirty()==3&&case_retained());
+        check_export_file(v,&id,info.bytes,retry_hash);
+        assert(!memcmp(exported_hash,retry_hash,32)&&!memcmp(&trace,&export_trace,sizeof trace));
+        assert(!case_snapshot_info(&info)&&!memcmp(&info,&captured_info,sizeof info));
+        printf("PS1 actual KPA %s framed SD export/partial-write old-file preservation/retry/capture and dirty-card retention passed: PAL=%u bytes=%u\n",worker_mode?"worker":"owner",pal,PS1_STATE_FILE_HEADER+info.bytes);
         assert(!case_snapshot_restore() && case_card_dirty()==3);
         assert(!case_card_save(0) && !case_card_save(1) && !case_reset());
         assert(case_snapshot_restore()==PS1_BLOB_ARGUMENT && !case_card_dirty());
@@ -746,8 +800,8 @@ int main(int argc,char **argv)
     FILE *f=fopen(argv[2],"rb");assert(f);assert(!fseek(f,0,SEEK_END));long bytes=ftell(f);assert(bytes>20);rewind(f);
     void *blob=malloc((size_t)bytes);assert(blob&&fread(blob,1,(size_t)bytes,f)==(size_t)bytes);assert(!fclose(f));
     assert(!fat_wr_mkpath(&v,"/cores"));
-    /* Retain ABI 4 rejection; ABI 5 lacks the new identity function slot. */
-    for(unsigned old=4;old<=5;old++) {
+    /* Retain ABI 4 rejection; ABIs 5/6 lack the full identity/export table. */
+    for(unsigned old=4;old<=6;old++) {
         put32((uint8_t *)blob+4,old);
         assert(!fat_wr_put(&v,"/cores",delivered_name,blob,(uint32_t)bytes));
         assert(ps1_core_check(&v)==CORE_FILE_HEADER);

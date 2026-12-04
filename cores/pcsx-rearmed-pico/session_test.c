@@ -15,6 +15,10 @@ static int critical_depth,unavailable,load_error,requirements_error,init_error,o
 static unsigned dirty,captured;
 static int identity_mode;
 static int capture_mode,drop_error;
+static int export_error,write_error,export_bad_frame;
+static unsigned export_dirs,export_puts;
+static void *captured_record;
+static uint32_t captured_bytes;
 static struct ps1_blob_identity launch_id;
 static struct ps1_blob_requirements needs={sizeof(needs),4096,1024,4096,1024,65536,
     PS1_BLOB_CARD_WORK_BYTES,8192,4096};
@@ -35,6 +39,7 @@ static void reentry(void)
     assert(ps1_session_video_buffer(0,0)==PS1_BLOB_BUSY);
     assert(ps1_session_identity(0)==PS1_BLOB_BUSY);
     assert(ps1_session_snapshot_info(0)==PS1_BLOB_BUSY);
+    assert(ps1_session_snapshot_export()==PS1_BLOB_BUSY);
 }
 static void before_release(void *context) {assert(context==&releases);reentry();++releases;}
 static int after_acquire(void *context) {assert(context==&releases);reentry();++prepares;return prepare_error;}
@@ -74,7 +79,8 @@ static int32_t capture(void *record,uint32_t bytes,void *work,uint32_t work_byte
 {
     reentry();assert(record && work && bytes==needs.snapshot_min && work_bytes==needs.snapshot_work);
     if(captured)return PS1_BLOB_BUSY;
-    captured=1;*used=capture_mode==1?0:capture_mode==2?bytes+1:capture_mode==3?(uint32_t)-1:bytes;return 0;
+    captured=1;captured_record=record;captured_bytes=bytes;
+    *used=capture_mode==1?0:capture_mode==2?bytes+1:capture_mode==3?(uint32_t)-1:bytes;return 0;
 }
 static int32_t restore(void) {reentry();return captured ? 0 : PS1_BLOB_ARGUMENT;}
 static int32_t drop(void) {reentry();if(drop_error)return drop_error;captured=0;return 0;}
@@ -88,14 +94,30 @@ static int32_t identity(struct ps1_blob_identity *out)
     if(identity_mode==4)memset(out->media,0,32);
     return 0;
 }
+static int32_t snapshot_export(void *buffer,uint32_t capacity,uint32_t *used)
+{
+    reentry();if(!captured)return PS1_BLOB_ARGUMENT;
+    if(export_error)return export_error;
+    assert(buffer!=captured_record&&capacity==needs.snapshot_min+PS1_STATE_FILE_HEADER);
+    int rc=ps1_state_file_pack(buffer,capacity,&launch_id,captured_record,captured_bytes,used);
+    if(!rc && export_bad_frame==1)((uint8_t *)buffer)[144]^=1;
+    if(!rc && export_bad_frame==2)*used=0;
+    if(!rc && export_bad_frame==3)*used=capacity+1;
+    return rc;
+}
 static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),
-    requirements,init,open_machine,frame,close_machine,open_machine,card_dirty,card_save,capture,restore,drop,reset,identity};
+    requirements,init,open_machine,frame,close_machine,open_machine,card_dirty,card_save,capture,restore,drop,reset,identity,snapshot_export};
 const struct ps1_blob_exports *ps1_core_load(fat_vol *v,int *error)
 {reentry();assert(v->mounted);++loads;*error=load_error;return load_error ? 0 : &api;}
 static void fatal(void *ctx,int32_t error) {(void)ctx;(void)error;abort();}
 static int32_t put(void *v,const char *d,const char *n,const void *p,uint32_t bytes)
-{(void)v;(void)d;(void)n;(void)p;(void)bytes;return 0;}
-static int32_t mkpath(void *v,const char *p) {(void)v;(void)p;return 0;}
+{
+    reentry();assert(v&&!strcmp(d,PS1_STATE_FILE_DIRECTORY)&&!strcmp(n,PS1_STATE_FILE_EXPORT_NAME));
+    assert(bytes==PS1_STATE_FILE_HEADER+captured_bytes&&!ps1_state_file_check(p,bytes,&launch_id,captured_bytes));
+    ++export_puts;return write_error==2?-1:0;
+}
+static int32_t mkpath(void *v,const char *p)
+{reentry();assert(v&&!strcmp(p,PS1_STATE_FILE_DIRECTORY));++export_dirs;return write_error==1?-1:0;}
 static void video(void *ctx,const struct ps1_blob_frame *f) {(void)ctx;(void)f;}
 static void audio(void *ctx,const int16_t *p,uint32_t n) {(void)ctx;(void)p;(void)n;}
 static void released(void)
@@ -121,10 +143,13 @@ static void partition_tests(void)
     struct ps1_blob_requirements bad=needs;bad.cpu=(uint32_t)-1;
     assert(ps1_session_partition(arena,arena_bytes,&bad,0,0,&m)==PS1_BLOB_ARGUMENT);
     assert(!memcmp(&m,&original,sizeof(m)));
+    bad=needs;bad.snapshot_min=(uint32_t)-1;
+    assert(ps1_session_partition(arena,arena_bytes,&bad,0,0,&m)==PS1_BLOB_ARGUMENT&&!memcmp(&m,&original,sizeof(m)));
     assert(!ps1_session_partition(arena,arena_bytes,&needs,0,0,&m));
-    void *p[]={m.machine.cpu,m.machine.spu,m.machine.gpu,m.machine.font,m.heap,m.card_work,m.snapshot,m.snapshot_work,m.video};
-    uint32_t n[]={needs.cpu,needs.spu,needs.gpu,needs.font,m.heap_bytes,needs.card_work,needs.snapshot_min,needs.snapshot_work,m.video_pixels*2u};
-    for(unsigned i=0;i<9;i++) {
+    void *p[]={m.machine.cpu,m.machine.spu,m.machine.gpu,m.machine.font,m.heap,m.card_work,m.snapshot,m.snapshot_work,m.export_buffer,m.video};
+    uint32_t n[]={needs.cpu,needs.spu,needs.gpu,needs.font,m.heap_bytes,needs.card_work,needs.snapshot_min,needs.snapshot_work,m.export_bytes,m.video_pixels*2u};
+    assert(m.export_bytes==needs.snapshot_min+PS1_STATE_FILE_HEADER);
+    for(unsigned i=0;i<sizeof(p)/sizeof(p[0]);i++) {
         assert(!((uintptr_t)p[i]&63u) && (uintptr_t)p[i]>=(uintptr_t)arena);
         assert((uintptr_t)p[i]+n[i]<=(uintptr_t)arena+arena_bytes);
         if(i)assert((uintptr_t)p[i]>=(uintptr_t)p[i-1]+n[i-1]);
@@ -171,6 +196,12 @@ int main(void)
     assert(!ps1_session_snapshot_info(&info)&&info.format==PS1_SESSION_SNAPSHOT_INFO_FORMAT&&
         info.bytes==needs.snapshot_min&&info.capacity==needs.snapshot_min&&!memcmp(&info.identity,&launch_id,sizeof launch_id));
     struct ps1_session_snapshot_info saved_info=info;
+    export_error=PS1_BLOB_CHANGED;
+    assert(ps1_session_snapshot_export()==PS1_BLOB_CHANGED&&!export_dirs&&!export_puts);export_error=0;
+    write_error=1;assert(ps1_session_snapshot_export()==PS1_BLOB_IO&&export_dirs==1&&!export_puts);
+    write_error=2;assert(ps1_session_snapshot_export()==PS1_BLOB_IO&&export_dirs==2&&export_puts==1);
+    write_error=0;assert(!ps1_session_snapshot_export()&&export_dirs==3&&export_puts==2&&captured&&dirty==3);
+    assert(!ps1_session_snapshot_info(&info)&&!memcmp(&info,&saved_info,sizeof info));
     assert(ps1_session_snapshot_info(arena)==PS1_BLOB_ARGUMENT&&ps1_session_snapshot_info((void *)&volume)==PS1_BLOB_ARGUMENT);
     assert(ps1_session_reset()==PS1_BLOB_DIRTY && !ps1_session_snapshot_restore());
     save_error=PS1_BLOB_IO;assert(ps1_session_card_save(0)==PS1_BLOB_IO && ps1_session_card_dirty()==3);save_error=0;
@@ -211,11 +242,19 @@ int main(void)
     assert(!ps1_session_snapshot_info(&info)&&!ps1_session_snapshot_drop());saved_info=info;
     assert(ps1_session_snapshot_info(&info)==PS1_BLOB_ARGUMENT&&!memcmp(&info,&saved_info,sizeof info));
     assert(!ps1_session_end(0));released();
-    capture_mode=1;drop_error=PS1_BLOB_ENGINE;assert(!ps1_kpa_begin(&q));
+    for(export_bad_frame=1;export_bad_frame<=3;export_bad_frame++) {
+        capture_mode=0;assert(!ps1_kpa_begin(&q)&&!ps1_session_snapshot_capture());
+        unsigned old_puts=export_puts,old_dirs=export_dirs;
+        assert(ps1_session_snapshot_export()==PS1_BLOB_ENGINE&&export_puts==old_puts&&export_dirs==old_dirs);
+        assert(ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT&&ps1_session_retained());
+        assert(!ps1_session_end(0));released();
+    }
+    export_bad_frame=0;capture_mode=1;drop_error=PS1_BLOB_ENGINE;assert(!ps1_kpa_begin(&q));
     assert(ps1_session_snapshot_capture()==PS1_BLOB_ENGINE&&captured&&ps1_session_retained());
     assert(ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT&&ps1_session_snapshot_info(&info)==PS1_BLOB_ARGUMENT);
     drop_error=0;assert(!ps1_session_end(0));released();free(arena);
     puts("PS1 captured extent/info lifecycle, zero/oversize rejection, checked drop recovery and failed-drop ownership retention passed");
+    puts("PS1 checked framed export, disjoint owned staging, writer failure/retry and capture/dirty-card retention passed");
     puts("PS1 session launch identity validation, copy publication, drift parking and pre-snapshot rejection passed");
     printf("PS1 KPA shared arena partition/competitor exclusion/dirty-close/failed-cleanup/reentry passed: loads=%u opens=%u closes=%u frames=%u\n",loads,opens,closes,frames);
     return 0;

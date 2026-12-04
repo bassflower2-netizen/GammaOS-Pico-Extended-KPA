@@ -3,7 +3,7 @@
 #define PICO_PS1_BLOB_ABI_H
 #include <stdint.h>
 #define PS1_BLOB_MAGIC 0x31585350u /* PSX1 */
-#define PS1_BLOB_VERSION 6u
+#define PS1_BLOB_VERSION 7u
 #define PS1_BLOB_VMA 0x4f000000u
 #define PS1_BLOB_SLOT_BYTES 0x01000000u
 #define PS1_BLOB_CARD_BYTES (128u * 1024u)
@@ -51,9 +51,9 @@ struct ps1_blob_av {
     void (*video)(void *, const struct ps1_blob_frame *);
     void (*audio)(void *, const int16_t *, uint32_t);
 };
-/* Version 6 adds checked pointer-free launch identity for the owned firmware.
+/* Version 7 adds checked framed export of the private trusted capture.
  * Region is explicit (0 NTSC, 1 PAL); no live clock/region switching occurs.
- * External/reopened-media machine states are not exposed by this boundary.
+ * External/reopened-media restoration is not exposed by this boundary.
  * Caller retains distinct aligned arenas, FAT volume and callback contexts.
  * Synchronous views expire on return. Reentry rejects; failed execution parks
  * until close. This is not a hardware driver or a complete KPA frontend. */
@@ -101,6 +101,12 @@ struct ps1_blob_exports {
      * publishes only on success. Old snapshot generation fences stay private;
      * this query does not enable reopened/external record restoration. */
     int32_t (*identity)(struct ps1_blob_identity *);
+    /* Copy the still-leased capture into disjoint caller storage, framed with
+     * actual build/media/options and header/body SHA-256. Verify the private
+     * guard and typed record before any output write. No guest/AV/disk access.
+     * Failure leaves destination and *used unchanged; capture remains leased.
+     * An exported record is not authority for external/reopened-media restore. */
+    int32_t (*snapshot_export)(void *,uint32_t,uint32_t *used);
 };
 typedef const struct ps1_blob_exports *(*ps1_blob_entry_fn)(void);
 const struct ps1_blob_exports *ps1_blob_entry(void);
