@@ -29,6 +29,8 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
  * RAM/PIO/HW/ROM extent and bind asserted IP2 to saved HW or native HLE return.
  * Lazy device-assert/HLE-mask-clear phases remain; no irq_test/normalization runs.
  * Saved SIO registers and card bindings must match saved HW and Config.
+ * Pending SIO completion uses the native fixed byte delay; consumed serial
+ * events and independently acknowledged IRQ latches remain legal.
  * Saved CD command/DMA completion context must match saved CPU event clocks,
  * retaining real IRQ-blocked commands, cancelled DMA and inactive stamps.
  * Saved MDEC input/output completion delays must match native DMA bounds and

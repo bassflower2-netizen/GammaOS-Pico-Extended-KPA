@@ -66,6 +66,10 @@ replace("\t\tcase 2:\n\t\t\tif (parp < 255)", "\t\tcase 2:\n" + guard + "\t\t\ti
 replace("\t\tcase 5:\n\t\t\tparp++;", "\t\tcase 5:\n" + guard + "\t\t\tparp++;")
 replace("\t\t\tif (rdwr) { parp++; return; }",
         "\t\t\tif (rdwr) {\n" + guard + "\t\t\t\tparp++; return;\n\t\t\t}")
+# This pinned engine schedules every byte with one fixed delay. Baud/mode
+# registers are retained as guest state, but do not determine its event clock.
+if text.count("set_event(PSXINT_SIO, SIO_CYCLES);") != 9:
+    raise SystemExit("SIO byte-clock scheduler anchors changed")
 layout = """
 #define PCSX_NATIVE_SIO_TAG 0x314f4953u
 typedef struct {
@@ -97,9 +101,20 @@ int pcsx_backend_sio_state_check(const void *buffer, size_t bytes, unsigned enab
 	if (s.mcdst == 2 && (s.bufcount != 3 || s.parp != 3)) return -1;
 	if ((s.mcdst == 3 || s.mcdst == 4) && (s.bufcount != 1 || s.parp)) return -1;
 	if (s.mcdst == 5 && s.bufcount != (s.rdwr == 1 ? 133u : 131u)) return -1;
+	if (s.mcdst == 5 && s.rdwr == 2 &&
+		(s.buf[129] != 0x5c || s.buf[130] != 0x5d ||
+		 (s.buf[131] != 0x47 && s.buf[131] != 0x4e) ||
+		 (s.parp < 128 && s.buf[131] != 0x47))) return -1;
 	if (s.padst == 1 && (s.bufcount != 1 || s.parp)) return -1;
 	if (s.padst == 2 && (!s.parp || s.bufcount > 8)) return -1;
 	return 0;
+}
+int pcsx_backend_sio_event_check(u32 pending, u32 sio_cycles)
+{
+	/* IRQ consumption does not finish the serial request. Guest ACK can
+	 * independently clear either SIO status or I_STAT; no latch equivalence
+	 * or synthetic event reconstruction belongs in a saved-state inspector. */
+	return (pending & (1u << PSXINT_SIO)) && sio_cycles != SIO_CYCLES ? -1 : 0;
 }
 int pcsx_backend_sio_state_hw_check(const void *buffer, size_t bytes, const void *hw, size_t hw_bytes)
 {
@@ -156,4 +171,4 @@ out.with_name("sio_state_layout.h").write_text(
     "#include \"psxcommon.h\"\n" + layout)
 out.write_text("/* PS1 native adaptation; see prepare_sio.py and upstream.json. */\n"
                + text + "\n#include <stdint.h>\n" + layout + codec)
-print("Pinned SIO serial/IRQ transport: typed continuation, bounded clocks, card checksum/reset")
+print("Pinned SIO serial/IRQ transport: typed write replies and saved-CPU byte clocks, card checksum/reset")

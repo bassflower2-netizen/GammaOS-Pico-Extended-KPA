@@ -30,6 +30,7 @@ static int transition(void)
 size_t pcsx_backend_sio_state_bytes(void);
 int pcsx_backend_sio_capture(void *, unsigned);
 int pcsx_backend_sio_state_check(const void *, size_t, unsigned);
+int pcsx_backend_sio_event_check(uint32_t pending, uint32_t sio_cycles);
 int pcsx_backend_sio_state_compatible(const void *, size_t);
 int pcsx_backend_sio_state_hw_check(const void *, size_t, const void *, size_t);
 int pcsx_backend_sio_state_restore(const void *, size_t, unsigned);
@@ -186,6 +187,13 @@ int pcsx_pico_io_snapshot_context_check(const void *buffer, size_t bytes,
 		pcsx_backend_sio_state_hw_check((const uint8_t *)buffer + sizeof(s) + 2 * MCD_SIZE,
 			pcsx_backend_sio_state_bytes(), hw, hw_bytes)) return PCSX_IO_FORMAT;
 	return PCSX_IO_OK;
+}
+int pcsx_pico_io_snapshot_event_check(const void *buffer, size_t bytes,
+	uint32_t pending, uint32_t sio_cycles)
+{
+	int rc = pcsx_pico_io_snapshot_check(buffer, bytes);
+	if (rc) return rc;
+	return pcsx_backend_sio_event_check(pending, sio_cycles) ? PCSX_IO_FORMAT : PCSX_IO_OK;
 }
 int pcsx_pico_io_snapshot_bound(const void *buffer, size_t bytes)
 {

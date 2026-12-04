@@ -15,6 +15,7 @@
 #include "pcsx_runtime.h"
 #include "pcsx_io.h"
 #include "io_state_layout.h"
+#include "sio_state_layout.h"
 #include "cd_state_layout.h"
 #include "cdrom_state_layout.h"
 #include "timer_state_layout.h"
@@ -22,6 +23,7 @@
 #include "r3000a.h"
 #include "gpu.h"
 #include "mdec.h"
+#include "sio.h"
 #include "psxmem.h"
 #include "psxinterpreter.h"
 #include "psxevents.h"
@@ -30,6 +32,7 @@
 #include "misc.h"
 #include "probe_services.h"
 #include "../../emu/gba/fat_wr.h"
+#include "../../emu/ps1/ps1_cards.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1140,6 +1143,189 @@ static void snapshot_mdec_machine_test(const struct snapshot_call *c, fat_vol *v
 	printf("PCSX whole-machine MDEC deferred/input-pending/partial/completed/cancelled DMA and quantizer/pixel/frame/PCM replay passed: PAL=%u media=%d RGB=%u\n", pal, selected, rgb24 ? 24 : 15);
 	free(source_raw); free(gold); free(replay); free(bad);
 }
+enum { MACHINE_CARD_PENDING, MACHINE_CARD_IRQ_ACKED, MACHINE_CARD_COMMIT, MACHINE_CARD_BAD_CHECKSUM };
+struct machine_card_reply { uint8_t bytes[68]; unsigned count; };
+static void machine_card_select(unsigned slot)
+{
+	psxMemWrite16(&psxRegs, 0x1f80104a, 0);
+	psxMemWrite16(&psxRegs, 0x1f801048, 0x000d);
+	psxMemWrite16(&psxRegs, 0x1f80104e, slot ? 0x1234 : 0x88);
+	psxMemWrite16(&psxRegs, 0x1f80104a, 0x1003u | (slot << 13));
+	psxMemWrite32(&psxRegs, 0x1f801070, ~0x80u);
+}
+static void machine_card_send(uint8_t value)
+{
+	psxMemWrite16(&psxRegs, 0x1f80104a, psxMemRead16(&psxRegs, 0x1f80104a) | 0x10u);
+	psxMemWrite32(&psxRegs, 0x1f801070, ~0x80u);
+	psxMemWrite8(&psxRegs, 0x1f801040, value);
+	assert(psxRegs.interrupt & (1u << PSXINT_SIO));
+}
+static uint8_t machine_card_receive(void)
+{
+	if (psxRegs.interrupt & (1u << PSXINT_SIO)) {
+		machine_wait_event(PSXINT_SIO);
+		assert(psxMemRead32(&psxRegs, 0x1f801070) & 0x80u);
+	}
+	return psxMemRead8(&psxRegs, 0x1f801040);
+}
+static uint8_t machine_card_exchange(uint8_t value)
+{ machine_card_send(value); return machine_card_receive(); }
+static void machine_card_tx(uint8_t tx[138], unsigned slot, int corrupt, unsigned seed)
+{
+	unsigned sector = 100 + slot;
+	memset(tx, 0, 138); tx[0] = 0x81; tx[1] = 0x57;
+	tx[4] = sector >> 8; tx[5] = sector; tx[134] = tx[4] ^ tx[5];
+	for (unsigned i = 0; i < 128; i++) { tx[6 + i] = (uint8_t)(i * 19u + slot + seed); tx[134] ^= tx[6 + i]; }
+	tx[134] ^= !!corrupt;
+}
+static void machine_card_clean(fat_vol *vol, uint8_t *image, uint64_t revisions[2])
+{
+	for (unsigned slot = 0; slot < 2; slot++) {
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &revisions[slot]));
+		assert(!ps1_card_sd_write(vol, slot, image, PCSX_CARD_BYTES));
+		assert(!pcsx_pico_card_ack(slot, revisions[slot]));
+	}
+	assert(!pcsx_pico_card_dirty());
+}
+static unsigned machine_card_prepare(unsigned phase, unsigned slot, const uint8_t tx[138])
+{
+	psxMemWrite32(&psxRegs, 0x1f801074, 0); /* guest mask; device IRQs still latch */
+	machine_card_select(slot);
+	unsigned last = phase <= MACHINE_CARD_IRQ_ACKED ? 70 : 137;
+	for (unsigned i = 0; i < last; i++) (void)machine_card_exchange(tx[i]);
+	machine_card_send(tx[last]); /* response and native event not consumed yet */
+	if (phase == MACHINE_CARD_IRQ_ACKED) {
+		machine_wait_event(PSXINT_SIO);
+		assert(psxMemRead32(&psxRegs, 0x1f801070) & 0x80u);
+		psxMemWrite32(&psxRegs, 0x1f801070, ~0x80u); /* I_STAT ACK leaves SIO's IRQ latch set */
+		assert(psxMemRead16(&psxRegs, 0x1f801044) & 0x200u);
+	}
+	return last;
+}
+static struct machine_card_reply machine_card_continue(const uint8_t tx[138], unsigned last,
+	unsigned slot, int corrupt, const uint8_t *original)
+{
+	struct machine_card_reply r = {{0}, 0};
+	r.bytes[r.count++] = machine_card_receive();
+	for (unsigned i = last + 1; i < 138; i++) r.bytes[r.count++] = machine_card_exchange(tx[i]);
+	assert(r.count <= sizeof(r.bytes) && r.bytes[r.count - 1] == (corrupt ? 0x4e : 0x47));
+	assert(!memcmp((slot ? Mcd2Data : Mcd1Data) + (100 + slot) * 128,
+		corrupt ? original : tx + 6, 128));
+	/* Future input and actual frame/PCM events must also continue after load. */
+	machine_card_select(0); machine_card_send(1); machine_frame();
+	return r;
+}
+static unsigned deny_machine_sd_write(void *ctx, uint32_t lba, uint32_t n, const void *src)
+{ unsigned *hits = ctx; (void)lba; (void)n; (void)src; (*hits)++; return 0; }
+static void reject_card_machine(const struct snapshot_call *c, const uint8_t *bad, size_t bytes, uint8_t *image)
+{
+	uint64_t revisions[2], after;
+	uint32_t cards[2] = {crc32(0, (const Bytef *)Mcd1Data, PCSX_CARD_BYTES), crc32(0, (const Bytef *)Mcd2Data, PCSX_CARD_BYTES)};
+	unsigned dirty = pcsx_pico_card_dirty();
+	for (unsigned slot = 0; slot < 2; slot++) assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &revisions[slot]));
+	reject_restore(c, bad, bytes, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_FORMAT);
+	assert(dirty == pcsx_pico_card_dirty());
+	for (unsigned slot = 0; slot < 2; slot++) {
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &after));
+		assert(after == revisions[slot] && crc32(0, image, PCSX_CARD_BYTES) == cards[slot]);
+	}
+}
+static void machine_card_context_test(const struct snapshot_call *c, const uint8_t *source,
+	size_t bytes, uint8_t *bad, uint8_t *image, unsigned phase)
+{
+	unsigned cpu = snapshot_word(source + 116), io = snapshot_word(source + 112 + 7 * 16 + 4);
+	unsigned io_bytes = snapshot_word(source + 112 + 7 * 16 + 8);
+	unsigned sio = io + sizeof(PcsxNativeIoState) + 2 * PCSX_CARD_BYTES;
+	PcsxNativeSioState s; memcpy(&s, source + sio, sizeof(s));
+	assert(s.mcdst == 5 && s.rdwr == 2 && s.parp == (phase <= MACHINE_CARD_IRQ_ACKED ? 64 : 131));
+	assert(s.buf[131] == (phase == MACHINE_CARD_BAD_CHECKSUM ? 0x4e : 0x47));
+	assert(!pcsx_pico_io_snapshot_check(source + io, io_bytes));
+	if (phase == MACHINE_CARD_PENDING) {
+		const uint32_t delays[] = {0, 534, 536, 1070};
+		for (unsigned i = 0; i < sizeof(delays) / sizeof(delays[0]); i++) {
+			memcpy(bad, source, bytes);
+			uint32_t start = snapshot_word(bad + cpu + offsetof(psxRegisters, intCycle[PSXINT_SIO].sCycle));
+			put32(bad + cpu + offsetof(psxRegisters, intCycle[PSXINT_SIO].cycle), delays[i]);
+			put32(bad + cpu + offsetof(psxRegisters, event_cycles[PSXINT_SIO]), start + delays[i]);
+			put32(bad + cpu + offsetof(psxRegisters, next_interupt), snapshot_word(bad + cpu + offsetof(psxRegisters, cycle)));
+			repair_section(bad, 0);
+			assert(!pcsx_pico_cpu_section_check(bad + cpu, snapshot_word(bad + 120)));
+			assert(!pcsx_pico_io_snapshot_check(bad + io, io_bytes));
+			assert(pcsx_pico_snapshot_check(bad, bytes, &c->id) == PCSX_SNAPSHOT_FORMAT);
+			reject_card_machine(c, bad, bytes, image);
+		}
+		const unsigned offsets[] = {129, 130, 131, 131}, values[] = {0, 0, 0, 0x4e};
+		for (unsigned i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++) {
+			memcpy(bad, source, bytes); bad[sio + offsetof(PcsxNativeSioState, buf) + offsets[i]] = values[i];
+			repair_section(bad, 7);
+			assert(pcsx_pico_io_snapshot_check(bad + io, io_bytes) == PCSX_IO_FORMAT);
+			reject_card_machine(c, bad, bytes, image);
+		}
+	} else if (phase == MACHINE_CARD_IRQ_ACKED) {
+		assert(!(snapshot_word(source + cpu + offsetof(psxRegisters, interrupt)) & (1u << PSXINT_SIO)));
+		assert(s.stat & 0x200u); /* native status/I_STAT ACK asymmetry is legitimate */
+		memcpy(bad, source, bytes);
+		put32(bad + cpu + offsetof(psxRegisters, intCycle[PSXINT_SIO].cycle), UINT32_MAX);
+		put32(bad + cpu + offsetof(psxRegisters, event_cycles[PSXINT_SIO]), 0xdeadbeefu);
+		repair_section(bad, 0); assert(!pcsx_pico_snapshot_check(bad, bytes, &c->id));
+	}
+}
+static void snapshot_card_machine_test(const struct snapshot_call *c, fat_vol *vol, unsigned pal, int selected)
+{
+	uint8_t *source_raw = malloc(PCSX_SNAPSHOT_MIN_BYTES + 1), *source = source_raw ? source_raw + 1 : NULL;
+	uint8_t *gold = malloc(PCSX_SNAPSHOT_MIN_BYTES), *replay = malloc(PCSX_SNAPSHOT_MIN_BYTES), *bad = malloc(PCSX_SNAPSHOT_MIN_BYTES);
+	uint8_t *image = malloc(PCSX_CARD_BYTES), tx[138], changed[138];
+	unsigned slot = selected == 7;
+	assert(source && gold && replay && bad && image);
+	assert(pcsx_pico_io_snapshot_event_check(NULL, 0, 0, 0) == PCSX_IO_ARGUMENT);
+	for (unsigned phase = MACHINE_CARD_PENDING; phase <= MACHINE_CARD_BAD_CHECKSUM; phase++) {
+		uint64_t saved[2], gold_revision, stale_revision, restored_revision, end_revision;
+		int corrupt = phase == MACHINE_CARD_BAD_CHECKSUM;
+		assert(!pcsx_pico_snapshot_restore(c->record, c->result, c->scratch, c->scratch_bytes, &c->id));
+		machine_card_clean(vol, image, saved);
+		machine_card_tx(tx, slot, corrupt, 7); unsigned last = machine_card_prepare(phase, slot, tx);
+		assert(!pcsx_pico_card_dirty()); /* no card commit before the final status read */
+		size_t bytes = 0, n = 0;
+		assert(!pcsx_pico_snapshot_capture(source, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &bytes));
+		assert(bytes == c->result); machine_card_context_test(c, source, bytes, bad, image, phase);
+		unsigned io = snapshot_word(source + 112 + 7 * 16 + 4);
+		const uint8_t *original = source + io + sizeof(PcsxNativeIoState) + slot * PCSX_CARD_BYTES + (100 + slot) * 128;
+		memset(&trace, 0, sizeof(trace)); pcsx_probe_frame_counts.updates = 0;
+		struct machine_card_reply expected = machine_card_continue(tx, last, slot, corrupt, original);
+		assert(pcsx_pico_card_dirty() == (corrupt ? 0 : 1u << slot));
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &gold_revision) && gold_revision == saved[slot] + !corrupt);
+		assert(!pcsx_pico_snapshot_capture(gold, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+		struct output_trace outputs = trace; unsigned notices = pcsx_probe_frame_counts.updates;
+		assert(outputs.video && outputs.audio && outputs.nonzero && outputs.lit && notices);
+		/* Complete another real write, persist a copy, and hold its ACK until
+		 * after load. That previously current revision must become stale. */
+		machine_card_tx(changed, slot, 0, 0x65); machine_card_select(slot);
+		for (unsigned i = 0; i < sizeof(changed); i++) (void)machine_card_exchange(changed[i]);
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &stale_revision) && stale_revision > gold_revision);
+		assert(!ps1_card_sd_write(vol, slot, image, PCSX_CARD_BYTES));
+		assert(!pcsx_pico_pad_set(0, 0xffff, 0));
+		machine_card_select(slot ^ 1); machine_card_send(1); /* different shared serial/pad request */
+		struct output_trace before = trace; unsigned before_notices = pcsx_probe_frame_counts.updates;
+		fat_read_fn rd = vol->rd; fat_write_fn wr = vol->wr; void *ctx = vol->ctx; unsigned hits = 0;
+		vol->rd = deny_machine_cd_read; vol->wr = deny_machine_sd_write; vol->ctx = &hits;
+		assert(!pcsx_pico_snapshot_restore(source, bytes, c->scratch, c->scratch_bytes, &c->id));
+		assert(!hits && !memcmp(&before, &trace, sizeof(trace)) && before_notices == pcsx_probe_frame_counts.updates);
+		vol->rd = rd; vol->wr = wr; vol->ctx = ctx;
+		assert(pcsx_pico_card_dirty() == 3);
+		assert(pcsx_pico_card_ack(slot, saved[slot]) == PCSX_IO_DIRTY && pcsx_pico_card_ack(slot, stale_revision) == PCSX_IO_DIRTY);
+		assert(pcsx_pico_card_ack(slot ^ 1, saved[slot ^ 1]) == PCSX_IO_DIRTY && pcsx_pico_card_dirty() == 3);
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &restored_revision) && restored_revision > stale_revision);
+		memset(&trace, 0, sizeof(trace)); pcsx_probe_frame_counts.updates = 0;
+		struct machine_card_reply actual = machine_card_continue(tx, last, slot, corrupt, original);
+		assert(!pcsx_pico_card_copy(slot, image, PCSX_CARD_BYTES, &end_revision) && end_revision == restored_revision + !corrupt);
+		assert(pcsx_pico_card_dirty() == 3 && !memcmp(&expected, &actual, sizeof(expected)));
+		assert(!pcsx_pico_snapshot_capture(replay, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+		assert(n == bytes); compare_machine(gold, replay, n);
+		assert(!memcmp(&outputs, &trace, sizeof(trace)) && notices == pcsx_probe_frame_counts.updates);
+	}
+	printf("PCSX whole-machine SIO partial/pending/IRQ-acked/final-status/checksum-rejected card write, stale-ACK and frame/PCM replay passed: PAL=%u media=%d slot=%u\n", pal, selected, slot + 1);
+	free(source_raw); free(gold); free(replay); free(bad); free(image);
+}
 static void snapshot_restore_test(const struct snapshot_call *c, fat_vol *vol, unsigned pal, int selected)
 {
 	uint8_t *bad = malloc(c->result), *gold = malloc(PCSX_SNAPSHOT_MIN_BYTES), *replay = malloc(PCSX_SNAPSHOT_MIN_BYTES);
@@ -1199,6 +1385,7 @@ static void snapshot_restore_test(const struct snapshot_call *c, fat_vol *vol, u
 	assert(!memcmp(&expected, &trace, sizeof(trace)) && pcsx_probe_frame_counts.updates == updates);
 	snapshot_cd_machine_test(c, vol, pal, selected);
 	snapshot_mdec_machine_test(c, vol, pal, selected);
+	snapshot_card_machine_test(c, vol, pal, selected);
 	/* A failure after RAM/CPU installation cannot return a mixed live machine. */
 	void *arena = psxRegs.ptrs.psxM;
 	pcsx_probe_gpu_restore_fail_once();

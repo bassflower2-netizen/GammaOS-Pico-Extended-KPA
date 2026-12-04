@@ -1,12 +1,12 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked green fallback is
-[`42bca05c0302496a5466f18da053d8f053a08b37`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/42bca05c0302496a5466f18da053d8f053a08b37).
-[Extended run 47247138699](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47247138699)
-passed host and ARM-QEMU device/boot/state suites, all 40 whole-machine CD
-continuations, native ARM inventory (296 required exports, 28 pending providers),
+[`df2531704f8f8396d9b2c616c536f9989e0c06a0`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/df2531704f8f8396d9b2c616c536f9989e0c06a0).
+[Extended run 47254017789](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47254017789)
+passed host and ARM-QEMU device/boot/state suites, all 40 CD and 32 MDEC
+whole-machine continuations, native ARM inventory (298 required exports, 28 pending providers),
 Neo Geo's actual runtime/session checks, every existing core, and KPA firmware/SD
-packaging (42,047,106 bytes). Preserve it until this MDEC integration's complete
+packaging (42,047,155 bytes). Preserve it until this SIO/card integration's complete
 CI passes. Hardware tests remain pending.
 
 ## Production integration
@@ -2007,6 +2007,54 @@ ownership and cold-failure checks enabled. The production-only host link retains
 exports. Actual ARM-QEMU, native ARM and firmware/SD results follow this push.
 The fully green fallback and its complete build are linked at the top.
 
+## Bind SIO machine loads to saved byte events and pending card writes
+
+The nine-section preflight now calls `pcsx_pico_io_snapshot_event_check` before
+installing any saved RAM/CPU state. Alongside the existing Config/slot/HW and typed
+SIO checks, it validates a pending SIO event against the actual fixed native byte
+clock. `prepare_sio.py` verifies all nine scheduling anchors and exports a pure
+helper using the pinned `SIO_CYCLES` macro (535). Guest baud and mode are retained
+but this engine does not derive its byte clock from them. A serial transaction
+can legitimately outlive its consumed event; inactive timestamps and separately
+acknowledged SIO-status/I_STAT IRQ latches remain accepted. No event is rebuilt,
+and neither version 10 nor any payload layout changes.
+
+Typed write-state admission now also checks the actual 5c/5d/final reply tail.
+Only success 47 or checksum failure 4e is possible, and failure cannot precede
+the received checksum. These are native reply invariants, not a reconstruction
+of card data, a speculative card commit, or permission to load external files.
+The component restore still leaves CPU/HW/event installation to the coordinator.
+
+Four checkpoints per FAT16/32 PAL/NTSC raw/cooked CUE fixture now go through the
+real coordinated loader: a partial card write with a pending byte event, that
+partial transfer after event consumption and I_STAT acknowledgement, a successful
+write just before reading its final commit status, and a checksum-rejected write
+at the same boundary. All 32 use unaligned records and cover both card slots.
+Real MMIO and the interpreter advance each byte/IRQ; the fixtures never change
+live CPU clocks or directly call SIO interrupt handlers. Different guest baud
+values still produce the pinned fixed event delay.
+
+Before each checkpoint both cards are actually persisted through the FAT adapter
+and acknowledged, so the first continuation proves that only a successful final
+status read creates a new revision. A different live write is then completed and
+persisted with its acknowledgement held across the load. Loading restores the
+saved card/serial/input bytes, marks both enabled cards dirty with newer revisions,
+and rejects both saved and formerly current persistence acknowledgements. Valid
+continuation creates exactly one further revision; checksum failure creates none.
+No SD read, SD write or output callback is permitted during the load itself.
+Replies, both raw cards, all nine recaptured sections and subsequent real pad,
+visible-frame and nonzero-PCM continuation match; only monotonic card bookkeeping
+is normalized for the comparison.
+
+Repaired-CRC records with independently valid CPU and IO payloads reject wrong
+pending byte delays. Impossible write replies and pre-checksum rejection also
+fail. Rejection preserves CPU/Config/RAM/HW/ROM, card bytes/revisions/dirty flags,
+output and transport. Inactive arbitrary SIO clocks and the real split-ACK state
+remain valid. The prior 40 CD, 32 MDEC and all component/ownership/cold-failure
+suites stay enabled. Host regression and production-link checks cover 300 required
+exports in the same 51 host production objects and the same 20 external imports;
+actual ARM-QEMU/native ARM/firmware results follow the new push.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -2021,17 +2069,16 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: extend coordinated load/replay to card-write/serial phases, retaining dirty
-card revisions and the actual pending SIO event/HW binding. Pending/deferred and
-partial MDEC output plus cached quantizers now replay with saved CPU completion
-constraints. CD command/held-result/partial-response/partial-FIFO/DMA replay and
-saved command/DMA-clock constraints work; queued-sector, playback and other
-CD phases still need whole-machine coverage. Check remaining CPU/HW/device
-event agreement and canonical BIOS/generated-ROM consistency. Add explicit reopened-media identity/rebind before
+Next: resolve the remaining real-BIOS/desktop cleanup imports through explicit
+HLE-only lifecycle services and link the existing complete machine behind a
+native overlay ABI. Preserve the trusted coordinated load, its card-write/serial,
+CD and MDEC continuations and preflight/cold-failure checks while adding KPA
+ownership and worker services. Queued-sector/playback CD phases and further
+CPU/HW/device agreement still need coverage; canonical external-state validation
+is unclaimed. Add explicit reopened-media identity/rebind before
 claiming persistence across sessions or accepting external state files. Preserve
 the current supported/trusted in-memory load and its preflight/cold-failure tests.
-Then resolve the unsupported real-BIOS/desktop cleanup imports, link the complete
-machine behind a native overlay ABI, and connect KPA memory ownership and its
+Connect KPA memory ownership and its
 reusable worker, CD I/O, input, memory cards, manual/suspend states and both menu
 themes. Neo Geo's worker/scanner/AES-MVS menus/suspend integration and all existing
 PCE/Lynx/other cores remain intact. Saturn follows PS1; then deliver the

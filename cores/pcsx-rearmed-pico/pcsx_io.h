@@ -13,6 +13,12 @@ enum { PCSX_IO_OK = 0, PCSX_IO_ARGUMENT = -1, PCSX_IO_BUSY = -2, PCSX_IO_DIRTY =
 size_t pcsx_pico_io_snapshot_bytes(void);
 /* Pure, unaligned-safe inspection; no admission to external state files. */
 int pcsx_pico_io_snapshot_check(const void *buffer, size_t bytes);
+/* Typed inspection plus the saved CPU's SIO completion delay. The pinned
+ * engine uses its fixed byte clock, not the guest baud/mode registers.
+ * A live serial request may already have consumed its IRQ event; inactive
+ * timestamps and separately acknowledged status/I_STAT latches remain legal. */
+int pcsx_pico_io_snapshot_event_check(const void *buffer, size_t bytes,
+	uint32_t pending, uint32_t sio_cycles);
 /* Same-build component only. Caller has already restored CPU/HW/event state.
  * Requires the same enabled slots and exactly matching SIO HW registers.
  * No events, reset, callbacks or disk writes. All enabled cards become dirty

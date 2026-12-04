@@ -134,7 +134,8 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 		if (i == 5 && pcsx_pico_bios_snapshot_check(p + at, n)) return PCSX_SNAPSHOT_FORMAT;
 		if (i == 6 && pcsx_pico_mdec_snapshot_context_check(p + at, n, cpu.interrupt,
 			cpu.intCycle[PSXINT_MDECINDMA].cycle, cpu.intCycle[PSXINT_MDECOUTDMA].cycle)) return PCSX_SNAPSHOT_FORMAT;
-		if (i == 7 && pcsx_pico_io_snapshot_check(p + at, n)) return PCSX_SNAPSHOT_FORMAT;
+		if (i == 7 && pcsx_pico_io_snapshot_event_check(p + at, n,
+			cpu.interrupt, cpu.intCycle[PSXINT_SIO].cycle)) return PCSX_SNAPSHOT_FORMAT;
 		if (i == 8 && pcsx_pico_cd_snapshot_context_check(p + at, n,
 			cpu.interrupt, cpu.intCycle[PSXINT_CDRDMA].cycle)) return PCSX_SNAPSHOT_FORMAT;
 		end += n;
