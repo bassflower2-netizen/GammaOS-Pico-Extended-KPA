@@ -1,12 +1,12 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked green fallback is
-[`df2531704f8f8396d9b2c616c536f9989e0c06a0`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/df2531704f8f8396d9b2c616c536f9989e0c06a0).
-[Extended run 47254017789](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47254017789)
-passed host and ARM-QEMU device/boot/state suites, all 40 CD and 32 MDEC
-whole-machine continuations, native ARM inventory (298 required exports, 28 pending providers),
+[`87a8f9a2e01804ca45ba60c135b6e6ee9de49da8`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/87a8f9a2e01804ca45ba60c135b6e6ee9de49da8).
+[Extended run 47282942472](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47282942472)
+passed host and ARM-QEMU device/boot/state suites, all 40 CD, 32 MDEC and 32 SIO/card
+whole-machine continuations, native ARM inventory (300 required exports, 28 pending providers),
 Neo Geo's actual runtime/session checks, every existing core, and KPA firmware/SD
-packaging (42,047,155 bytes). Preserve it until this SIO/card integration's complete
+packaging (42,047,111 bytes). Preserve it until this native lifecycle integration's complete
 CI passes. Hardware tests remain pending.
 
 ## Production integration
@@ -2055,6 +2055,54 @@ suites stay enabled. Host regression and production-link checks cover 300 requir
 exports in the same 51 host production objects and the same 20 external imports;
 actual ARM-QEMU/native ARM/firmware results follow the new push.
 
+## Own the native CPU lifecycle before linking an overlay
+
+`prepare_r3000a.py` verifies the same pinned CPU source hash and function boundaries
+before binding its legacy lifecycle entries to production services. CPU init,
+exception/GTE and IRQ code are retained. The no-argument `psxReset` cannot provide
+font scratch, region, device arenas or selected media: it now latches a lifecycle
+fault and stops without running a desktop/real-BIOS bootstrap or mutating guest
+registers/memory. Explicit cold HLE preparation remains the supported reset path.
+`psxShutdown` now uses `pcsx_pico_machine_close(0)` and latches the same fault if
+that checked close rejects; neither entry silently succeeds through a stub.
+
+The new production close coordinator preflights parked exclusive CPU ownership,
+the exact owned map, every callback/device transition, CPU recursion and active
+state transactions before the first detach. Normal close rejects dirty cards
+without changing any participant. Only explicit discard/fatal recovery can skip
+that persistence requirement. Successful close detaches runtime, CD, cards, GPU,
+SPU and HLE in dependency order, then clears/releases the owned CPU arena. It does
+not allocate, execute the guest, access disk or deliver callbacks. Unexpected
+cleanup failure reports ENGINE and stops; callers must retain arenas until cleanup
+finishes. Complete close is idempotent and a later cold open remains explicit.
+The snapshot coordinator's existing fatal-load cleanup now calls this same path.
+
+Production legacy reset is tested for exact guest CPU/Config/RAM/HW/ROM preservation
+apart from the documented stop/fault latch; rebinding clears the latch but never
+resumes the CPU. All eight complete-machine fixtures reject invalid discard,
+unparked/recursive CPU, a foreign CPU binding, dirty cards and an active state
+transaction without changing the nine-section record. Dirty legacy shutdown
+leaves every device and card attached, reports its fault, and preserves that
+record after explicit rebind while still parked. Actual frame, video, audio and
+CD-read callbacks also reject close. The shared FAT test reader additionally sees
+ordinary parked card persistence, so callback-close assertions apply specifically
+inside actual owned CD work.
+
+Four PAL/NTSC FAT16/32 full-machine exits persist and acknowledge both cards,
+then execute the production `psxShutdown` entry with all devices live. No disk read,
+write or output callback occurs during teardown; every participant closes, the
+owned CPU arena is zeroed, repeated close succeeds and cold memory reopen works.
+The existing eight injected post-mutation snapshot failures use the new explicit
+discard coordinator and still cold-close correctly. All 40 CD, 32 MDEC, 32 SIO/card
+and previous component/ownership suites stay enabled.
+
+The production link now includes 52 host objects and 304 required exports.
+`BiosBootBypass` and `MiscShutdown` are no longer unresolved imports or aborting
+probe providers. Host external providers drop from 20 to 18; the native ARM result
+is verified by CI after this push. Inventory additionally checks actual CPU and
+machine-close import bindings and rejects those desktop lifecycle symbols.
+The new generator rejects an altered CPU source before producing output.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -2069,9 +2117,10 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: resolve the remaining real-BIOS/desktop cleanup imports through explicit
-HLE-only lifecycle services and link the existing complete machine behind a
-native overlay ABI. Preserve the trusted coordinated load, its card-write/serial,
+Next: link the existing complete HLE machine behind a native overlay ABI using
+the checked lifecycle services. Resolve the remaining libc/EABI and FAT boundary
+through explicit overlay host imports, then execute that actual flat image under
+ARM-QEMU before packaging it. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA
 ownership and worker services. Queued-sector/playback CD phases and further
 CPU/HW/device agreement still need coverage; canonical external-state validation

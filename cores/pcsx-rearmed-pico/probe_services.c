@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * Probe-only forbidden real-BIOS bypass/desktop cleanup providers. Every actual
- * machine device uses production code; frame counts observe the runtime API. */
+ * Probe-only frame observer and GPU-load fault injection. Every actual machine
+ * device and lifecycle entry uses production code. */
 #include "pcsx_runtime.h"
 #include "pcsx_gpu.h"
 #include "probe_services.h"
@@ -8,13 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static void unavailable(void)
-{
- fputs("Unbound PS1 real-BIOS bypass/desktop cleanup reached in probe\n", stderr);
- abort();
-}
-int BiosBootBypass(void) { unavailable(); return 0; }
-void MiscShutdown(void) { unavailable(); }
 struct pcsx_probe_frames pcsx_probe_frame_counts;
 static void frame_notice(void *ctx, unsigned frame, unsigned cycle)
 {

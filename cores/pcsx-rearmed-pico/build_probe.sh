@@ -29,7 +29,11 @@ spu_objects=()
 gpu_objects=()
 font_objects=()
 io_objects=()
-for unit in r3000a gte gte_nf gte_divider psxhw psxevents psxdma spu gpu; do
+python3 cores/pcsx-rearmed-pico/prepare_r3000a.py "$src/libpcsxcore/r3000a.c" "$out/r3000a_native.c"
+"$compiler" "${arch[@]}" "${common[@]}" -I"$root/cores/pcsx-rearmed-pico" \
+  -c "$out/r3000a_native.c" -o "$out/r3000a.o"
+objects+=("$out/r3000a.o")
+for unit in gte gte_nf gte_divider psxhw psxevents psxdma spu gpu; do
   "$compiler" "${arch[@]}" "${common[@]}" -c "$src/libpcsxcore/$unit.c" -o "$out/$unit.o"
   objects+=("$out/$unit.o")
 done
@@ -118,7 +122,7 @@ own=(-std=gnu99 -O2 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections
 for path in cores/pcsx-rearmed-pico/pcsx_exe.c cores/pcsx-rearmed-pico/pcsx_memory.c cores/pcsx-rearmed-pico/pcsx_runtime.c cores/pcsx-rearmed-pico/pcsx_state.c cores/pcsx-rearmed-pico/pcsx_snapshot.c cores/pcsx-rearmed-pico/pcsx_cpu.c cores/pcsx-rearmed-pico/pcsx_cache.c cores/pcsx-rearmed-pico/pcsx_timing.c \
   cores/pcsx-rearmed-pico/pcsx_spu.c cores/pcsx-rearmed-pico/pcsx_gpu.c \
   cores/pcsx-rearmed-pico/pcsx_bios.c cores/pcsx-rearmed-pico/pcsx_io.c \
-  cores/pcsx-rearmed-pico/pcsx_mdec.c \
+  cores/pcsx-rearmed-pico/pcsx_mdec.c cores/pcsx-rearmed-pico/pcsx_machine.c \
   cores/pcsx-rearmed-pico/pcsx_cd.c emu/ps1/ps1_disc.c emu/ps1/ps1_iso.c emu/ps1/ps1_media.c \
   emu/ps1/ps1_exe.c emu/ps1/ps1_cards.c; do
   unit=$(basename "$path" .c)
@@ -139,6 +143,8 @@ if [[ "$mode" == native ]]; then
   "${prefix}nm" -u "$out/psxbios.o" > "$out/bios-imports.txt"
   "${prefix}nm" -u "$out/psxmem.o" "$out/pcsx_memory.o" > "$out/memory-imports.txt"
   "${prefix}nm" -u "$out/pcsx_runtime.o" > "$out/runtime-imports.txt"
+  "${prefix}nm" -u "$out/pcsx_machine.o" > "$out/machine-imports.txt"
+  "${prefix}nm" -u "$out/r3000a.o" > "$out/r3000a-imports.txt"
   "${prefix}nm" -u "$out/pcsx_state.o" > "$out/state-imports.txt"
   "${prefix}nm" -u "$out/pcsx_snapshot.o" > "$out/snapshot-imports.txt"
   "${prefix}nm" -u "$out/pcsx_cache.o" > "$out/cache-imports.txt"

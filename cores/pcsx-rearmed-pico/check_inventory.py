@@ -7,14 +7,15 @@ import sys
 
 out = Path(sys.argv[1])
 imports = sorted({line.split()[-1] for line in (out / "imports.txt").read_text().splitlines() if line.strip()})
-if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose", "strtok"}.intersection(imports):
-    raise SystemExit("Desktop terminal/file stdio leaked into the native machine")
+if {"getc", "getchar", "stdin", "printf", "fopen", "fread", "fwrite", "fclose", "strtok", "BiosBootBypass", "MiscShutdown"}.intersection(imports):
+    raise SystemExit("Desktop lifecycle/terminal/file providers leaked into the native machine")
 exports = {line.split()[-1] for line in (out / "exports.txt").read_text().splitlines() if line.strip()}
 required = {"pcsx_pico_cpu_section_check", "pcsx_pico_cpu_snapshot_bytes", "pcsx_pico_cpu_snapshot_check", "pcsx_pico_cpu_capture",
             "pcsx_backend_cpu_bound", "pcsx_backend_cpu_restore", "pcsx_backend_cpu_overlaps",
             "pcsx_pico_cpu_restore", "pcsx_pico_cpu_overlaps", "pcsx_pico_memory_bound", "psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_snapshot_scratch_bytes", "pcsx_pico_snapshot_capture", "pcsx_pico_snapshot_check",
             "pcsx_pico_snapshot_restore", "pcsx_pico_snapshot_overlaps",
+            "psxReset", "psxShutdown", "pcsx_pico_machine_close", "pcsx_pico_runtime_legacy_stop",
             "pcsx_pico_gpu_snapshot_ready", "pcsx_pico_spu_snapshot_ready",
             "pcsx_pico_io_snapshot_context_check", "pcsx_pico_io_snapshot_bound",
             "pcsx_pico_cd_snapshot_compatible", "pcsx_backend_sio_state_hw_check",
@@ -111,9 +112,18 @@ if not {"pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_spu_captur
         "pcsx_pico_mdec_snapshot_restore", "pcsx_pico_io_snapshot_restore", "pcsx_pico_cd_snapshot_restore",
         "pcsx_pico_timing_snapshot_restore", "pcsx_pico_gpu_snapshot_ready", "pcsx_pico_spu_snapshot_ready",
         "pcsx_pico_io_snapshot_context_check", "pcsx_pico_io_snapshot_bound", "pcsx_pico_cd_snapshot_compatible",
-        "pcsx_pico_runtime_close", "pcsx_pico_cd_close", "pcsx_pico_io_close", "pcsx_pico_gpu_close",
-        "pcsx_pico_spu_close", "pcsx_pico_bios_close", "pcsx_pico_memory_close"}.issubset(snapshot_imports):
+        "pcsx_pico_machine_close"}.issubset(snapshot_imports):
     raise SystemExit("Coordinated snapshot lost real participant/transport/checksum bindings")
+machine_imports = {line.split()[-1] for line in (out / "machine-imports.txt").read_text().splitlines() if line.strip()}
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "pthread_create", "execI"}.intersection(machine_imports):
+    raise SystemExit("Owned machine close allocates, accesses disk or executes the guest")
+if not {"pcsx_pico_runtime_close", "pcsx_pico_cd_close", "pcsx_pico_io_close", "pcsx_pico_gpu_close",
+        "pcsx_pico_spu_close", "pcsx_pico_bios_close", "pcsx_pico_memory_close", "pcsx_pico_memory_bound",
+        "pcsx_pico_state_live", "pcsx_pico_card_dirty", "pcsx_pico_runtime_busy", "pcsx_pico_cd_busy"}.issubset(machine_imports):
+    raise SystemExit("Owned machine close lost lifecycle/preflight/dirty-card participants")
+cpu_imports = {line.split()[-1] for line in (out / "r3000a-imports.txt").read_text().splitlines() if line.strip()}
+if not {"pcsx_pico_machine_close", "pcsx_pico_runtime_legacy_stop"}.issubset(cpu_imports):
+    raise SystemExit("Native CPU lifecycle bypasses guarded close or fail-closed reset")
 cpu_state_imports = {line.split()[-1] for line in (out / "cpu-state-imports.txt").read_text().splitlines()
                      if line.strip() and not line.endswith(":")}
 if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "pthread_create",
@@ -310,7 +320,8 @@ providers = {
 seen = {s for group in providers.values() for s in group}
 providers["machine_frontend"] = [s for s in imports if s not in seen]
 (out / "providers.json").write_text(json.dumps({
-    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap/nine-section capture; typed restore/overlay bindings remain",
+    "stage": "CPU/MMIO/timers/IRQ/DMA/SPU/GPU/BIOS HLE/SIO/cards/MDEC/CD/CUE/ISO/file/identity/managed ROM bootstrap/nine-section trusted same-selection coordinated restore; owned lifecycle integrated; native overlay/KPA worker bindings remain",
+    "machine_lifecycle": "source-pinned CPU reset/shutdown entries; legacy reset latches a stop/fault without guest or arena changes; checked parked-owner close preflights transitions, transactions, exact memory map and dirty cards before detaching runtime/CD/IO/GPU/SPU/HLE/memory; explicit discard also serves fatal snapshot cleanup; no allocation, disk I/O or callbacks; native overlay ABI remains pending",
     "required_exports": sorted(required), "unresolved_providers": providers,
     "spu_snapshot": "pinned real v5 header/extra/RAM plus native CD volume/clear/dead/start/loop flags; complete XA/CDDA physical FIFOs/cursors and Gaussian history; canonical inactive slots and zero legacy packet; saved-CPU clock/typed private validation, owned scratch and exact queued/future XA/CDDA PCM replay; no full-machine or external-file loader",
     "gpu_snapshot": "actual header, GPUREAD latch and 1 MiB VRAM; native typed header/slot validation, guarded quiescent device restore with real renderer/default-mode/output-cache rebuild; no CPU mutation, pending pipeline or complete machine load",

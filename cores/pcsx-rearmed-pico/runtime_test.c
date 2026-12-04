@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later; production frontend binding tests. */
 #include "pcsx_runtime.h"
+#include "pcsx_machine.h"
 #include "pcsx_memory.h"
+#include "../../include/lib/zlib.h"
 #include "r3000a.h"
 #include "psxcounters.h"
 #include <assert.h>
@@ -19,6 +21,7 @@ static void rejection(struct capture *c)
 	assert(pcsx_pico_runtime_close() == PCSX_RUNTIME_BUSY);
 	assert(pcsx_pico_runtime_open(frame_notice, log_notice, c) == PCSX_RUNTIME_BUSY);
 	assert(pcsx_pico_memory_close() == PCSX_MEMORY_BUSY);
+	assert(pcsx_pico_machine_close(1) == PCSX_MACHINE_BUSY);
 }
 static void frame_notice(void *ctx, unsigned frame, unsigned cycle)
 {
@@ -71,6 +74,20 @@ void pcsx_probe_runtime_test(void)
 	c.recurse = c.detached = 0;
 	assert(!pcsx_pico_runtime_open(frame_notice, NULL, &c) && !pcsx_pico_runtime_error());
 	SysPrintf("optional diagnostic sink absent"); EmuUpdate(); assert(c.frames == 3 && c.logs == 2);
+	/* The production legacy reset cannot bootstrap through real-BIOS or
+	 * desktop services without owned scratch/device/media arguments. */
+	psxRegisters saved = psxRegs; PcsxConfig cfg = Config;
+	u32 ram = crc32(0, psxRegs.ptrs.psxM, 0x210000), hw = crc32(0, psxRegs.ptrs.psxH, 0x10000);
+	u32 rom = crc32(0, psxRegs.ptrs.psxR, 0x80000);
+	psxReset(); saved.stop = PCSX_RUNTIME_STOP;
+	assert(pcsx_pico_runtime_error() == PCSX_RUNTIME_LIFECYCLE && !memcmp(&saved, &psxRegs, sizeof(saved)));
+	assert(!memcmp(&cfg, &Config, sizeof(cfg)) && ram == crc32(0, psxRegs.ptrs.psxM, 0x210000) &&
+		hw == crc32(0, psxRegs.ptrs.psxH, 0x10000) && rom == crc32(0, psxRegs.ptrs.psxR, 0x80000));
+	EmuUpdate(); assert(c.frames == 3 && pcsx_pico_runtime_error() == PCSX_RUNTIME_LIFECYCLE);
+	assert(!pcsx_pico_runtime_close() && pcsx_pico_runtime_error() == PCSX_RUNTIME_LIFECYCLE);
+	assert(!pcsx_pico_runtime_open(frame_notice, NULL, &c) && !pcsx_pico_runtime_error());
+	assert(psxRegs.stop == PCSX_RUNTIME_STOP); /* explicit rebind never resumes CPU */
 	assert(!pcsx_pico_runtime_close()); frame_counter = old_frame;
+	puts("PCSX production legacy reset stopped without guest/arena mutation; fault latch and explicit rebind passed");
 	puts("PCSX native config/frame/diagnostic binding, bounded logs, reentry/stop, detach and reuse passed");
 }

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "pcsx_snapshot.h"
+#include "pcsx_machine.h"
 #include "pcsx_state.h"
 #include "pcsx_cache.h"
 #include "pcsx_cpu.h"
@@ -224,17 +225,8 @@ failed:
 }
 static int cold_close(void)
 {
-	int failed = 0;
 	psxRegs.stop = PCSX_RUNTIME_STOP;
-	failed |= pcsx_pico_runtime_close() != 0;
-	failed |= pcsx_pico_cd_close() != 0;
-	failed |= pcsx_pico_io_close(1) != 0;
-	failed |= pcsx_pico_gpu_close() != 0;
-	failed |= pcsx_pico_spu_close() != 0;
-	failed |= pcsx_pico_bios_close() != 0;
-	failed |= pcsx_pico_memory_close() != 0;
-	if (failed) psxRegs.stop = PCSX_RUNTIME_STOP;
-	return failed ? PCSX_SNAPSHOT_ENGINE : PCSX_SNAPSHOT_COLD;
+	return pcsx_pico_machine_close(1) ? PCSX_SNAPSHOT_ENGINE : PCSX_SNAPSHOT_COLD;
 }
 int pcsx_pico_snapshot_restore(const void *buffer, size_t bytes, void *scratch, size_t scratch_bytes,
 	const struct pcsx_pico_snapshot_id *id)

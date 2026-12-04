@@ -20,6 +20,11 @@ static int live, busy, error;
 int pcsx_pico_runtime_live(void) { return live || busy; }
 int pcsx_pico_runtime_busy(void) { return busy; }
 int pcsx_pico_runtime_error(void) { return error; }
+void pcsx_pico_runtime_legacy_stop(void)
+{
+	if (!error) error = PCSX_RUNTIME_LIFECYCLE;
+	psxRegs.stop = PCSX_RUNTIME_STOP;
+}
 static int transition(void)
 {
 	return pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION ||

@@ -8,6 +8,7 @@
 #include "pcsx_spu.h"
 #include "spu_audio_state.h"
 #include "pcsx_snapshot.h"
+#include "pcsx_machine.h"
 #include "pcsx_cache.h"
 #include "pcsx_cpu.h"
 #include "pcsx_state.h"
@@ -228,6 +229,7 @@ static void parser_tests(fat_vol *vol, uint8_t *raw, uint8_t *ram)
 static struct output_trace { unsigned video, audio, samples, lit, nonzero; uint32_t pixels, pcm; } trace;
 static void video(void *ctx, const struct pcsx_pico_frame *frame)
 {
+	assert(pcsx_pico_machine_close(1) == PCSX_MACHINE_BUSY);
 	EXE_HEADER head;
 	(void)ctx; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
 	assert(pcsx_pico_snapshot_restore(NULL, 0, NULL, 0, NULL) == PCSX_SNAPSHOT_BUSY);
@@ -247,6 +249,7 @@ static void video(void *ctx, const struct pcsx_pico_frame *frame)
 }
 static void audio(void *ctx, const int16_t *samples, unsigned frames)
 {
+	assert(pcsx_pico_machine_close(1) == PCSX_MACHINE_BUSY);
 	(void)ctx; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
 	assert(pcsx_pico_snapshot_restore(NULL, 0, NULL, 0, NULL) == PCSX_SNAPSHOT_BUSY);
 	trace.audio++; trace.samples += frames; trace.pcm = crc32(trace.pcm, (const uint8_t *)samples, frames * 4u);
@@ -1386,6 +1389,31 @@ static void snapshot_restore_test(const struct snapshot_call *c, fat_vol *vol, u
 	snapshot_cd_machine_test(c, vol, pal, selected);
 	snapshot_mdec_machine_test(c, vol, pal, selected);
 	snapshot_card_machine_test(c, vol, pal, selected);
+	/* Ordinary close must not detach any participant before rejecting a
+	 * dirty card, active transaction, unparked CPU or foreign memory binding. */
+	assert(!pcsx_pico_snapshot_capture(bad, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+	assert(pcsx_pico_machine_close(2) == PCSX_MACHINE_ARGUMENT);
+	assert(pcsx_pico_machine_close(0) == PCSX_MACHINE_DIRTY);
+	psxRegs.stop = 0; assert(pcsx_pico_machine_close(1) == PCSX_MACHINE_BUSY); psxRegs.stop = 1;
+	psxRegs.cpuInRecursion = 1; assert(pcsx_pico_machine_close(1) == PCSX_MACHINE_BUSY); psxRegs.cpuInRecursion = 0;
+	R3000Acpu *cpu_binding = psxCpu; psxCpu = NULL;
+	assert(pcsx_pico_machine_close(1) == PCSX_MACHINE_ARGUMENT); psxCpu = cpu_binding;
+	void *token = NULL;
+	assert(!pcsx_pico_state_begin(bad, n, PCSX_STATE_READ, &token));
+	assert(pcsx_pico_machine_close(1) == PCSX_MACHINE_BUSY && pcsx_pico_state_live());
+	assert(!pcsx_pico_state_abort(token));
+	assert(!pcsx_pico_snapshot_capture(replay, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+	assert(n == c->result && !memcmp(bad, replay, n));
+	psxRegisters legacy_cpu = psxRegs;
+	psxShutdown(); legacy_cpu.stop = PCSX_RUNTIME_STOP;
+	assert(pcsx_pico_runtime_error() == PCSX_RUNTIME_LIFECYCLE && !memcmp(&legacy_cpu, &psxRegs, sizeof(legacy_cpu)));
+	assert(pcsx_pico_memory_bound() && pcsx_pico_card_dirty() == 3 && pcsx_pico_cd_live() &&
+		pcsx_pico_gpu_state() == PCSX_GPU_OPEN && pcsx_pico_spu_state() == PCSX_SPU_OPEN && pcsx_pico_bios_state() == PCSX_BIOS_READY);
+	pcsx_probe_allow_frames(1); assert(!pcsx_pico_runtime_error() && psxRegs.stop == PCSX_RUNTIME_STOP);
+	psxRegs.stop = 1; /* remain parked after the explicit runtime rebind */
+	assert(!pcsx_pico_snapshot_capture(replay, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+	assert(!memcmp(bad, replay, n));
+	printf("PCSX owned machine close admission and dirty legacy-shutdown fault preserve all nine sections: PAL=%u media=%d\n", pal, selected);
 	/* A failure after RAM/CPU installation cannot return a mixed live machine. */
 	void *arena = psxRegs.ptrs.psxM;
 	pcsx_probe_gpu_restore_fail_once();
@@ -1640,6 +1668,9 @@ static void snapshot_capture_test(fat_vol *vol, unsigned pal, int selected)
 }
 static unsigned bootstrap_read(void *ctx, uint32_t lba, uint32_t n, void *dst)
 {
+	/* This outer reader also observes ordinary parked card persistence in
+	 * the machine tests. Probe close only inside actual owned CD work. */
+	if (pcsx_pico_cd_busy()) assert(pcsx_pico_machine_close(1) == PCSX_MACHINE_BUSY);
 	struct bootstrap_reads *r = ctx;
 	r->calls++; r->loading += pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_LOADING;
 	if (r->fail == 1) return 0;
@@ -1745,6 +1776,26 @@ static void bootstrap_machine(fat_vol *vol, uint8_t *raw, unsigned pal, unsigned
 		assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT && pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
 	}
 	vol->rd = reads.rd; vol->ctx = reads.ctx;
+	if (!variant && !selected) {
+		void *arena = psxRegs.ptrs.psxM; size_t arena_bytes = pcsx_pico_memory_bytes();
+		uint8_t *image = malloc(PCSX_CARD_BYTES); uint64_t revisions[2]; assert(image);
+		psxRegs.stop = 1;
+		assert(!pcsx_pico_io_open(NULL, NULL, PCSX_CARD_BYTES, 3));
+		machine_card_clean(vol, image, revisions); free(image);
+		struct output_trace before_close = trace; unsigned notices = pcsx_probe_frame_counts.updates;
+		fat_read_fn rd = vol->rd; fat_write_fn wr = vol->wr; void *ctx = vol->ctx; unsigned hits = 0;
+		vol->rd = deny_machine_cd_read; vol->wr = deny_machine_sd_write; vol->ctx = &hits;
+		psxShutdown(); /* actual native entry, all devices and two persisted cards live */
+		assert(!hits && !memcmp(&before_close, &trace, sizeof(trace)) && notices == pcsx_probe_frame_counts.updates);
+		vol->rd = rd; vol->wr = wr; vol->ctx = ctx;
+		assert(!psxCpu && !pcsx_pico_runtime_live() && !pcsx_pico_cd_live() && !pcsx_pico_io_live() &&
+			pcsx_pico_memory_state() == PCSX_MEMORY_CLOSED && pcsx_pico_gpu_state() == PCSX_GPU_CLOSED &&
+			pcsx_pico_spu_state() == PCSX_SPU_CLOSED && pcsx_pico_bios_state() == PCSX_BIOS_CLOSED && !pcsx_pico_runtime_error());
+		for (size_t i = 0; i < arena_bytes; i++) assert(!((uint8_t *)arena)[i]);
+		psxShutdown(); assert(!pcsx_pico_machine_close(0) && !pcsx_pico_runtime_error());
+		assert(!pcsx_pico_memory_open(arena, arena_bytes));
+		printf("PCSX production clean shutdown closed HLE/CD/cards/GPU/SPU/runtime, cleared owned arena and reopened: PAL=%u\n", pal);
+	}
 	assert(!pcsx_pico_cd_close() && pcsx_pico_cd_boot_status() == PCSX_CD_BOOT_IDLE && !pcsx_pico_cd_boot_error());
 	if (variant) {
 		assert(psxRegs.stop == PCSX_CD_BOOT_STOP);
