@@ -125,10 +125,17 @@ def main():
             f.write("\nPC Engine: .pce HuCards in /roms/pce; no BIOS needed. CD: /roms/pcecd/*.cue with track files in the same directory, unarchived. Supply your own /bios/syscard3.pce (256 KiB, optional 512-byte header). CHD not enabled; hardware untested.\n")
     if "geolith-pico" in cores:
         os.makedirs(os.path.join(a.out, "roms", "neo"))
+        # Match the native geo_sd_save_paths/index namespaces. Per-cartridge
+        # hashed subdirectories and actual save files are made by the core.
+        for mode in ("MVS", "AES"):
+            for directory in ("saves/neo", "states/neo", "states/neo/index"):
+                os.makedirs(os.path.join(a.out, directory, mode))
         with open(os.path.join(a.out, "bios", "README.txt"), "a", newline="\n") as f:
             f.write("\nNeo Geo EXPERIMENTAL: plain .neo files in /roms/neo, no archives.\n"
-                    "Choose MVS/AES in Settings before launch. Supply your own BIOS archives\n"
+                    "KPA: Choose MVS/AES in Settings before launch. Supply your own BIOS archives\n"
                     "aes.zip / neogeo.zip in /bios. Manual states and automatic suspend are mode-separated.\n"
+                    "Persistent saves: /saves/neo/MVS or AES; manual and suspend states: /states/neo/MVS or AES.\n"
+                    "The index under /states/neo/index connects native states to the menu.\n"
                     "No ROMs or BIOS are included. Hardware untested.\n")
     if "pcsx-rearmed-pico" in cores:
         os.makedirs(os.path.join(a.out, "roms", "ps1"))

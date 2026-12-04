@@ -210,6 +210,11 @@ jobs:
           test -s build-k85v1_64_kpa/emu/ps1/ps1_cart_path.o
           test -s build-k85v1_64_kpa/emu/ps1/ps1_sd_run.o
           test -d out/sdcard/roms/neo
+          for mode in MVS AES; do
+            test -d "out/sdcard/saves/neo/$mode"
+            test -d "out/sdcard/states/neo/$mode"
+            test -d "out/sdcard/states/neo/index/$mode"
+          done
           test -d out/sdcard/roms/lynx
           test -d out/sdcard/roms/pce
           test -d out/sdcard/roms/pcecd

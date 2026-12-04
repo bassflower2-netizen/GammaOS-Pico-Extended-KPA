@@ -1,4 +1,46 @@
-# Neo Geo AES/MVS port — stage 1
+# Neo Geo AES/MVS KPA integration
+
+The checked complete green fallback remains
+[`7125e1356f966c710e465b9975bd2a25af8d551f`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/7125e1356f966c710e465b9975bd2a25af8d551f),
+[Extended run 47360723659](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47360723659).
+The reusable Neo Geo worker, boot-reserved arena, canonical `.neo` scanner,
+AES/MVS selection, both menu themes, native manual states and separate automatic
+suspend/resume are integrated. The historical stages below document the path
+here; their old "next" statements are not the current backlog.
+
+At `05b64a313f8b3774b230d9ca68d461c6de457ca0`,
+[Geolith host/ARM probes passed](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47370654652),
+as did all three PS1 backend jobs. The actual native Geolith overlay also passed
+its FAT/video/audio/state execution. The
+[full integration run](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47370655376)
+then stopped at the stale package assertion requiring "game menu launch is not
+enabled". That text no longer describes the integrated KPA launcher. Firmware
+was skipped because of that required gate; `05b64a3` is not a green fallback.
+
+The SD template now prepares the native empty `MVS` and `AES` roots under
+`/saves/neo`, `/states/neo` and `/states/neo/index` when the Geolith blob is
+included. Actual cartridge-key subdirectories, `.SAV`, `.ST0`..`.ST9`, `.SUS`
+and index files remain runtime output, not bundled fixture data. The menu guide
+now describes these paths and real launch selection. Without the optional core,
+none of those Neo roots or media directories are installed.
+
+The native workflow executes `test_package.sh` with the exact overlay it just
+ran under ARM-QEMU. This keeps the original byte comparison, empty ROM/BIOS
+checks, all six malformed-header/body rejections, prior-output preservation and
+opt-out checks. It replaces the obsolete disabled-launch assertion with actual
+launch/storage guide and empty namespace checks. The full firmware gate also
+checks all six native roots. Local packaging fixtures do not execute a core;
+actual native and full firmware results follow this commit's push.
+
+Next executable step: complete those full CI runs and fix the first failure if
+any. PS1 scanner/controls/two-theme launcher and tested-core SD packaging are
+implemented at `05b64a3`; complete their full firmware validation before adding
+validated reopened-media/manual/suspend state persistence. Saturn follows PS1.
+The consolidated software candidate/download/recovery instructions and hardware
+verification remain pending. No device is flashed and no real game ROM or BIOS
+is bundled.
+
+## Historical stage 1: candidate and initial probes
 The integrated Lynx, PCE HuCard and PCE CD (CUE/BIN) baseline at 8111c9b passed both workflows (45648398730 and 45648398686). No hardware testing yet.
 
 Candidate decision: Geolith, BSD-3-Clause, pinned at https://github.com/libretro/geolith-libretro/tree/846c5b541b42c122105b2a1bb29830ba03e93058. FBNeo has a Neo Geo subset, but its non-commercial and donation restrictions require separate licensing consideration. Geolith is a focused C implementation with Musashi, Z80 and YMFM, and its direct memory APIs are promising for bare-metal use. Its cartridge format is .neo, not normal arcade ZIP sets; users may convert their own lawful dumps. Neo Geo CD is not requested and is not part of this stage.

@@ -16,6 +16,14 @@ complete CI passes. Hardware tests remain deferred until full software integrati
 
 ### Current frontend and SD integration
 
+The `05b64a3` host, ARM-Linux and actual native PS1 jobs passed all existing
+worker/device gates. Its full firmware run was blocked by the Neo Geo packaging
+check still requiring the obsolete disabled-launch guide text, after the native
+Neo runtime had passed. The follow-up aligns that required check with the
+integrated launcher and prepares the native AES/MVS storage roots; the complete
+firmware build must still pass before `05b64a3` or its follow-up replaces the
+green fallback above. No emulator check is removed or bypassed.
+
 KPA now scans direct unarchived EXE, ISO and CUE children of `/roms/ps1` and
 launches the PS1 worker from **both** `gba_driver.c` dispatch sites. BIN track
 files are reached by their CUE; archives, CHD and game subdirectories are not
