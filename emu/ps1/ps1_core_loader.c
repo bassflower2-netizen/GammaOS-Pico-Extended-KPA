@@ -25,7 +25,8 @@ const struct ps1_blob_exports *ps1_core_load(fat_vol *v, int *error)
                 if (p<PS1_BLOB_VMA+20u || p>end-sizeof(*api) || (p&3u) || api->magic!=PS1_BLOB_MAGIC ||
                     api->version!=PS1_BLOB_VERSION || api->size!=sizeof(*api) || !code((uintptr_t)api->requirements,end) ||
                     !code((uintptr_t)api->init,end) || !code((uintptr_t)api->open_exe,end) ||
-                    !code((uintptr_t)api->frame,end) || !code((uintptr_t)api->close,end)) e=CORE_FILE_REJECTED;
+                    !code((uintptr_t)api->frame,end) || !code((uintptr_t)api->close,end) ||
+                    !code((uintptr_t)api->open_cd,end)) e=CORE_FILE_REJECTED;
             }
         }
     }

@@ -40,7 +40,7 @@ blob = out / "pcsx-flat-NOT-FOR-FLASHING.blob"
 subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", str(elf), str(blob)], check=True)
 data = blob.read_bytes()
 magic, version, entry, load, span = struct.unpack_from("<5I", data)
-assert magic == 0x31585350 and version == 1 and 20 <= entry < load == len(data) <= span <= 0x1000000 and entry % 4 == 0
+assert magic == 0x31585350 and version == 2 and 20 <= entry < load == len(data) <= span <= 0x1000000 and entry % 4 == 0
 (out / "flat-imports.txt").write_text(imports)
 (out / "flat-exports.txt").write_text(exports)
 (out / "flat-layout.json").write_text(json.dumps({"abi": version, "entry": entry, "load": load, "span": span,

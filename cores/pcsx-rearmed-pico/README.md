@@ -1,13 +1,18 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked green fallback is
-[`5bac708ac0a072afbd8354930b6fdaf85845330c`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/5bac708ac0a072afbd8354930b6fdaf85845330c).
-[Extended run 47292832239](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47292832239)
-passed host and ARM-QEMU device/boot/state suites, all 40 CD, 32 MDEC and 32 SIO/card
-whole-machine continuations, owned lifecycle tests and native ARM inventory (304 required exports, 26 pending providers),
-Neo Geo's actual runtime/session checks, every existing core, and KPA firmware/SD
-packaging (42,047,110 bytes). Preserve it until this flat-overlay integration's complete
-CI passes. Hardware tests remain pending.
+[`f43ccd56e45f2d3673c9ebd5f08c59255add5177`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/f43ccd56e45f2d3673c9ebd5f08c59255add5177).
+[Extended run 47301385896](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47301385896)
+and [Neo Geo run 47301385899](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47301385899)
+both completed successfully. Host and ARM-QEMU device/boot/state suites retained
+all 40 CD, 32 MDEC and 32 SIO/card whole-machine continuations. The native job
+linked the actual 540,736-byte PS1 overlay (901,376-byte span) with zero unresolved
+imports and executed that file through the real FAT firmware loader under
+ARM-QEMU: PAL/NTSC pixel/PCM/reentry/cleanup/reopen passed on FAT16 and FAT32.
+Neo Geo's actual runtime/session checks, existing cores and KPA firmware/SD
+packaging passed; the [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47301385896/artifacts/15825512923)
+contains 42,047,118 bytes. Preserve this point until the selected-CD overlay
+integration's complete CI passes. Hardware tests remain pending.
 
 ## Production integration
 
@@ -2105,10 +2110,10 @@ The new generator rejects an altered CPU source before producing output.
 
 ## Link and execute the actual freestanding PS1 overlay
 
-ABI 1 (`ps1_blob_abi.h`) exposes fixed-width ARM32 soft-float requirements,
-private-runtime initialization, direct EXE/HLE/AV open, bounded frames and checked
-close. The caller retains four distinct aligned CPU/SPU/GPU/font arenas, the FAT
-volume and synchronous callback contexts. Heap, image, live arenas and input
+ABI 2 (`ps1_blob_abi.h`) exposes fixed-width ARM32 soft-float requirements,
+private-runtime initialization, direct EXE or selected CD/HLE/AV open, bounded
+frames and checked close. The caller retains four distinct aligned CPU/SPU/GPU/font
+arenas, the FAT volume and synchronous callback contexts. Heap, image, live arenas and input
 metadata are excluded from conflicting spans before mutation. Reentry rejects;
 execution failure parks until close. Initialization binds a bounded private newlib
 heap; no process heap or host filesystem fallback exists. Optional FAT writes go
@@ -2140,15 +2145,50 @@ The native job additionally compiles a separate ARM-Linux host without the PS1
 engine, loads the exact freestanding file from FAT through the firmware loader,
 and executes that same ABI under QEMU. The Linux host must contain no interpreter
 or production CPU-memory definitions. Thus the intended native test cannot pass
-by accidentally linking the engine into its runner. Actual native flat-link and
-execution results follow this development push; local linked-boundary coverage
-does not substitute for them.
+by accidentally linking the engine into its runner. The green fallback above
+proved actual native flat execution for ABI 1. ABI 2 repeats that gate with the
+selected-CD boot and failure cases; local linked-boundary coverage does not
+substitute for the new native ARM-QEMU result.
 
-ABI 1 currently exposes direct EXE execution only. The already integrated CD,
-cards and trusted state components are linked, but selected CD/HLE boot, card
+The already integrated cards and trusted state components remain linked; card
 persistence and save/reset control still need exposure through the overlay
 controller. KPA ownership, worker/audio/video hardware and both menu themes are
 also still pending, as is Saturn. No commercial ROM or BIOS is included.
+
+## Selected CD boot through the executable overlay
+
+ABI 2 appends `open_cd` to the 36-byte ARM32 export table. The on-disk header,
+linker, export table and firmware loader all require version 2; old version 1
+images reject before execution. The loader also validates the new function
+pointer. `open_exe` remains available with the same argument contract.
+
+Both entries use the same arena/metadata/heap/volume admission and exclusive
+synchronous open/close state. `open_cd` binds the selected FAT `.iso`, `.bin` or
+`.cue` using the production CD/TOC parser, opens the real runtime/devices and
+arms the immutable HLE ROM reset-vector trap. The actual interpreter executes
+the trap to inspect SYSTEM.CNF, load its EXE and publish guest PC/GP/SP. Frames
+are admitted only after `PCSX_CD_BOOT_COMPLETE`, no boot/runtime error and an
+unstopped CPU. The CPU then parks until a frame is requested. PAL/NTSC and
+fractional timing are explicit cold-open arguments; no live automatic retiming
+or new game compatibility is claimed.
+
+The API remains busy throughout all FAT reads and AV callbacks. Malformed media,
+missing CUE sources and partial executable body reads close the complete owned
+machine cold before another open is accepted. Failed cleanup retains a parked,
+failed session requiring close; it never exposes partially loaded RAM to frames.
+Normal close still uses the coordinator's dirty-card policy (cards are disabled
+in this boundary for now), and no guest SD write is needed for CD execution.
+
+`blob_test.c` now creates an original ISO primary tree, SYSTEM.CNF and the same
+original graphics/ADPCM MIPS program in cooked ISO, cooked CUE, raw Mode-1 CUE and
+raw Mode-2 BIN forms. All four selected paths boot and deliver real pixels and
+PCM for PAL and NTSC on FAT16 and FAT32. A reader fault at the second text block
+proves the first block reached RAM, then checks full cold cleanup and successful
+reopen. Invalid ISO, missing CUE file, bad arguments, duplicate open and EXE/CD
+exclusion are also exercised. The native test loads the exact new blob; it does
+not link an alternate machine into its Linux runner. All earlier production
+state/device/boot tests and their limits remain enabled. No real ROM or BIOS
+asset is present.
 
 ## Remaining integration and next executable step
 
@@ -2164,10 +2204,11 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: verify the native flat link and actual ARM-QEMU execution, fixing the first
-concrete failure if any. Then expose selected CD/HLE bootstrap and card/state
-control through the executable overlay before adding KPA worker/hardware/menu
-bindings or SD packaging. Preserve the trusted coordinated load, its card-write/serial,
+Next: verify ABI 2 selected-CD native flat execution and firmware CI, fixing the
+first concrete error if any. Then expose card image ownership/dirty revision and
+checked persistence through this executable boundary, followed by trusted
+same-selection state/reset control before KPA worker/hardware/menu bindings or
+SD packaging. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA
 ownership and worker services. Queued-sector/playback CD phases and further
 CPU/HW/device agreement still need coverage; canonical external-state validation

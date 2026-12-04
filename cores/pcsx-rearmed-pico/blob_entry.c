@@ -9,6 +9,7 @@
 #include "pcsx_io.h"
 #include "pcsx_runtime.h"
 #include "pcsx_exe.h"
+#include "pcsx_cd.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include "psxcounters.h"
@@ -20,7 +21,7 @@ static struct ps1_blob_memory memory;
 #ifdef PCSX_BLOB_NEWLIB
 static struct ps1_blob_host host;
 extern void __libc_init_array(void);
-typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 32 && sizeof(struct ps1_blob_host) == 24) ? 1 : -1];
+typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 36 && sizeof(struct ps1_blob_host) == 24) ? 1 : -1];
 int fat_wr_put(fat_vol *v, const char *d, const char *n, const void *p, uint32_t bytes)
 { return ready && host.put ? host.put(v, d, n, p, bytes) : -1; }
 int fat_wr_mkpath(fat_vol *v, const char *p)
@@ -75,8 +76,8 @@ static int32_t close_machine(uint32_t discard)
     busy = 0;
     return rc ? PS1_BLOB_ENGINE : 0;
 }
-static int32_t open_exe(void *volume, const char *path, const struct ps1_blob_memory *m,
-    const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional)
+static int32_t open_machine(void *volume, const char *path, const struct ps1_blob_memory *m,
+    const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional, int selected_cd)
 {
     char name[512]; fat_file file;
     if (busy || opened) return PS1_BLOB_BUSY;
@@ -106,8 +107,19 @@ static int32_t open_exe(void *volume, const char *path, const struct ps1_blob_me
     if (!rc) rc=pcsx_pico_gpu_open(m->gpu,m->gpu_bytes,video,NULL);
     if (!rc) rc=pcsx_pico_io_open(NULL,NULL,PCSX_CARD_BYTES,0);
     if (!rc) rc=pcsx_pico_runtime_open(frame_notice,NULL,NULL);
+    if (!rc && selected_cd) rc=pcsx_pico_cd_open_path(volume,name);
     if (!rc) rc=pcsx_pico_bios_boot_state();
-    if (!rc) rc=pcsx_pico_load_exe(&file);
+    if (!rc && selected_cd) {
+        rc=pcsx_pico_cd_boot_begin();
+        if (!rc) {
+            /* Execute the real reset-vector HLE trap. It loads SYSTEM.CNF's
+             * EXE through the selected ISO, then publishes guest PC/GP/SP.
+             * A partial load must close cold, never reach frame execution. */
+            psxInt.ExecuteBlock(&psxRegs,EXEC_CALLER_OTHER);
+            if (pcsx_pico_cd_boot_status()!=PCSX_CD_BOOT_COMPLETE || pcsx_pico_cd_boot_error() ||
+                psxRegs.stop || pcsx_pico_runtime_error()) rc=1;
+        }
+    } else if (!rc) rc=pcsx_pico_load_exe(&file);
     psxRegs.stop=1;
     if (rc) {
         int cleanup=pcsx_pico_machine_close(1);
@@ -117,6 +129,12 @@ static int32_t open_exe(void *volume, const char *path, const struct ps1_blob_me
     }
     opened=1; failed=0; busy=0; return 0;
 }
+static int32_t open_exe(void *volume, const char *path, const struct ps1_blob_memory *m,
+    const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional)
+{ return open_machine(volume,path,m,cb,region,fractional,0); }
+static int32_t open_cd(void *volume, const char *path, const struct ps1_blob_memory *m,
+    const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional)
+{ return open_machine(volume,path,m,cb,region,fractional,1); }
 static int32_t frame(uint16_t a, uint16_t b)
 {
     if (busy) return PS1_BLOB_BUSY;
@@ -134,5 +152,5 @@ static int32_t frame(uint16_t a, uint16_t b)
     failed=rc!=0; busy=0;
     return rc ? PS1_BLOB_ENGINE : 0;
 }
-static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine};
+static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine,open_cd};
 const struct ps1_blob_exports *ps1_blob_entry(void) { return &api; }
