@@ -244,6 +244,16 @@ static const struct pi_job k_neo[] = {
     { "save", "Save state", J_HOT, PH_SAVE, NB }, { "load", "Load state", J_HOT, PH_LOAD, NB },
     { "restart", "Reset Game", J_HOT, PH_RESTART, NB }, { "menu", "Open the menu", J_HOT, PH_MENU, NB },
 };
+/* Digital PS1 controller. Every shoulder is a game button, no FF/RW. */
+static const struct pi_job k_ps1[] = {
+    { "circle", "Circle", J_IN, PJ_A, PB_A }, { "cross", "Cross", J_IN, PJ_B, PB_B },
+    { "triangle", "Triangle", J_IN, PJ_X, PB_X }, { "square", "Square", J_IN, PJ_Y, PB_Y },
+    { "l1", "L1", J_IN, PJ_L, PB_L }, { "r1", "R1", J_IN, PJ_R, PB_R },
+    { "l2", "L2", J_IN, PJ_L2, PB_L2 }, { "r2", "R2", J_IN, PJ_R2, PB_R2 },
+    { "start", "Start", J_IN, PJ_START, PB_START }, { "select", "Select", J_IN, PJ_SELECT, PB_SELECT },
+    DPAD,
+    { "restart", "Reset Game", J_HOT, PH_RESTART, NB }, { "menu", "Open the menu", J_HOT, PH_MENU, NB },
+};
 static const struct pi_job k_pce[] = {
     { "a", "I", J_IN, PJ_A, PB_A }, { "b", "II", J_IN, PJ_B, PB_B },
     { "y", "III", J_IN, PJ_Y, PB_Y }, { "x", "IV", J_IN, PJ_X, PB_X },
@@ -318,6 +328,7 @@ static const char *sys_tok(int system)
 	case GBA_CONSOLE_PCE: return "pce";
 	case GBA_CONSOLE_PCECD: return "pcecd";
 	case GBA_CONSOLE_NEO: return "neo";
+	case GBA_CONSOLE_PS1: return "ps1";
 	default: return 0;
 	}
 }
@@ -332,6 +343,7 @@ static void jobs_of(int system, const struct pi_job **job, int *nj)
 	case GBA_CONSOLE_NES: USE(k_nes); break;
 	case GBA_CONSOLE_LYNX: USE(k_lynx); break;
 	case GBA_CONSOLE_NEO: USE(k_neo); break;
+	case GBA_CONSOLE_PS1: USE(k_ps1); break;
 	case GBA_CONSOLE_PCECD:
 	case GBA_CONSOLE_PCE: USE(k_pce); break;
 	default: USE(k_gba); break;

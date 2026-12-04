@@ -24,6 +24,7 @@ python3 tools/ayaneo/gba/gen_gba_cart.py out/gba_cart.png
 python3 tools/ayaneo/pico_current/lynx_art.py out/lynx_logo.png
 python3 tools/ayaneo/pico_current/pce_art.py out/pce_logo.png
 python3 tools/ayaneo/pico_current/neo_art.py out/neo_logo.png
+python3 tools/ayaneo/pico_current/ps1_art.py out/ps1_logo.png
 
 # Menu themes (tools/ayaneo/snes/themes/<name>/): classic first, its atlas is the asset tree's own,
 # then every other theme folder in name order, each with its own UI atlas. Picked on the Display page.
@@ -48,7 +49,8 @@ python3 tools/ayaneo/snes/pack_snes.py "$SNES_ASSETS" out/snes_pack.bin \
 	--logo-nes     tools/ayaneo/snes/logos/nes.png \
 	--logo-lynx    out/lynx_logo.png \
 	--logo-pce     out/pce_logo.png \
-	--logo-neo     out/neo_logo.png
+	--logo-neo     out/neo_logo.png \
+	--logo-ps1     out/ps1_logo.png
 
 echo ">> Building the SD card template (out/sdcard)"
 CORE_ARGS=()
@@ -114,7 +116,23 @@ if [ -n "${GEO_BLOB:-}" ]; then
     [ -s "$GEO_BLOB" ] || { echo "!! GEO_BLOB missing" >&2; exit 1; }
     CORE_ARGS+=(--core "geolith-pico=$GEO_BLOB")
 fi
+if [ -n "${PS1_BLOB:-}" ]; then
+    [ -s "$PS1_BLOB" ] || { echo "!! PS1_BLOB missing" >&2; exit 1; }
+    CORE_ARGS+=(--core "pcsx-rearmed-pico=$PS1_BLOB")
+fi
 python3 tools/ayaneo/gba/build_sdcard.py out/snes_pack.bin out/sdcard "${CORE_ARGS[@]}" || exit 1
+# Preserve the tested engine's GPL, embedded font/zlib notices and exact source
+# inventory beside the delivered PS1 overlay.
+if [ -n "${PS1_BLOB:-}" ]; then
+    ps1_bundle="$(dirname "$PS1_BLOB")"
+    ps1_notices="$ROOT/out/sdcard/licences/pcsx-rearmed-pico"
+    mkdir -p "$ps1_notices"
+    for notice in COPYING Shinonome-font-source-and-notice.h zlib-license-and-api.h upstream.json; do
+        [ -s "$ps1_bundle/$notice" ] || { echo "!! PS1 notice missing: $notice" >&2; exit 1; }
+        cp "$ps1_bundle/$notice" "$ps1_notices/$notice"
+    done
+    cp cores/pcsx-rearmed-pico/README.md "$ps1_notices/PORT.md"
+fi
 
 # HTTPS's trusted roots for the consoles with Wi-Fi (pico_tls): this PC's root bundle as DER. The LK
 # keeps at most 128 KB of them (WF_ROOTS_AREA_LEN) and trusts none from a file cut short, so a

@@ -284,6 +284,7 @@ static const struct rom_system {
 	{ GBA_CONSOLE_PCECD,   "pcecd pcenginecd turbografxcd",       ".cue" },
 #ifdef KONKR_KPA
 	{ GBA_CONSOLE_NEO,     "neo",                               ".neo" },
+	{ GBA_CONSOLE_PS1,     "ps1",                               ".exe .iso .cue" },
 #endif
 };
 #define N_SYSTEMS ((int)(sizeof k_systems / sizeof k_systems[0]))
@@ -595,6 +596,7 @@ static int scan_rom_folder(fat_vol *v, const char *path, uint32_t id, const stru
 	int di;
 	/* Geolith resolves FAT identities in this canonical directory only. */
 	if (sys->type == GBA_CONSOLE_NEO && !fat_name_eq(path, "/roms/neo")) return n;
+	if (sys->type == GBA_CONSOLE_PS1 && !fat_name_eq(path, "/roms/ps1")) return n;
 	for (di = 0; di < s_nrom_dir && s_rom_dir_id[di] != id; di++) ;
 	if (di < s_nrom_dir) return n;                 /* this folder was listed already */
 	if (s_nrom_dir == ROM_DIRS || fat_opendir(v, path, &d) != 0) return n;
@@ -609,8 +611,11 @@ static int scan_rom_folder(fat_vol *v, const char *path, uint32_t id, const stru
 		if (e.is_dir || e.size == 0) continue;  /* folders, empty placeholder files */
 		if (e.name[0] == '.') continue;         /* macOS "._" resource files and the like */
 		el = word_in(e.name, sys->exts, 1);
-		if (!el && (sys->type == GBA_CONSOLE_PCECD || sys->type == GBA_CONSOLE_NEO)) continue; /* CD tracks must stay on card */
+		if (!el && (sys->type == GBA_CONSOLE_PCECD || sys->type == GBA_CONSOLE_NEO || sys->type == GBA_CONSOLE_PS1)) continue; /* CD tracks must stay on card */
 		if (sys->type == GBA_CONSOLE_PCECD && (e.size > 512u*1024u || strlen(e.name)>240)) continue;
+		/* Track BINs are reached through CUE, never listed as separate games. */
+		if (sys->type == GBA_CONSOLE_PS1 && (strlen(e.name)>240 ||
+		    (word_in(e.name,".cue",1) && e.size>512u*1024u))) continue;
 		if (!el) {	/* games in an archive: a .zip or .7z in the system's folder */
 			if ((el = word_in(e.name, ".zip", 1)) != 0) arc = RA_ZIP;
 			else if ((el = word_in(e.name, ".7z", 1)) != 0) arc = RA_7Z;
@@ -866,6 +871,7 @@ uint32_t gba_sd_rom_cap(int type)
 	/* Streamed by Geolith, never copied into the legacy 8 MiB ROM buffer.
 	 * The native loader validates cartridge contents and bounded heap capacity. */
 	if (type == GBA_CONSOLE_NEO) return 256u * 1024u * 1024u;
+	if (type == GBA_CONSOLE_PS1) return 1024u * 1024u * 1024u; /* streamed CD, not the legacy ROM buffer */
 	if (type == GBA_CONSOLE_LYNX) return (2u << 20) + 64u;
 	if (type == GBA_CONSOLE_PCE) return 2621440u + 512u;
 	if (type == GBA_CONSOLE_PCECD) return 512u*1024u; /* CUE descriptor, not disc size */
@@ -910,8 +916,9 @@ int gba_rom_check(fat_vol *v, const gba_rom_entry *r)
 	uint32_t n = r->size;
 	int rc;
 	if (!v || !r) return RA_ERR_READ;
-	if ((r->type == GBA_CONSOLE_PCECD || r->type == GBA_CONSOLE_NEO) && r->arc) return RA_ERR_DAMAGED;
+	if ((r->type == GBA_CONSOLE_PCECD || r->type == GBA_CONSOLE_NEO || r->type == GBA_CONSOLE_PS1) && r->arc) return RA_ERR_DAMAGED;
 	if (r->type == GBA_CONSOLE_NEO && (n < 4096u || !fat_name_eq(gba_sd_rom_dir(r), "/roms/neo"))) return RA_ERR_DAMAGED;
+	if (r->type == GBA_CONSOLE_PS1 && !fat_name_eq(gba_sd_rom_dir(r), "/roms/ps1")) return RA_ERR_DAMAGED;
 	if (r->arc) {
 		rom_file(v, r, &f);
 		rc = rom_archive_probe(r->arc, &f, gba_sd_rom_exts(r->type), r->member, &n);

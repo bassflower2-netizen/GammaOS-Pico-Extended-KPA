@@ -1,27 +1,77 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked green fallback is
-[`26928f70532b5af79c4b35865b00c9b94cc1b047`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/26928f70532b5af79c4b35865b00c9b94cc1b047).
-[Extended run 47349003343](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47349003343)
-completed successfully. Host and ARM-QEMU suites retained all 40 CD, 32 MDEC and
-32 SIO/card whole-machine continuations. The native job linked the actual
-544,640-byte ABI 5 PS1 overlay (905,968-byte span) with zero unresolved imports
-and executed it through the real FAT firmware loader under ARM-QEMU. All eight
-PAL/NTSC card/no-card snapshot cases passed exact RAM/pixel/PCM replay, SHA-256
-tamper rejection, no-I/O restore and session/drop/close invalidation on FAT16/32.
-All four PAL/NTSC FAT16/32 checked-reset profiles also passed retained
-EXE/CUE/BIN timing, exact RAM/pixel/PCM, dirty-card refusal/reload, snapshot
-invalidation and failed-reopen recovery. All four actual KPA owner/session
-PAL/NTSC FAT16/32 profiles also passed common admission, EXE/CD/reset/cards,
-dirty retention and exact snapshot RAM/pixel/PCM replay through the real loader.
-Selected media, two-card MIPS SIO
-persistence and SHA-256 known-answer tests also passed. Neo Geo's actual runtime,
-existing cores and KPA firmware/SD packaging passed; the
-[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47349003343/artifacts/15850064473)
-contains 42,047,065 bytes. Preserve this point until the reusable PS1 worker/output
-integration's complete CI passes. Hardware tests remain pending.
+[`7125e1356f966c710e465b9975bd2a25af8d551f`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/7125e1356f966c710e465b9975bd2a25af8d551f).
+[Extended run 47360723659](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47360723659)
+completed successfully, including the actual host, ARM-Linux, native guarded-worker,
+Neo Geo and full KPA firmware builds. The native job produced a 544,640-byte
+ABI 5 PS1 overlay (905,968-byte span) with zero unresolved imports. Both FAT16/32
+PAL/NTSC worker and owner profiles passed real loader, EXE/CD/reset/cards,
+dirty-close retention and exact snapshot RAM/pixel/PCM replay. The full
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47360723659/artifacts/15855537440)
+contains 42,047,071 bytes. Preserve this point until this frontend/SD integration's
+complete CI passes. Hardware tests remain deferred until full software integration.
 
 ## Production integration
+
+### Current frontend and SD integration
+
+KPA now scans direct unarchived EXE, ISO and CUE children of `/roms/ps1` and
+launches the PS1 worker from **both** `gba_driver.c` dispatch sites. BIN track
+files are reached by their CUE; archives, CHD and game subdirectories are not
+listed. The scanner preserves all previous console numbers and appends PS1 as
+13. `ps1_cart_path` resolves cluster/size/exFAT flags against the canonical
+directory, rejects ambiguous or changed entries, reopens and checks the result,
+and publishes the full filename only on success. A truncated 127-byte display
+name is never used as the executable/disc path. CDs stream from FAT rather than
+entering the legacy ROM buffer. Native media/content checks still apply.
+
+Both Current and Classic expose the system, with a digital Controls layout,
+original procedural console silhouette/text resources and a shared prelaunch
+screen. Choose NTSC/PAL and Standard/Native fractional timing before Start.
+Each card independently offers Off, Use saved, or explicit **New (overwrite on
+save)**. An existing file defaults to Use saved; a missing/unreadable file never
+authorizes formatting. The worker validates existing raw 128 KiB cards before
+CPU boot. New creates a dirty RAM card; only **Save cards** writes/replaces
+`/saves/ps1/CARD1.MCD` or `CARD2.MCD`. Both images are shared across games, as
+physical memory cards would be; choose the appropriate saved images yourself.
+No card, game ROM or real BIOS is bundled. HLE boot remains experimental.
+
+All frame, pause/present, reset, memory-card, snapshot and close commands use
+`ps1_worker_*`. The frontend runs on the existing launcher thread; interpreter
+work retains the reusable, separately guarded 256 KiB worker slot. Paused menus
+present the cached image without guest frames. Overlay paint callbacks read
+cached frontend metadata and never reenter the worker. Dirty/failed close
+keeps the session admitted and offers save/retry or explicit discard. Pending
+background card writes block both card saving and ownership release even when
+explicit discard is requested. Partial
+cleanup failures cannot resume guest execution. Input/overlay teardown occurs
+before successful close releases ownership, including power-off. A failed
+start with a retained lease enters recovery instead of returning to another core.
+
+CD games expose Capture/Restore **temporary snapshot**, usable only during the
+same open session. EXE games hide those rows. This is not a manual slot or an
+automatic suspend file; Classic offers no PS1 filesystem suspend points. Stale
+launch-state requests are consumed and PS1 never writes a false resume marker.
+External state files and automatic cross-session resume remain the next step.
+
+The full workflow fetches this run's exact QEMU-tested PS1 blob, packages it as
+`/cores/pcsx-rearmed-pico.blob`, verifies it byte for byte and includes GPL,
+embedded font and zlib notices plus the pinned source inventory. The SD builder
+checks exact ABI 5/load/entry/span before replacing any output. Firmware object
+checks cover both new path/session files. Actual pack decoding checks Neo Geo
+and PS1 resources in both generated themes; the raw Current pack retains its
+16 MiB limit. Existing native/ARM/host, original-core and Neo checks remain.
+
+`test_frontend.sh` adds production lifecycle tests with deterministic service
+failures, real FAT16/32 scanner/selected-path tests (including 199-byte filenames,
+wrong identities, short outputs, archived media, canonical paths and old-core
+rosters), and SD ABI/output-preservation checks. `pico_input_test.sh` retains
+ASan/UBSan and adds PS1 face/shoulder/direction/map-namespace checks. Local
+frontend/worker tests use strict warnings and UBSan; the unchanged input ASan
+runner may require CI when the local executor uses ptrace. Actual native ARM,
+full firmware, generated asset and final ZIP results follow this commit's push.
+
 
 The engine remains [libretro/pcsx_rearmed](https://github.com/libretro/pcsx_rearmed/tree/921faa093e588c892d702b96419af2196f3d08dc)
 revision `921faa093e588c892d702b96419af2196f3d08dc`, with its GPL-2.0-or-later
@@ -2445,8 +2495,9 @@ Cases retain the original admission/partial-read/EXE/CD/card/reset/snapshot repl
 checks, add pending-writer rejection, paused cached presentation without guest
 execution, one-thread reuse and output restoration before lease release. Existing
 owner, state, reset and device gates/timeouts remain intact. Actual ARM/native and
-complete firmware results follow this push. No scanner/menu launch, hardware
-compatibility or external-file state persistence is claimed yet.
+complete firmware results for the worker passed at the green fallback above.
+The frontend/SD stage is described at the start; hardware compatibility and
+external-file state persistence remain unclaimed.
 
 ## Remaining integration and next executable step
 
@@ -2462,13 +2513,12 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks now use the
 KPA video/audio bridge on the worker; physical hardware testing is still pending.
 
-Next: verify the worker's actual native guarded-stack run and complete firmware
-CI, fixing the first concrete error if any. Connect scanner-selected EXE/CD
-identity, a PS1 Controls layout and both menu themes to `ps1_worker_*`, with cold
-region/fractional timing and card enable/create selection before start. All game
-and menu operations must use the worker API; menu pause uses cached present,
-and a failed/dirty end must retain the session and offer save/retry rather than
-returning to another core. Finish PS1 SD packaging after launch integration.
+Next: verify this frontend stage's full native ARM and firmware/asset/package CI,
+fixing the first concrete failure if any. Then implement reopened-media identity
+and validated rebind before adding PS1 manual slots and separate automatic
+suspend/resume persistence. Keep temporary snapshots restricted to the same
+open session until those checks exist. Preserve dirty-card refusal, explicit
+creation/discard, retained launch/close recovery and all original cores.
 External-file persistence still requires the separate media identity
 and rebind work below. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA
@@ -2477,8 +2527,8 @@ CPU/HW/device agreement still need coverage; canonical external-state validation
 is unclaimed. Add explicit reopened-media identity/rebind before
 claiming persistence across sessions or accepting external state files. Preserve
 the current supported/trusted in-memory load and its preflight/cold-failure tests.
-Complete PS1 input, memory-card UI, validated manual/suspend persistence and both
-menu themes. Neo Geo's worker/scanner/AES-MVS menus/suspend integration and all existing
+Complete PS1 validated manual/suspend persistence after the input, memory-card UI
+and both menu themes now integrated here. Neo Geo's worker/scanner/AES-MVS menus/suspend integration and all existing
 PCE/Lynx/other cores remain intact. Saturn follows PS1; then deliver the
 consolidated software test candidate with download and recovery notes. Hardware
 tests remain deferred until full software integration; no device was flashed.
@@ -2487,6 +2537,7 @@ Reproduce on Linux with the exact source revision from `upstream.json`:
 
 ```sh
 bash cores/pcsx-rearmed-pico/test_loader.sh /tmp/ps1-loader
+bash cores/pcsx-rearmed-pico/test_frontend.sh
 bash cores/pcsx-rearmed-pico/test_worker.sh /tmp/ps1-worker host
 bash cores/pcsx-rearmed-pico/build_probe.sh /path/to/pcsx_rearmed /tmp/ps1-host host
 bash cores/pcsx-rearmed-pico/build_probe.sh /path/to/pcsx_rearmed /tmp/ps1-arm arm-linux

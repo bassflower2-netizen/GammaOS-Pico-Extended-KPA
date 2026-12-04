@@ -336,6 +336,20 @@ int main(int argc, char **argv)
 	CHECK(pico_input_pad() == ((1u << PJ_UP) | (1u << PJ_LEFT)), "Neo Geo diagonal");
 	s_lines = B(PB_L2) | B(PB_R2);
 	CHECK(!pico_input_pad() && !pico_input_hot_down(PH_FF) && !pico_input_hot_down(PH_RW), "Neo Geo unsupported FF/RW");
+    pico_input_game(&vol, GBA_CONSOLE_PS1, "Input test.cue", &s_igm, -1);
+    s_lines = 0; pico_input_pad();
+    s_lines = B(PB_A) | B(PB_B) | B(PB_X) | B(PB_Y);
+    CHECK(pico_input_pad() == (J(PJ_A)|J(PJ_B)|J(PJ_X)|J(PJ_Y)), "PS1 face buttons");
+    s_lines = B(PB_L) | B(PB_R) | B(PB_L2) | B(PB_R2);
+    CHECK(pico_input_pad() == (J(PJ_L)|J(PJ_R)|J(PJ_L2)|J(PJ_R2)), "PS1 shoulders");
+    CHECK(!pico_input_hot_down(PH_FF) && !pico_input_hot_down(PH_RW_HOLD), "PS1 shoulders became hotkeys");
+    s_lines = B(PB_START)|B(PB_SELECT)|B(PB_DOWN)|B(PB_RIGHT);
+    CHECK(pico_input_pad() == (J(PJ_START)|J(PJ_SELECT)|J(PJ_DOWN)|J(PJ_RIGHT)), "PS1 directions/start/select");
+    CHECK(row_of("Circle")>0 && row_of("Cross")>0 && row_of("L2")>0 && row_of("R2")>0 &&
+          row_of("Fast forward")<0 && row_of("Save state")<0, "PS1 controls rows");
+    pico_input_row_change(row_of("Reset to default"),0);
+    t = slurp("/gammaos/controls/ps1.map");
+    CHECK(t && strstr(t,"\ncircle=a\n") && strstr(t,"\nl2=l2\n"), "PS1 map namespace");
 	pico_input_game_end();
 	CHECK(!pico_input_page(), "page with no game");
 	{

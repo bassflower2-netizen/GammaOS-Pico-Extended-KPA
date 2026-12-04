@@ -25,6 +25,7 @@ CORE_MAGIC = {
     "ra-pico": 0x31414152,
     "handy-pico": 0x31584e4c,
     "pce-fast-pico": 0x31454350,
+    "pcsx-rearmed-pico": 0x31585350,  # PSX1, ps1_blob_abi.h
     "geolith-pico": 0x314f4547,  # GEO1, geo_blob_abi.h
 }
 # the DRAM slot each core loads into (core_file_load's slot_size)
@@ -33,6 +34,7 @@ CORE_SLOT = {
     "snes9x-pico": 0x800000, "genesis-plus-gx-pico": 0x800000, "armnes-pico": 0x800000,
     "armsnes-pico": 0x1000000,  # the SNES slot and the Genesis one after it (snes_core_loader.c)
     "pce-fast-pico": 0x1000000,
+    "pcsx-rearmed-pico": 0x1000000,
     "geolith-pico": 0x1000000,
     "handy-pico": 0x1000000, # experimental armSNES overlay
     "ra-pico": 0x100000,     # RetroAchievements: the image's part of its 4 MB (the rest is its heap)
@@ -70,6 +72,8 @@ def check_core(name, data):
         sys.exit("handy-pico: expected complete ABI 2 image and aligned entry")
     if name == "geolith-pico" and (ver != 3 or entry % 4 or load != len(data)):
         sys.exit("geolith-pico: expected complete ABI 3 image and aligned entry")
+    if name == "pcsx-rearmed-pico" and (ver != 5 or entry % 4 or load != len(data)):
+        sys.exit("pcsx-rearmed-pico: expected complete ABI 5 image and aligned entry")
     # the LK accepts a file up to 16 bytes short of the load size (the dropped end pad)
     if not (20 <= entry < load <= span <= CORE_SLOT[name]) or len(data) + 16 < load:
         sys.exit("%s: header sizes do not fit (entry 0x%x load 0x%x span 0x%x file 0x%x slot 0x%x)" %
@@ -122,9 +126,22 @@ def main():
     if "geolith-pico" in cores:
         os.makedirs(os.path.join(a.out, "roms", "neo"))
         with open(os.path.join(a.out, "bios", "README.txt"), "a", newline="\n") as f:
-            f.write("\nNeo Geo EXPERIMENTAL: core header diagnostics only; game menu launch is not enabled.\n"
-                    "Future launch expects plain .neo files in /roms/neo and user-supplied BIOS archives\n"
-                    "aes.zip / neogeo.zip in /bios. No ROMs or BIOS are included. Hardware untested.\n")
+            f.write("\nNeo Geo EXPERIMENTAL: plain .neo files in /roms/neo, no archives.\n"
+                    "Choose MVS/AES in Settings before launch. Supply your own BIOS archives\n"
+                    "aes.zip / neogeo.zip in /bios. Manual states and automatic suspend are mode-separated.\n"
+                    "No ROMs or BIOS are included. Hardware untested.\n")
+    if "pcsx-rearmed-pico" in cores:
+        os.makedirs(os.path.join(a.out, "roms", "ps1"))
+        os.makedirs(os.path.join(a.out, "saves", "ps1"))
+        with open(os.path.join(a.out, "saves", "ps1", "README.txt"), "w", newline="\n") as f:
+            f.write("PS1 experimental HLE launch: unarchived EXE/ISO/CUE in /roms/ps1.\n"
+                    "BIN tracks belong beside their CUE; archives, CHD and subfolders are not enabled.\n"
+                    "Choose NTSC/PAL and timing before Start. No real BIOS is included or required.\n"
+                    "Card 1/2: Off, Use saved (raw 128 KiB CARD1.MCD/CARD2.MCD here), or explicit New.\n"
+                    "Save cards writes shared card images. New replaces a prior image only on explicit save.\n"
+                    "Exit refuses unsaved card changes; save/retry or explicitly discard.\n"
+                    "CD temporary snapshots last for the open session only; no manual/suspend files yet.\n"
+                    "Hardware and general game compatibility remain untested.\n")
     for name, (data, ver) in cores.items():
         with open(os.path.join(a.out, "cores", name + ".blob"), "wb") as f:
             f.write(data)

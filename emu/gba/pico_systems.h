@@ -17,6 +17,7 @@ enum {
 	GBA_CONSOLE_PCE     = 10,  /* /roms/pce *.pce - HuCard */
 	GBA_CONSOLE_PCECD   = 11,  /* /roms/pcecd *.cue - streamed CD */
 	GBA_CONSOLE_NEO     = 12,  /* KPA: /roms/neo *.neo - Geolith, MVS/AES */
+	GBA_CONSOLE_PS1     = 13,  /* KPA: /roms/ps1 unarchived EXE/ISO/CUE - PCSX */
 	GBA_CONSOLE_COUNT
 };
 

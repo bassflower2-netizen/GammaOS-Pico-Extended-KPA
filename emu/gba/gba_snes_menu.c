@@ -1362,6 +1362,7 @@ static const char *filter_name(int f)
 	case GBA_CONSOLE_PCE:     return "PC Engine";
 	case GBA_CONSOLE_PCECD:   return "PC Engine CD";
 	case GBA_CONSOLE_NEO:     return "Neo Geo";
+	case GBA_CONSOLE_PS1:     return "PlayStation";
 	default:                  return "All Systems";
 	}
 }
@@ -1418,6 +1419,8 @@ static void classic_points(snes_menu *m, int vi)
 	if (vi < 0 || vi >= s_vn || !v || !s_pt_roms) return;
 	if (!s_boxart_mapped) return;	/* their memory is not there: the cards show no pictures */
 	r = &s_pt_roms[s_vmap[vi]];
+	/* PS1 capsules expire on close; they are not card suspend files. */
+	if (r->type == GBA_CONSOLE_PS1) { memset(m->point, 0, sizeof m->point); return; }
 	dir = gba_state_dir_of(r->type);
 	state_base = r->name;
 #ifdef KONKR_KPA
@@ -1471,7 +1474,7 @@ static void cycle_filter(int full_n)
 {
 	static const signed char ord[GBA_CONSOLE_COUNT + 1] = { -1, GBA_CONSOLE_GB, GBA_CONSOLE_GBC,
 		GBA_CONSOLE_GBA, GBA_CONSOLE_NES, GBA_CONSOLE_SNES, GBA_CONSOLE_GENESIS,
-		GBA_CONSOLE_SMS, GBA_CONSOLE_GG, GBA_CONSOLE_SG, GBA_CONSOLE_LYNX, GBA_CONSOLE_PCE, GBA_CONSOLE_PCECD, GBA_CONSOLE_NEO };
+		GBA_CONSOLE_SMS, GBA_CONSOLE_GG, GBA_CONSOLE_SG, GBA_CONSOLE_LYNX, GBA_CONSOLE_PCE, GBA_CONSOLE_PCECD, GBA_CONSOLE_NEO, GBA_CONSOLE_PS1 };
 	int cur = 0, i, s;
 	for (i = 0; i < GBA_CONSOLE_COUNT + 1; i++) if (ord[i] == s_sysfilter) { cur = i; break; }
 	for (s = 0; s < GBA_CONSOLE_COUNT + 1; s++) {
@@ -1971,6 +1974,7 @@ int gba_snes_menu_run(const gba_rom_entry *roms, int nrom, int start_sel)
 	s_menu.console_logo[10] = snes_res_img(&s_pk, snes_hash("logo_pce"));
 	s_menu.console_logo[11] = snes_res_img(&s_pk, snes_hash("logo_pcecd"));
 	s_menu.console_logo[GBA_CONSOLE_NEO] = snes_res_img(&s_pk, snes_hash("logo_neo"));
+	s_menu.console_logo[GBA_CONSOLE_PS1] = snes_res_img(&s_pk, snes_hash("logo_ps1"));
 	snes_menu_set_themes(&s_menu, s_theme_n, s_theme_thumb, s_theme_cur);   /* Display: the Theme row */
 	s_menu.theme_beta = s_theme_beta;
 #if PICO_LINK

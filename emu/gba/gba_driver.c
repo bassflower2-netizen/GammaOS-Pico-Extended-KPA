@@ -2310,6 +2310,7 @@ void ayaneo_gba_fault_screen(const char *msg, unsigned pc, unsigned addr, unsign
 #include "core_file.h"
 #ifdef KONKR_KPA
 #include "../neo/geo_sd_run.h"
+#include "../ps1/ps1_sd_run.h"
 #include "../neo/geo_options.h"
 #endif
 extern const struct gba_core_exports *gba_core_load_file(fat_vol *v, const char *path);	/* gba_core_loader.c: from the card */
@@ -2479,6 +2480,7 @@ const char *gba_state_dir_of(int system)
 	/* Native Neo state files are hashed and mode-separated below this root.
 	 * Never offer a same-named Genesis state as a Neo suspend point. */
 	case GBA_CONSOLE_NEO: return "/states/neo";
+	case GBA_CONSOLE_PS1: return "/states/ps1"; /* external PS1 states not enabled */
 	default: return "/states/genesis";   /* Mega Drive, Master System, Game Gear, SG-1000 */
 	}
 }
@@ -3740,6 +3742,11 @@ static int emu_thread(void *arg)
 						continue;
 					}
 #ifdef KONKR_KPA
+					if (s_roms[sel].type == GBA_CONSOLE_PS1) {
+						ps1_sd_session(&s_sd_vol, &s_roms[sel]);
+						s_gpsp_dirty = 1;
+						continue;
+					}
 					if (s_roms[sel].type == GBA_CONSOLE_NEO) {
 						geo_sd_session(&s_sd_vol, &s_roms[sel], (unsigned)ayaneo_get_neo_mode());
 						s_gpsp_dirty = 1;
@@ -4231,6 +4238,11 @@ static int emu_thread(void *arg)
 							continue;
 						}
 #ifdef KONKR_KPA
+						if (s_roms[sel].type == GBA_CONSOLE_PS1) {
+							ps1_sd_session(&s_sd_vol, &s_roms[sel]);
+							s_gpsp_dirty = 1;
+							continue;
+						}
 						if (s_roms[sel].type == GBA_CONSOLE_NEO) {
 							geo_sd_session(&s_sd_vol, &s_roms[sel], (unsigned)ayaneo_get_neo_mode());
 							s_gpsp_dirty = 1;
