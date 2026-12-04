@@ -711,11 +711,13 @@ static void reject_restore(const struct snapshot_call *c, const void *record, si
 {
 	psxRegisters cpu = psxRegs; PcsxConfig cfg = Config; unsigned frame = frame_counter;
 	uint32_t ram = crc32(0, psxRegs.ptrs.psxM, 0x210000), hw = crc32(0, psxRegs.ptrs.psxH, 0x10000);
+	uint32_t rom = crc32(0, psxRegs.ptrs.psxR, 0x80000);
 	struct output_trace before = trace; unsigned notices = pcsx_probe_frame_counts.updates;
 	(void)c;
 	assert(pcsx_pico_snapshot_restore(record, bytes, scratch, scratch_bytes, id) == expected);
 	assert(!memcmp(&cpu, &psxRegs, sizeof(cpu)) && !memcmp(&cfg, &Config, sizeof(cfg)) && frame == frame_counter &&
 		ram == crc32(0, psxRegs.ptrs.psxM, 0x210000) && hw == crc32(0, psxRegs.ptrs.psxH, 0x10000) &&
+		rom == crc32(0, psxRegs.ptrs.psxR, 0x80000) &&
 		!memcmp(&before, &trace, sizeof(trace)) && notices == pcsx_probe_frame_counts.updates && !pcsx_pico_state_live());
 }
 static void compare_machine(const uint8_t *a, const uint8_t *b, size_t bytes)
@@ -771,6 +773,14 @@ static void snapshot_restore_test(const struct snapshot_call *c, unsigned pal, i
 	memcpy(bad, c->record, c->result); bad[c->result - 1] ^= 1;
 	reject_restore(c, bad, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_FORMAT);
 	unsigned cpu = snapshot_word(c->record + 116), mem = snapshot_word(c->record + 132);
+	/* A CRC-valid but foreign generated-ROM image cannot replace this live
+	 * HLE binding. A different live ROM also rejects without changing it. */
+	memcpy(bad, c->record, c->result); bad[mem + 0x220000 + 0x66000] ^= 0x80; repair_section(bad, 1);
+	assert(!pcsx_pico_snapshot_check(bad, c->result, &c->id));
+	reject_restore(c, bad, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_IDENTITY);
+	psxRegs.ptrs.psxR[0x66000] ^= 0x80;
+	reject_restore(c, c->record, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_IDENTITY);
+	psxRegs.ptrs.psxR[0x66000] ^= 0x80;
 	/* Independently typed Config/SIO fields with repaired checksums still
 	 * cannot contradict the saved card mask or serial HW image. */
 	memcpy(bad, c->record, c->result);

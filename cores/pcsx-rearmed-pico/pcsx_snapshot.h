@@ -32,7 +32,8 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
  * Success is NOT permission to restore arbitrary external bytes. */
 int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx_pico_snapshot_id *identity);
 /* Trusted record produced by this backend/build, same still-open selected CD,
- * current owned parked HLE machine with quiescent GPU and the same card slots.
+ * current owned parked HLE machine with quiescent GPU, the same generated ROM
+ * and the same card slots. A different saved/live ROM rejects without writes.
  * All records, identities, span leases, saved context and live bindings are
  * checked before the first write. Scratch has capture's size/alignment rules.
  * No output callback, guest execution, disk access, allocation or media rebind.

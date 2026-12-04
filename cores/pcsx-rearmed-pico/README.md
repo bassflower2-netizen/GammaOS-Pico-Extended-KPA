@@ -1882,6 +1882,31 @@ and [Neo Geo probes](https://github.com/bassflower2-netizen/GammaOS-Pico-Extende
 That parent is the fully green fallback for this machine-load integration.
 Its actual ARM/QEMU/native/firmware results follow the new development push.
 
+## Bind machine loads to the prepared HLE ROM
+
+The same-selection coordinator now additionally compares the entire saved 512 KiB
+generated ROM against the current prepared HLE ROM before the first destructive
+copy. A CRC-valid foreign ROM, or a different live ROM, returns IDENTITY while
+preserving CPU/Config, RAM/PIO/HW/ROM, callbacks and transport. In the pinned backend
+only cold HLE preparation creates that ROM; the desktop legacy freeze code stages
+state in ROM, but our typed participants deliberately never call that path. This
+binds a trusted same-session load to its actual prepared HLE context. It does not
+claim canonical semantic validation of externally supplied ROM/state bytes.
+
+All eight original FAT16/32 PAL/NTSC raw/cooked CUE machine fixtures now reject both
+saved-ROM and live-ROM mismatches, including a saved image with repaired CRCs that
+passes the nonmutating inspector. The full two-frame/pad/visible-pixel/nonzero-PCM
+replay, cold-failure cleanup and prior component suites remain enabled. The native
+ABI inventory, section layout, version, sizes and pending providers are unchanged.
+
+[02b7174](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/02b7174f3d98c7cde02732e200bd1c2247554ada)
+published the coordinator and passed the full local host/loader and production-link
+checks. GitHub had not created a run/check suite for that push when this follow-up
+was prepared, despite the active workflow and matching cores/** push filter. The
+fully green fallback remains 01dd160 and its linked firmware/Neo Geo runs above.
+First verify the actual new push runs and fix any concrete CI failure; then extend
+pending CD/MDEC/card-write replay and cross-device event validation as below.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,

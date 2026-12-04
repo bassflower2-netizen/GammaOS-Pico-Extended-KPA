@@ -258,6 +258,12 @@ int pcsx_pico_snapshot_restore(const void *buffer, size_t bytes, void *scratch, 
 	memcpy(&cd, section[8], sizeof(cd));
 	if (cd.boot_phase != PCSX_CD_BOOT_COMPLETE || pcsx_pico_cd_snapshot_compatible(section[8], n[8]))
 		return PCSX_SNAPSHOT_IDENTITY;
+	/* This same-selection contract does not generate/rebind another HLE ROM.
+	 * Only cold preparation writes the generated ROM in the pinned backend;
+	 * its legacy freeze staging is deliberately not used by our participants.
+	 * Bind the saved image to this already prepared machine before copying it. */
+	if (memcmp(psxRegs.ptrs.psxR, section[1] + HW_OFFSET + 0x10000, 0x80000))
+		return PCSX_SNAPSHOT_IDENTITY;
 	if (pcsx_pico_io_snapshot_bound(section[7], n[7])) return PCSX_SNAPSHOT_ARGUMENT;
 	if (!pcsx_pico_gpu_snapshot_ready() || !pcsx_pico_spu_snapshot_ready()) return PCSX_SNAPSHOT_BUSY;
 	/* The exclusive parked owner keeps source and native bindings stable from
