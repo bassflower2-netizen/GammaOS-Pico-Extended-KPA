@@ -39,6 +39,7 @@ static void worker_reentry(void)
     assert(ps1_worker_pause(1)==PS1_BLOB_BUSY && ps1_worker_present()==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_capture()==PS1_BLOB_BUSY && ps1_worker_snapshot_restore()==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_drop()==PS1_BLOB_BUSY && ps1_worker_card_save(0)==PS1_BLOB_BUSY);
+    assert(ps1_worker_identity(NULL)==PS1_BLOB_BUSY);
 }
 static void owner_excluded(void)
 {
@@ -65,6 +66,7 @@ static void reentry(void)
         assert(ps1_session_reset()==PS1_BLOB_BUSY && ps1_session_card_dirty()==PS1_BLOB_BUSY);
         assert(ps1_session_card_save(0)==PS1_BLOB_BUSY && ps1_session_snapshot_capture()==PS1_BLOB_BUSY);
         assert(ps1_session_snapshot_restore()==PS1_BLOB_BUSY && ps1_session_snapshot_drop()==PS1_BLOB_BUSY);
+        assert(ps1_session_identity(NULL)==PS1_BLOB_BUSY);
         return;
     }
 #endif
@@ -74,6 +76,7 @@ static void reentry(void)
     assert(api->snapshot_capture(NULL,0,NULL,0,NULL)==PS1_BLOB_BUSY);
     assert(api->snapshot_restore()==PS1_BLOB_BUSY && api->snapshot_drop()==PS1_BLOB_BUSY);
     assert(api->reset()==PS1_BLOB_BUSY);
+    assert(api->identity(NULL)==PS1_BLOB_BUSY);
 }
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
 {
@@ -353,6 +356,32 @@ static uint32_t fixture_crc(const void *p,unsigned n)
     for(unsigned i=0;i<n;i++) {c^=b[i];for(unsigned j=0;j<8;j++)c=(c>>1)^((c&1)?0xedb88320u:0);}
     return ~c;
 }
+static void identity_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av)
+{
+    struct ps1_blob_identity id={.size=sizeof(id)},previous,iso;
+    memset(&iso,0,sizeof iso);
+    assert(api->identity(&id)==PS1_BLOB_ARGUMENT);
+    const char *paths[]={"/roms/ps1/FLAT.EXE","/roms/ps1/BOOT.ISO","/roms/ps1/BOOT.CUE"};
+    for(unsigned pal=0;pal<2;pal++)for(unsigned kind=0;kind<3;kind++) {
+        for(unsigned again=0;again<2;again++) {
+            int rc=(kind?api->open_cd:api->open_exe)(v,paths[kind],m,av,pal,pal);assert(!rc);
+            id=(struct ps1_blob_identity){.size=sizeof(id)};
+            unsigned old_reads=reads,old_writes=writes;struct output_trace old_trace=trace;
+            assert(!api->identity(&id)&&id.format==PS1_BLOB_IDENTITY_FORMAT&&id.cd==(kind!=0)&&
+                id.region==pal&&id.fractional==pal&&!id.card_enabled);
+            assert(reads==old_reads&&writes==old_writes&&!memcmp(&old_trace,&trace,sizeof trace));
+            unsigned build=0,media=0;for(unsigned i=0;i<32;i++){build|=id.build[i];media|=id.media[i];}assert(build&&media);
+            if(again)assert(!memcmp(&id,&previous,sizeof id));else previous=id;
+            assert(api->identity((void *)v)==PS1_BLOB_ARGUMENT&&api->identity(m->cpu)==PS1_BLOB_ARGUMENT);
+            struct ps1_blob_identity bad=id;bad.size=0;
+            assert(api->identity(&bad)==PS1_BLOB_ARGUMENT&&bad.size==0);
+            assert(!api->close(0)&&api->identity(&id)==PS1_BLOB_ARGUMENT&&!memcmp(&id,&previous,sizeof id));
+        }
+        if(kind==1)iso=id;
+        if(kind==2)assert(!memcmp(&iso,&id,sizeof id));
+    }
+    puts("PS1 actual ABI 6 pointer-free identity: EXE/ISO/CUE, PAL/NTSC, no-I/O query, stable reopen and ISO/CUE equivalence passed");
+}
 static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av,
     const struct ps1_blob_requirements *r)
 {
@@ -381,6 +410,7 @@ static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const stru
         assert(used>1024*1024&&used<=r->snapshot_min);memcpy(copy,record,used);memcpy(before,m->cpu,r->cpu);
         assert(api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used)==PS1_BLOB_BUSY);
         assert(api->requirements((void *)record)==PS1_BLOB_ARGUMENT&&api->requirements((void *)work)==PS1_BLOB_ARGUMENT);
+        assert(api->identity((void *)record)==PS1_BLOB_ARGUMENT&&api->identity((void *)work)==PS1_BLOB_ARGUMENT);
         /* Repair both container CRCs after editing guest RAM: CRC-valid bytes
          * still lack the private capture's SHA-256 capability. */
         unsigned at=word(record+112+16+4),n=word(record+112+16+8);assert(at+n<=used&&n>0x19000);
@@ -571,6 +601,8 @@ static int case_begin(const struct ps1_session_request *q)
 #define CASE_ZERO(name) static int case_##name(void) {return worker_mode ? ps1_worker_##name() : ps1_session_##name();}
 CASE_ZERO(retained) CASE_ZERO(reset) CASE_ZERO(card_dirty)
 CASE_ZERO(snapshot_capture) CASE_ZERO(snapshot_restore) CASE_ZERO(snapshot_drop)
+static int case_identity(struct ps1_blob_identity *id)
+{return worker_mode?ps1_worker_identity(id):ps1_session_identity(id);}
 static int case_frame(uint16_t a,uint16_t b) {return worker_mode ? ps1_worker_frame(a,b) : ps1_session_frame(a,b);}
 static int case_end(uint32_t discard) {return worker_mode ? ps1_worker_end(discard) : ps1_session_end(discard);}
 static int case_card_save(uint32_t slot) {return worker_mode ? ps1_worker_card_save(slot) : ps1_session_card_save(slot);}
@@ -622,6 +654,11 @@ static void owner_tests(fat_vol *v)
     for(unsigned pal=0;pal<2;pal++) {
         q.path="/roms/ps1/FLAT.EXE";q.cd=0;q.region=q.fractional=pal;
         assert(!case_begin(&q));owner_excluded();
+        struct ps1_blob_identity id={.size=sizeof(id)};
+        unsigned query_reads=reads,query_writes=writes;
+        assert(!case_identity(&id)&&id.cd==0&&id.region==pal&&id.fractional==pal&&id.card_enabled==3);
+        assert(reads==query_reads&&writes==query_writes);
+        assert(case_identity(reserved)==PS1_BLOB_ARGUMENT&&case_identity((void *)v)==PS1_BLOB_ARGUMENT);
         for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
         if(worker_mode) {
             assert(hardware_fps==ps1_video_fps_milli(pal,pal));
@@ -692,10 +729,12 @@ int main(int argc,char **argv)
     FILE *f=fopen(argv[2],"rb");assert(f);assert(!fseek(f,0,SEEK_END));long bytes=ftell(f);assert(bytes>20);rewind(f);
     void *blob=malloc((size_t)bytes);assert(blob&&fread(blob,1,(size_t)bytes,f)==(size_t)bytes);assert(!fclose(f));
     assert(!fat_wr_mkpath(&v,"/cores"));
-    /* Old ABI images cannot be admitted with a missing reset function slot. */
-    put32((uint8_t *)blob+4,4);
-    assert(!fat_wr_put(&v,"/cores",delivered_name,blob,(uint32_t)bytes));
-    assert(ps1_core_check(&v)==CORE_FILE_HEADER);
+    /* Retain ABI 4 rejection; ABI 5 lacks the new identity function slot. */
+    for(unsigned old=4;old<=5;old++) {
+        put32((uint8_t *)blob+4,old);
+        assert(!fat_wr_put(&v,"/cores",delivered_name,blob,(uint32_t)bytes));
+        assert(ps1_core_check(&v)==CORE_FILE_HEADER);
+    }
     put32((uint8_t *)blob+4,PS1_BLOB_VERSION);
     assert(!fat_wr_put(&v,"/cores",delivered_name,blob,(uint32_t)bytes));free(blob);
     assert(ps1_core_check(NULL)==CORE_FILE_NO_CARD);
@@ -720,6 +759,7 @@ int main(int argc,char **argv)
         for(unsigned i=0;i<4;i++) {free(raw[i]);}
         free(heap_raw);assert(!fclose(disk));return 0;
     }
+    identity_tests(&v,&m,&av);
     assert(api->frame(0,0)==PS1_BLOB_ARGUMENT);
     struct ps1_blob_memory bad=m;bad.gpu=m.cpu;
     assert(api->open_exe(&v,"/roms/ps1/FLAT.EXE",&bad,&av,0,0)==PS1_BLOB_ARGUMENT);

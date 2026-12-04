@@ -58,7 +58,8 @@ static void bind_identity(const char *name,const fat_file *file,uint32_t region,
 }
 #ifdef PCSX_BLOB_NEWLIB
 extern void __libc_init_array(void);
-typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 60 &&
+typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 64 &&
+    sizeof(struct ps1_blob_identity) == 88 &&
     sizeof(struct ps1_blob_host) == 24 && sizeof(struct ps1_blob_memory) == 52 &&
     sizeof(struct ps1_blob_requirements) == 36 && PS1_BLOB_CARD_BYTES == PCSX_CARD_BYTES) ? 1 : -1];
 int fat_wr_put(fat_vol *v, const char *d, const char *n, const void *p, uint32_t bytes)
@@ -89,6 +90,17 @@ static int32_t requirements(struct ps1_blob_requirements *r)
         pcsx_pico_gpu_bytes(), pcsx_pico_bios_bytes(), 65536, PS1_BLOB_CARD_WORK_BYTES,
         PCSX_SNAPSHOT_MIN_BYTES, pcsx_pico_snapshot_scratch_bytes()};
     return 0;
+}
+static int32_t identity(struct ps1_blob_identity *out)
+{
+    if(busy)return PS1_BLOB_BUSY;
+    if(!opened || failed || ((uintptr_t)out&3u) || !external(out,sizeof(*out)) ||
+       out->size!=sizeof(*out))return PS1_BLOB_ARGUMENT;
+    struct ps1_blob_identity id={.size=sizeof(id),.format=PS1_BLOB_IDENTITY_FORMAT,
+        .cd=(uint32_t)session_cd,.region=session_region,.fractional=session_fractional,
+        .card_enabled=memory.card_enabled};
+    memcpy(id.build,build_id,sizeof id.build);memcpy(id.media,session_content,sizeof id.media);
+    *out=id;return 0;
 }
 static int32_t init(void *heap, uint32_t n, const struct ps1_blob_host *h)
 {
@@ -325,5 +337,5 @@ static int32_t frame(uint16_t a, uint16_t b)
     failed=rc!=0; busy=0;
     return rc ? PS1_BLOB_ENGINE : 0;
 }
-static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine,open_cd,card_dirty,card_save,snapshot_capture,snapshot_restore,snapshot_drop,reset};
+static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine,open_cd,card_dirty,card_save,snapshot_capture,snapshot_restore,snapshot_drop,reset,identity};
 const struct ps1_blob_exports *ps1_blob_entry(void) { return &api; }

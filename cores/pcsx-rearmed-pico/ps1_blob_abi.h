@@ -3,7 +3,7 @@
 #define PICO_PS1_BLOB_ABI_H
 #include <stdint.h>
 #define PS1_BLOB_MAGIC 0x31585350u /* PSX1 */
-#define PS1_BLOB_VERSION 5u
+#define PS1_BLOB_VERSION 6u
 #define PS1_BLOB_VMA 0x4f000000u
 #define PS1_BLOB_SLOT_BYTES 0x01000000u
 #define PS1_BLOB_CARD_BYTES (128u * 1024u)
@@ -21,6 +21,15 @@ struct ps1_blob_host {
     int32_t (*mkpath)(void *volume, const char *);
 };
 struct ps1_blob_requirements { uint32_t size, cpu, spu, gpu, font, heap_min, card_work, snapshot_min, snapshot_work; };
+#define PS1_BLOB_IDENTITY_FORMAT 1u
+/* Pointer-free launch metadata, not an external-state authorization token.
+ * Media is the complete-content/normalized-TOC digest; build is the actual
+ * object/source identity. No FAT/path, live pointer or session generation.
+ * card_enabled identifies slots, not their mutable contents/revisions. */
+struct ps1_blob_identity {
+    uint32_t size, format, cd, region, fractional, card_enabled;
+    uint8_t build[32], media[32];
+};
 struct ps1_blob_memory {
     uint32_t size;
     void *cpu; uint32_t cpu_bytes;
@@ -42,7 +51,7 @@ struct ps1_blob_av {
     void (*video)(void *, const struct ps1_blob_frame *);
     void (*audio)(void *, const int16_t *, uint32_t);
 };
-/* Version 5 adds checked cold reset of the retained EXE/CD selection and timing.
+/* Version 6 adds checked pointer-free launch identity for the owned firmware.
  * Region is explicit (0 NTSC, 1 PAL); no live clock/region switching occurs.
  * External/reopened-media machine states are not exposed by this boundary.
  * Caller retains distinct aligned arenas, FAT volume and callback contexts.
@@ -87,6 +96,11 @@ struct ps1_blob_exports {
      * incomplete cleanup retains a failed lease requiring close, never frames.
      * Does not save/discard dirty cards, run game frames or reinitialize heap. */
     int32_t (*reset)(void);
+    /* Healthy parked session, disjoint caller output with size initialized.
+     * No I/O, allocation, callbacks, guest execution or media rehash. Output
+     * publishes only on success. Old snapshot generation fences stay private;
+     * this query does not enable reopened/external record restoration. */
+    int32_t (*identity)(struct ps1_blob_identity *);
 };
 typedef const struct ps1_blob_exports *(*ps1_blob_entry_fn)(void);
 const struct ps1_blob_exports *ps1_blob_entry(void);

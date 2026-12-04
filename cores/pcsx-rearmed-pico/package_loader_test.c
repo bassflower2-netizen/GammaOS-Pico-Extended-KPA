@@ -39,6 +39,9 @@ int main(int argc,char **argv)
     assert(rc==CORE_FILE_MISSING);
     assert(!fat_wr_put(&v,"/cores",leaf,bytes,(uint32_t)end));
     assert(ps1_core_check(&v)==CORE_FILE_HEADER);
+    bytes[4]=5;
+    assert(!fat_wr_put(&v,"/cores",leaf,bytes,(uint32_t)end));
+    assert(ps1_core_check(&v)==CORE_FILE_HEADER);
     memcpy(bytes+4,version,4);
     assert(!fat_wr_put(&v,"/cores",leaf,bytes,(uint32_t)end));
     assert(ps1_core_check(&v)==CORE_FILE_OK);

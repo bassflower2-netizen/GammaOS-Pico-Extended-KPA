@@ -49,6 +49,11 @@ int ps1_session_begin_owned(const struct ps1_session_request *, const struct ps1
 int ps1_session_retained(void);
 /* Owned RGB565 canvas. Never retain after successful end. No writes here. */
 int ps1_session_video_buffer(uint16_t **, uint32_t *);
+/* Verified active launch identity, queried on the owned worker. Initialize
+ * size; output must exclude the arena/overlay/session metadata. No I/O or
+ * writes on failure. Identity drift parks the session until end. Slot masks
+ * do not identify card contents; external state/rebind is still unsupported. */
+int ps1_session_identity(struct ps1_blob_identity *);
 int ps1_session_frame(uint16_t, uint16_t);
 int ps1_session_reset(void);
 int ps1_session_card_dirty(void);

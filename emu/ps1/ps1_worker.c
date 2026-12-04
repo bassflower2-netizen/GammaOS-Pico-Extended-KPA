@@ -3,13 +3,14 @@
 #include "../gba/emu_stack.h"
 #include <kernel/event.h>
 #include <string.h>
-enum { BEGIN=1,FRAME,PAUSE,PRESENT,RESET,DIRTY,SAVE,CAPTURE,RESTORE,DROP,RETAINED,END };
+enum { BEGIN=1,FRAME,PAUSE,PRESENT,RESET,DIRTY,SAVE,CAPTURE,RESTORE,DROP,RETAINED,END,IDENTITY };
 static thread_t *worker;
 static event_t kick,done;
 static int requested,unavailable;
 static struct {
     int command,result; uint32_t argument;
     uint16_t pads[2]; struct ps1_launch launch; char path[512];
+    struct ps1_blob_identity *identity_out;
 } request;
 static int run(void *context)
 {
@@ -23,6 +24,7 @@ static int run(void *context)
         case PAUSE: rc=ps1_lk_pause(request.argument); break;
         case PRESENT: rc=ps1_lk_present(); break;
         case RESET: rc=ps1_session_reset(); if (!rc) ps1_lk_invalidate(); break;
+        case IDENTITY:rc=ps1_session_identity(request.identity_out);break;
         case DIRTY: rc=ps1_session_card_dirty(); break;
         case SAVE: rc=ps1_session_card_save(request.argument); break;
         case CAPTURE: rc=ps1_session_snapshot_capture(); break;
@@ -36,13 +38,16 @@ static int run(void *context)
     }
     return 0;
 }
-static int call(int command,const struct ps1_launch *launch,uint32_t argument,uint16_t a,uint16_t b)
+static int call(int command,const struct ps1_launch *launch,uint32_t argument,uint16_t a,uint16_t b,struct ps1_blob_identity *identity)
 {
     enter_critical_section();
     if (requested) { exit_critical_section(); return PS1_BLOB_BUSY; }
     requested=1; exit_critical_section();
     int rc=PS1_BLOB_ENGINE;
     if (unavailable) goto finish;
+    if(command==IDENTITY && (!identity || ((uintptr_t)identity&3u))) {
+        rc=PS1_BLOB_ARGUMENT;goto finish;
+    }
     if (command==BEGIN) {
         if (!launch || !launch->volume || !launch->volume->mounted || !launch->path ||
             launch->cd>1 || launch->region>1 || launch->fractional>1 || launch->card_enabled>3 ||
@@ -63,21 +68,24 @@ static int call(int command,const struct ps1_launch *launch,uint32_t argument,ui
         if (thread_resume(worker)) { unavailable=1; goto finish; }
     }
     request.command=command; request.argument=argument; request.pads[0]=a; request.pads[1]=b;
+    request.identity_out=identity;
     event_signal(&kick,false);
     while (event_wait(&done)) {} /* events live for the complete boot, never destroyed */
     rc=request.result;
 finish:
+    request.identity_out=0;
     enter_critical_section(); requested=0; exit_critical_section(); return rc;
 }
-int ps1_worker_begin(const struct ps1_launch *q) { return call(BEGIN,q,0,0,0); }
-int ps1_worker_frame(uint16_t a,uint16_t b) { return call(FRAME,0,0,a,b); }
-int ps1_worker_pause(uint32_t on) { return call(PAUSE,0,on,0,0); }
-int ps1_worker_present(void) { return call(PRESENT,0,0,0,0); }
-int ps1_worker_reset(void) { return call(RESET,0,0,0,0); }
-int ps1_worker_card_dirty(void) { return call(DIRTY,0,0,0,0); }
-int ps1_worker_card_save(uint32_t slot) { return call(SAVE,0,slot,0,0); }
-int ps1_worker_snapshot_capture(void) { return call(CAPTURE,0,0,0,0); }
-int ps1_worker_snapshot_restore(void) { return call(RESTORE,0,0,0,0); }
-int ps1_worker_snapshot_drop(void) { return call(DROP,0,0,0,0); }
-int ps1_worker_retained(void) { return call(RETAINED,0,0,0,0); }
-int ps1_worker_end(uint32_t discard) { return call(END,0,discard,0,0); }
+int ps1_worker_begin(const struct ps1_launch *q) { return call(BEGIN,q,0,0,0,0); }
+int ps1_worker_frame(uint16_t a,uint16_t b) { return call(FRAME,0,0,a,b,0); }
+int ps1_worker_pause(uint32_t on) { return call(PAUSE,0,on,0,0,0); }
+int ps1_worker_present(void) { return call(PRESENT,0,0,0,0,0); }
+int ps1_worker_reset(void) { return call(RESET,0,0,0,0,0); }
+int ps1_worker_card_dirty(void) { return call(DIRTY,0,0,0,0,0); }
+int ps1_worker_card_save(uint32_t slot) { return call(SAVE,0,slot,0,0,0); }
+int ps1_worker_snapshot_capture(void) { return call(CAPTURE,0,0,0,0,0); }
+int ps1_worker_snapshot_restore(void) { return call(RESTORE,0,0,0,0,0); }
+int ps1_worker_snapshot_drop(void) { return call(DROP,0,0,0,0,0); }
+int ps1_worker_retained(void) { return call(RETAINED,0,0,0,0,0); }
+int ps1_worker_end(uint32_t discard) { return call(END,0,discard,0,0,0); }
+int ps1_worker_identity(struct ps1_blob_identity *id) { return call(IDENTITY,0,0,0,0,id); }

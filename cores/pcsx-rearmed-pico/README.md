@@ -1,15 +1,54 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked CI-green fallback is
-[`3aebad0bf46b7ef7216d1b92c7a37599182baf7f`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/3aebad0bf46b7ef7216d1b92c7a37599182baf7f).
-[Extended run 47435675271](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47435675271)
-passed all three PS1 host/ARM/native profiles, embedded native Geolith probes,
-full firmware, original cores, input sanitizers and both generated menu themes.
-Its [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47435675271/artifacts/15896076988)
-contains 42,600,634 bytes. Preserve this point while the linear media-read
-correction completes fresh CI. No hardware/game compatibility result is implied.
+[`ab4dbea23a94f2dbdb2f094873264226948ab155`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/ab4dbea23a94f2dbdb2f094873264226948ab155).
+[Extended run 47439103971](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47439103971)
+passed all three PS1 host/ARM/native profiles, the 8 MiB linear-read/fragmentation
+regressions, embedded Geolith probes, full firmware, original cores, input
+sanitizers and both generated menu themes. Its
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47439103971/artifacts/15898382827)
+contains 42,601,648 bytes. Preserve this point while the ABI 6 firmware identity
+integration completes fresh CI. No hardware/game compatibility result is implied.
 
 ## Production integration
+
+### Firmware-owned launch identity, ABI 6
+
+The loaded core now exports `identity`, a read-only query for the actual
+production object/source build digest, complete media-content/TOC digest,
+EXE/CD mode, region, fractional clock and enabled card-slot mask. The 88-byte
+format-1 structure has fixed-width fields and no pointers, FAT placement, path,
+or session generation. It can be compared across an identical reopen; the
+private generation-bound snapshot identity and trusted-record SHA-256 capability
+remain unchanged. This metadata is not permission to restore an external file.
+Card-slot masks do not identify card image contents or revision history.
+
+The firmware session obtains this identity after open and verifies its format,
+nonzero digests and exact launch options before publishing an active machine.
+A failed identity admission follows the existing checked cleanup/retained-owner
+path. The session checks for drift before snapshot capture/restore and after a
+successful cold reset. Drift returns CHANGED, parks frames and retains ownership
+until successful close. Query outputs publish only on success and must exclude
+the core overlay, arena, session metadata, volume and retained callback contexts.
+The reusable worker dispatches this query on its existing guarded stack; the
+caller's output stays live until Done, and all callback reentry remains BUSY.
+The query performs no media read, guest frame, allocation, writer call or AV.
+
+This is ABI 6: the ARM32 export table is now 64 bytes, with an appended checked
+identity function. The blob header/linker, native builder, exact firmware loader,
+SD packager and generated package/native regressions agree on version 6. The
+previous ABI 4 rejection is retained and ABI 5 is explicitly rejected as well.
+The existing package basename, original cores and every previous test/timeout
+remain unchanged. Local strict session, guarded-worker/pacing/video and actual
+FAT16/32 package checks pass. Native CI also exercises the real query across
+EXE/ISO/CUE and PAL/NTSC, repeated reopen, ISO/CUE equivalence, no-I/O publication,
+lease alias rejection and the actual owner/worker path.
+
+Next: verify all native and full firmware jobs, then implement the separately
+validated reopened-media state/rebind coordinator using this real launch
+identity, explicit card image/revision binding and mutation preflight. Only then
+expose PS1 manual files and separate automatic suspend/resume persistence.
+Saturn and the consolidated software candidate/download/recovery guide follow.
 
 ### Linear whole-source reads on real FAT chains
 
@@ -60,7 +99,8 @@ reopen. The old machine/capsule is already invalidated, not resumable. Firmware
 retains ownership until close, and the menu offers recovery rather than guest
 frames after this failure. A normal reopen with identical bytes/layout remains
 valid even when FAT descriptors differ. Initial invalid-media failures keep the
-existing ENGINE classification. The public export layout remains ABI 5.
+existing ENGINE classification. ABI 6 retains this reset/snapshot contract and
+appends the read-only firmware identity query described above.
 
 Long reads issue an output-free zero-length stdout callback after each chunk.
 The KPA host services its watchdog on these synchronous heartbeats, still on

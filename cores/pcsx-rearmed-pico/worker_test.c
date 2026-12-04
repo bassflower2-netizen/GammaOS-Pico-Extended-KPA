@@ -7,6 +7,7 @@
 #include <string.h>
 static unsigned held,paused,dirty,captured,frames,presents;
 static int close_error;
+static struct ps1_blob_identity launch_id;
 static void reentry(void)
 {
     ps1_test_worker_require_current();
@@ -16,12 +17,16 @@ static void reentry(void)
     assert(ps1_worker_pause(1)==PS1_BLOB_BUSY && ps1_worker_present()==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_capture()==PS1_BLOB_BUSY && ps1_worker_snapshot_restore()==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_drop()==PS1_BLOB_BUSY && ps1_worker_card_save(0)==PS1_BLOB_BUSY);
+    assert(ps1_worker_identity(0)==PS1_BLOB_BUSY);
 }
 int ps1_lk_begin(const struct ps1_launch *q)
 {
     reentry();if(held)return PS1_BLOB_BUSY;
     assert(q->volume->mounted && !strcmp(q->path,"/roms/ps1/TEST.EXE") && q->region==1 && q->fractional==1);
-    held=1;dirty=q->card_create;paused=captured=0;return 0;
+    held=1;dirty=q->card_create;paused=captured=0;
+    launch_id=(struct ps1_blob_identity){.size=sizeof(launch_id),.format=PS1_BLOB_IDENTITY_FORMAT,
+        .cd=q->cd,.region=q->region,.fractional=q->fractional,.card_enabled=q->card_enabled};
+    memset(launch_id.build,0x61,32);memset(launch_id.media,0x72,32);return 0;
 }
 int ps1_lk_frame(uint16_t a,uint16_t b)
 {reentry();assert(a==0x1018 && b==0x2020);if(!held)return PS1_BLOB_ARGUMENT;if(paused)return PS1_BLOB_BUSY;++frames;return 0;}
@@ -42,6 +47,8 @@ int ps1_session_reset(void) {reentry();if(!held)return PS1_BLOB_ARGUMENT;if(dirt
 int ps1_session_snapshot_capture(void) {reentry();if(!held)return PS1_BLOB_ARGUMENT;if(captured)return PS1_BLOB_BUSY;captured=1;return 0;}
 int ps1_session_snapshot_restore(void) {reentry();return held && captured ? 0 : PS1_BLOB_ARGUMENT;}
 int ps1_session_snapshot_drop(void) {reentry();captured=0;return held ? 0 : PS1_BLOB_ARGUMENT;}
+int ps1_session_identity(struct ps1_blob_identity *out)
+{reentry();if(!held||!out||out->size!=sizeof(*out))return PS1_BLOB_ARGUMENT;*out=launch_id;return 0;}
 int main(int argc,char **argv)
 {
     assert(argc==2);fat_vol v={.mounted=1};char path[64]="/roms/ps1/TEST.EXE";
@@ -55,6 +62,9 @@ int main(int argc,char **argv)
         puts("PS1 worker failed-resume stack retained without unsafe reuse passed");return 0;
     } else assert(!strcmp(argv[1],"normal"));
     assert(!ps1_worker_begin(&q));path[0]='X';
+    struct ps1_blob_identity id={.size=sizeof(id)};assert(!ps1_worker_identity(&id));
+    assert(!memcmp(&id,&launch_id,sizeof id));
+    id.size=0;assert(ps1_worker_identity(&id)==PS1_BLOB_ARGUMENT&&id.size==0);id=launch_id;
     assert(ps1_worker_retained()==1 && ps1_worker_end(0)==PS1_BLOB_DIRTY);
     assert(!ps1_worker_snapshot_capture() && ps1_worker_snapshot_capture()==PS1_BLOB_BUSY);
     assert(ps1_worker_reset()==PS1_BLOB_DIRTY && !ps1_worker_snapshot_restore());
@@ -68,6 +78,8 @@ int main(int argc,char **argv)
     close_error=0;assert(!ps1_worker_end(1) && !ps1_worker_retained());
     q.card_create=q.card_enabled=0;assert(!ps1_worker_begin(&q) && !ps1_worker_frame(0x1018,0x2020));
     assert(!ps1_worker_end(0) && !ps1_worker_retained() && ps1_test_thread_starts==1);
+    struct ps1_blob_identity saved=id;
+    assert(ps1_worker_identity(&id)==PS1_BLOB_ARGUMENT&&!memcmp(&id,&saved,sizeof id));
     printf("PS1 reusable guarded-stack Kick/Done command/reentry/dirty-close/cleanup-failure/menu-pause lifecycle passed: %s\n",argv[1]);
     return 0;
 }

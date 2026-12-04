@@ -13,6 +13,8 @@ static unsigned reservations,loads,inits,opens,closes,frames,releases,prepares;
 static int prepare_error;
 static int critical_depth,unavailable,load_error,requirements_error,init_error,open_error,close_error,frame_error,save_error;
 static unsigned dirty,captured;
+static int identity_mode;
+static struct ps1_blob_identity launch_id;
 static struct ps1_blob_requirements needs={sizeof(needs),4096,1024,4096,1024,65536,
     PS1_BLOB_CARD_WORK_BYTES,8192,4096};
 void enter_critical_section(void) { assert(critical_depth++==0); }
@@ -30,6 +32,7 @@ static void reentry(void)
     assert(ps1_session_card_save(0)==PS1_BLOB_BUSY && ps1_session_snapshot_capture()==PS1_BLOB_BUSY);
     assert(ps1_session_snapshot_restore()==PS1_BLOB_BUSY && ps1_session_snapshot_drop()==PS1_BLOB_BUSY);
     assert(ps1_session_video_buffer(0,0)==PS1_BLOB_BUSY);
+    assert(ps1_session_identity(0)==PS1_BLOB_BUSY);
 }
 static void before_release(void *context) {assert(context==&releases);reentry();++releases;}
 static int after_acquire(void *context) {assert(context==&releases);reentry();++prepares;return prepare_error;}
@@ -49,7 +52,11 @@ static int32_t open_machine(void *v,const char *path,const struct ps1_blob_memor
     assert(!((uintptr_t)m->cpu&63u) && !((uintptr_t)m->gpu&63u));
     if (m->card_enabled) assert(m->card_work && m->card_work_bytes==PS1_BLOB_CARD_WORK_BYTES);
     else assert(!m->card_work && !m->card_work_bytes && !m->card_create);
-    dirty=m->card_create;captured=0;++opens;return open_error;
+    dirty=m->card_create;captured=0;
+    launch_id=(struct ps1_blob_identity){.size=sizeof(launch_id),.format=PS1_BLOB_IDENTITY_FORMAT,
+        .cd=0,.region=region,.fractional=fractional,.card_enabled=m->card_enabled};
+    memset(launch_id.build,0x41,32);memset(launch_id.media,0x52,32);
+    ++opens;return open_error;
 }
 static int32_t frame(uint16_t a,uint16_t b) { (void)a;(void)b;reentry();++frames;return frame_error; }
 static int32_t close_machine(uint32_t discard)
@@ -70,8 +77,17 @@ static int32_t capture(void *record,uint32_t bytes,void *work,uint32_t work_byte
 static int32_t restore(void) {reentry();return captured ? 0 : PS1_BLOB_ARGUMENT;}
 static int32_t drop(void) {reentry();captured=0;return 0;}
 static int32_t reset(void) {reentry();if(dirty)return PS1_BLOB_DIRTY;captured=0;return 0;}
+static int32_t identity(struct ps1_blob_identity *out)
+{
+    reentry();assert(out&&out->size==sizeof(*out));*out=launch_id;
+    if(identity_mode==1)out->media[0]^=1;
+    if(identity_mode==2)out->region^=1;
+    if(identity_mode==3)out->format++;
+    if(identity_mode==4)memset(out->media,0,32);
+    return 0;
+}
 static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),
-    requirements,init,open_machine,frame,close_machine,open_machine,card_dirty,card_save,capture,restore,drop,reset};
+    requirements,init,open_machine,frame,close_machine,open_machine,card_dirty,card_save,capture,restore,drop,reset,identity};
 const struct ps1_blob_exports *ps1_core_load(fat_vol *v,int *error)
 {reentry();assert(v->mounted);++loads;*error=load_error;return load_error ? 0 : &api;}
 static void fatal(void *ctx,int32_t error) {(void)ctx;(void)error;abort();}
@@ -157,7 +173,26 @@ int main(void)
     assert(ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT);close_error=0;assert(!ps1_session_end(0));released();
     q.card_enabled=q.card_create=0;assert(!ps1_kpa_begin(&q));frame_error=PS1_BLOB_ENGINE;
     assert(ps1_session_frame(0,0)==PS1_BLOB_ENGINE && ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT);excluded();
-    assert(!ps1_session_end(1) && !ps1_session_end(1));released();assert(releases==prepares && prepares==loads+1);free(arena);
+    assert(!ps1_session_end(1) && !ps1_session_end(1));released();assert(releases==prepares && prepares==loads+1);
+    frame_error=0;
+    for(identity_mode=2;identity_mode<=4;identity_mode++) {
+        assert(ps1_kpa_begin(&q)==PS1_BLOB_CHANGED);released();
+    }
+    identity_mode=0;assert(!ps1_kpa_begin(&q));
+    struct ps1_blob_identity id={.size=sizeof(id)},saved_id;
+    assert(!ps1_session_identity(&id)&&!memcmp(&id,&launch_id,sizeof id));saved_id=id;
+    assert(ps1_session_identity(arena)==PS1_BLOB_ARGUMENT);
+    assert(ps1_session_identity((void *)&volume)==PS1_BLOB_ARGUMENT);
+    id.size=0;assert(ps1_session_identity(&id)==PS1_BLOB_ARGUMENT&&id.size==0);id=saved_id;
+    identity_mode=1;assert(ps1_session_identity(&id)==PS1_BLOB_CHANGED&&!memcmp(&id,&saved_id,sizeof id));
+    assert(ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT&&!ps1_session_end(0));released();
+    identity_mode=0;assert(!ps1_kpa_begin(&q));identity_mode=1;
+    assert(ps1_session_snapshot_capture()==PS1_BLOB_CHANGED&&!captured);
+    assert(!ps1_session_end(0));released();
+    identity_mode=0;assert(!ps1_kpa_begin(&q)&&!ps1_session_snapshot_capture());identity_mode=1;
+    assert(ps1_session_snapshot_restore()==PS1_BLOB_CHANGED&&captured);
+    assert(!ps1_session_end(0));released();free(arena);
+    puts("PS1 session launch identity validation, copy publication, drift parking and pre-snapshot rejection passed");
     printf("PS1 KPA shared arena partition/competitor exclusion/dirty-close/failed-cleanup/reentry passed: loads=%u opens=%u closes=%u frames=%u\n",loads,opens,closes,frames);
     return 0;
 }

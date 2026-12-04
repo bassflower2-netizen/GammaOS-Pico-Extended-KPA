@@ -6,6 +6,9 @@ static struct {
     const struct ps1_blob_exports *api;
     struct ps1_session_owner owner;
     struct ps1_session_memory memory;
+    struct ps1_blob_identity identity;
+    fat_vol *volume;
+    void *host_context,*av_context;
     void *arena; uint32_t arena_bytes;
     void (*before_release)(void *);
     void *release_context;
@@ -74,6 +77,24 @@ static int selected_path(const char *p, uint32_t cd, char name[512])
     return ext && (cd ? (fat_name_eq(ext,".iso") || fat_name_eq(ext,".bin") || fat_name_eq(ext,".cue"))
                                   : fat_name_eq(ext,".exe"));
 }
+static int identity_valid(const struct ps1_blob_identity *id)
+{
+    unsigned build=0,media=0;
+    for(unsigned i=0;i<32;i++){build|=id->build[i];media|=id->media[i];}
+    return id->size==sizeof(*id) && id->format==PS1_BLOB_IDENTITY_FORMAT &&
+        id->cd<=1 && id->region<=1 && id->fractional<=1 && id->card_enabled<=3 && build && media;
+}
+/* Caller holds session.busy; no caller output is touched until all checks pass. */
+static int identity_check(struct ps1_blob_identity *out)
+{
+    struct ps1_blob_identity id={.size=sizeof(id)};
+    int rc=session.api->identity(&id);if(rc)return rc;
+    if(!identity_valid(&id) || memcmp(&id,&session.identity,sizeof id)) {
+        session.failed=1;return PS1_BLOB_CHANGED;
+    }
+    if(out)*out=id;
+    return 0;
+}
 /* busy stays set through the owner's release callback. */
 static void release(void)
 {
@@ -83,6 +104,8 @@ static void release(void)
     session.api=0; session.held=session.active=session.failed=0;
     session.arena=0; session.arena_bytes=0;
     memset(&session.memory,0,sizeof(session.memory)); memset(&session.owner,0,sizeof(session.owner));
+    memset(&session.identity,0,sizeof(session.identity));
+    session.volume=0;session.host_context=session.av_context=0;
 }
 int ps1_session_begin_owned(const struct ps1_session_request *request, const struct ps1_session_owner *owner)
 {
@@ -113,6 +136,7 @@ int ps1_session_begin_owned(const struct ps1_session_request *request, const str
         (q.volume->ctx && !outside(arena,bytes,q.volume->ctx,1)) || !q.volume->mounted) goto done;
     session.before_release=q.before_release; session.release_context=q.lifecycle_context;
     session.arena=arena; session.arena_bytes=bytes;
+    session.volume=q.volume;session.host_context=q.host.context;session.av_context=q.av.context;
     if (q.after_acquire) { rc=q.after_acquire(q.lifecycle_context); if (rc) goto done; }
     session.api=ps1_core_load(q.volume,&rc);
     if (!session.api) { if (!rc) rc=CORE_FILE_REJECTED; goto done; }
@@ -130,6 +154,13 @@ int ps1_session_begin_owned(const struct ps1_session_request *request, const str
     rc=session.api->init(session.memory.heap,session.memory.heap_bytes,&q.host);
     if (!rc) rc=(q.cd ? session.api->open_cd : session.api->open_exe)
         (q.volume,name,&m,&q.av,q.region,q.fractional);
+    if(!rc) {
+        struct ps1_blob_identity id={.size=sizeof(id)};
+        rc=session.api->identity(&id);
+        if(!rc && (!identity_valid(&id) || id.cd!=q.cd || id.region!=q.region ||
+            id.fractional!=q.fractional || id.card_enabled!=q.card_enabled))rc=PS1_BLOB_CHANGED;
+        if(!rc)session.identity=id;
+    }
     if (rc) {
         /* Discard only the incomplete failed launch, never an active game.
          * Failed cleanup retains all memory and the owner's admission. */
@@ -160,10 +191,24 @@ int ps1_session_frame(uint16_t a, uint16_t b)
     int rc=ready(); if (rc) return rc;
     session.busy=1; rc=session.api->frame(a,b); if (rc) session.failed=1; session.busy=0; return rc;
 }
+int ps1_session_identity(struct ps1_blob_identity *out)
+{
+    int rc=ready();if(rc)return rc;
+    if(((uintptr_t)out&3u) || !outside(session.arena,session.arena_bytes,out,sizeof(*out)) ||
+       !apart((uintptr_t)&session,sizeof(session),(uintptr_t)out,sizeof(*out)) ||
+       !apart((uintptr_t)session.volume,sizeof(*session.volume),(uintptr_t)out,sizeof(*out)))return PS1_BLOB_ARGUMENT;
+    const void *contexts[]={session.host_context,session.av_context,session.volume->ctx,
+        session.owner.context,session.release_context};
+    for(unsigned i=0;i<sizeof(contexts)/sizeof(contexts[0]);i++)
+        if(contexts[i] && !apart((uintptr_t)contexts[i],1,(uintptr_t)out,sizeof(*out)))return PS1_BLOB_ARGUMENT;
+    if(out->size!=sizeof(*out))return PS1_BLOB_ARGUMENT;
+    session.busy=1;rc=identity_check(out);session.busy=0;return rc;
+}
 int ps1_session_reset(void)
 {
     int rc=ready(); if (rc) return rc;
-    session.busy=1; rc=session.api->reset(); if (rc && rc!=PS1_BLOB_DIRTY) session.failed=1;
+    session.busy=1; rc=session.api->reset();if(!rc)rc=identity_check(0);
+    if (rc && rc!=PS1_BLOB_DIRTY) session.failed=1;
     session.busy=0; return rc;
 }
 int ps1_session_card_dirty(void)
@@ -180,14 +225,15 @@ int ps1_session_snapshot_capture(void)
 {
     int rc=ready(); if (rc) return rc;
     uint32_t used=0; session.busy=1;
-    rc=session.api->snapshot_capture(session.memory.snapshot,session.memory.snapshot_bytes,
+    rc=identity_check(0);
+    if(!rc)rc=session.api->snapshot_capture(session.memory.snapshot,session.memory.snapshot_bytes,
         session.memory.snapshot_work,session.memory.snapshot_work_bytes,&used);
     session.busy=0; return rc;
 }
 int ps1_session_snapshot_restore(void)
 {
     int rc=ready(); if (rc) return rc;
-    session.busy=1; rc=session.api->snapshot_restore();
+    session.busy=1;rc=identity_check(0);if(!rc)rc=session.api->snapshot_restore();
     if (rc==PS1_BLOB_ENGINE || rc==PS1_BLOB_COLD) session.failed=1;
     session.busy=0; return rc;
 }

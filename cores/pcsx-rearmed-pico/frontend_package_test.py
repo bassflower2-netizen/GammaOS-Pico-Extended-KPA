@@ -13,13 +13,13 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
-def blob(magic=0x31585350, abi=5, entry=20, load=512, span=1024):
+def blob(magic=0x31585350, abi=6, entry=20, load=512, span=1024):
     # Header-only synthetic packaging fixture; never executed as a core.
     return struct.pack("<5I", magic, abi, entry, load, span) + bytes(492)
 
 
-assert module.check_core("pcsx-rearmed-pico", blob()) == 5
-bad = [blob(abi=4), blob(abi=6), blob(magic=0), blob(entry=21),
+assert module.check_core("pcsx-rearmed-pico", blob()) == 6
+bad = [blob(abi=4), blob(abi=5), blob(abi=7), blob(magic=0), blob(entry=21),
        blob(entry=512), blob(load=511), blob(span=511), blob(span=0x1000004)]
 with tempfile.TemporaryDirectory() as work:
     w = Path(work)
