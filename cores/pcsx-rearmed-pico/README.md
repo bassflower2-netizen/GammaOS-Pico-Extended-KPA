@@ -42,7 +42,9 @@ The existing package basename, original cores and every previous test/timeout
 remain unchanged. Local strict session, guarded-worker/pacing/video and actual
 FAT16/32 package checks pass. Native CI also exercises the real query across
 EXE/ISO/CUE and PAL/NTSC, repeated reopen, ISO/CUE equivalence, no-I/O publication,
-lease alias rejection and the actual owner/worker path.
+lease alias rejection and the actual owner/worker path. Those paths compare
+identity against the actual launch options for both a card-disabled EXE and a
+CD launch with both card slots enabled; both queries must perform no I/O.
 
 Next: verify all native and full firmware jobs, then implement the separately
 validated reopened-media state/rebind coordinator using this real launch

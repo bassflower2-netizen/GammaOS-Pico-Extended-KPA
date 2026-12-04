@@ -656,7 +656,7 @@ static void owner_tests(fat_vol *v)
         assert(!case_begin(&q));owner_excluded();
         struct ps1_blob_identity id={.size=sizeof(id)};
         unsigned query_reads=reads,query_writes=writes;
-        assert(!case_identity(&id)&&id.cd==0&&id.region==pal&&id.fractional==pal&&id.card_enabled==3);
+        assert(!case_identity(&id)&&id.cd==q.cd&&id.region==q.region&&id.fractional==q.fractional&&id.card_enabled==q.card_enabled);
         assert(reads==query_reads&&writes==query_writes);
         assert(case_identity(reserved)==PS1_BLOB_ARGUMENT&&case_identity((void *)v)==PS1_BLOB_ARGUMENT);
         for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
@@ -672,6 +672,10 @@ static void owner_tests(fat_vol *v)
         q.path=pal ? "/roms/ps1/MODE2.BIN" : "/roms/ps1/BOOT.CUE";q.cd=1;
         q.card_enabled=q.card_create=3;
         assert(!case_begin(&q) && case_card_dirty()==3);owner_excluded();
+        id=(struct ps1_blob_identity){.size=sizeof(id)};query_reads=reads;query_writes=writes;
+        assert(!case_identity(&id)&&id.cd==q.cd&&id.region==q.region&&
+            id.fractional==q.fractional&&id.card_enabled==q.card_enabled&&id.card_enabled==3);
+        assert(reads==query_reads&&writes==query_writes);
         assert(case_end(0)==PS1_BLOB_DIRTY && case_retained());
         for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
         assert(!case_snapshot_capture() && case_reset()==PS1_BLOB_DIRTY);
