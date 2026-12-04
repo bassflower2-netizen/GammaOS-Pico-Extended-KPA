@@ -11,6 +11,7 @@
 #include "pcsx_cache.h"
 #include "pcsx_cpu.h"
 #include "pcsx_state.h"
+#include "pcsx_memory.h"
 #include "pcsx_runtime.h"
 #include "pcsx_io.h"
 #include "io_state_layout.h"
@@ -219,10 +220,20 @@ static void parser_tests(fat_vol *vol, uint8_t *raw, uint8_t *ram)
 	for (unsigned i = 0; i < sizeof(bytes); i++) assert(!bytes[i]);
 	puts("PS1 ISO primary tree/CNF/extent/EXE bounds, fallback and partial-read rejection passed");
 }
+static struct output_trace { unsigned video, audio, samples, lit, nonzero; uint32_t pixels, pcm; } trace;
 static void video(void *ctx, const struct pcsx_pico_frame *frame)
 {
 	EXE_HEADER head;
-	(void)ctx; (void)frame; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
+	(void)ctx; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
+	assert(pcsx_pico_snapshot_restore(NULL, 0, NULL, 0, NULL) == PCSX_SNAPSHOT_BUSY);
+	trace.video++;
+	unsigned fields[] = {frame->stride_bytes, frame->bgr24, frame->x, frame->y,
+		frame->w, frame->h, frame->output_w, frame->output_h, frame->pixels != NULL};
+	trace.pixels = crc32(trace.pixels, (const uint8_t *)fields, sizeof(fields));
+	if (frame->pixels) for (unsigned y = 0; y < frame->h; y++) {
+		trace.pixels = crc32(trace.pixels, frame->pixels + y * frame->stride_bytes, frame->w * (frame->bgr24 ? 3u : 2u));
+		for (unsigned x = 0; x < frame->w * (frame->bgr24 ? 3u : 2u); x++) trace.lit += frame->pixels[y * frame->stride_bytes + x] != 0;
+	}
 	assert(LoadCdromFile("BIN/SECOND.EXE;1", 1, &head, NULL) < 0);
 	assert(CheckCdrom() < 0);
 	assert(pcsx_pico_cd_boot_begin() == PS1_ISO_ARGUMENT);
@@ -230,7 +241,12 @@ static void video(void *ctx, const struct pcsx_pico_frame *frame)
 	assert(pcsx_pico_cd_open_path(NULL, NULL) == PCSX_CD_BUSY);
 }
 static void audio(void *ctx, const int16_t *samples, unsigned frames)
-{ (void)ctx; (void)samples; (void)frames; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT); }
+{
+	(void)ctx; assert(pcsx_pico_cd_load_boot() == PS1_ISO_ARGUMENT);
+	assert(pcsx_pico_snapshot_restore(NULL, 0, NULL, 0, NULL) == PCSX_SNAPSHOT_BUSY);
+	trace.audio++; trace.samples += frames; trace.pcm = crc32(trace.pcm, (const uint8_t *)samples, frames * 4u);
+	for (unsigned i = 0; i < frames * 2u; i++) trace.nonzero += samples[i] != 0;
+}
 static void machine(fat_vol *vol, uint8_t *raw, unsigned region)
 {
 	size_t hb = pcsx_pico_bios_bytes(), sb = pcsx_pico_spu_bytes(), gb = pcsx_pico_gpu_bytes();
@@ -599,6 +615,7 @@ struct snapshot_call {
 };
 static void snapshot_frame(void *ctx, unsigned frame, unsigned cycle)
 {
+	assert(pcsx_pico_snapshot_restore(NULL, 0, NULL, 0, NULL) == PCSX_SNAPSHOT_BUSY);
 	assert(pcsx_pico_timing_snapshot_capture(NULL) == PCSX_TIMING_BUSY);
 	assert(pcsx_pico_timing_snapshot_restore(NULL, 0) == PCSX_TIMING_BUSY);
 	assert(pcsx_pico_cd_capture(NULL) == PCSX_CD_BUSY);
@@ -689,6 +706,118 @@ static void snapshot_joint_test(const struct snapshot_call *c)
 	puts("PCSX joint CPU/cache-mode/exact-memory/IRQ-HW and native lazy-phase inspection passed");
 	free(bad);
 }
+static void reject_restore(const struct snapshot_call *c, const void *record, size_t bytes,
+	void *scratch, size_t scratch_bytes, const struct pcsx_pico_snapshot_id *id, int expected)
+{
+	psxRegisters cpu = psxRegs; PcsxConfig cfg = Config; unsigned frame = frame_counter;
+	uint32_t ram = crc32(0, psxRegs.ptrs.psxM, 0x210000), hw = crc32(0, psxRegs.ptrs.psxH, 0x10000);
+	struct output_trace before = trace; unsigned notices = pcsx_probe_frame_counts.updates;
+	(void)c;
+	assert(pcsx_pico_snapshot_restore(record, bytes, scratch, scratch_bytes, id) == expected);
+	assert(!memcmp(&cpu, &psxRegs, sizeof(cpu)) && !memcmp(&cfg, &Config, sizeof(cfg)) && frame == frame_counter &&
+		ram == crc32(0, psxRegs.ptrs.psxM, 0x210000) && hw == crc32(0, psxRegs.ptrs.psxH, 0x10000) &&
+		!memcmp(&before, &trace, sizeof(trace)) && notices == pcsx_probe_frame_counts.updates && !pcsx_pico_state_live());
+}
+static void compare_machine(const uint8_t *a, const uint8_t *b, size_t bytes)
+{
+	assert(snapshot_word(a + 12) == bytes && snapshot_word(b + 12) == bytes);
+	for (unsigned i = 0; i < PCSX_SNAPSHOT_SECTIONS; i++) {
+		const uint8_t *d = a + 112 + i * 16u, *e = b + 112 + i * 16u;
+		unsigned at = snapshot_word(d + 4), n = snapshot_word(d + 8);
+		assert(at == snapshot_word(e + 4) && n == snapshot_word(e + 8));
+		if (i == 7) {
+			/* Only persistence bookkeeping changes on load. Guest card bytes,
+			 * SIO/pad continuation and input binding must be byte-exact. */
+			PcsxNativeIoState x, y; memcpy(&x, a + at, sizeof(x)); memcpy(&y, b + at, sizeof(y));
+			assert(y.meta[3] == y.meta[2]);
+			for (unsigned slot = 0; slot < 2; slot++) assert(y.revisions[slot] >= x.revisions[slot]);
+			x.meta[3] = y.meta[3] = x.meta[4] = y.meta[4] = 0;
+			memset(x.revisions, 0, sizeof(x.revisions)); memset(y.revisions, 0, sizeof(y.revisions));
+			assert(!memcmp(&x, &y, sizeof(x)) && !memcmp(a + at + sizeof(x), b + at + sizeof(x), n - sizeof(x)));
+		} else if (memcmp(a + at, b + at, n)) {
+			for (unsigned j = 0; j < n; j++) if (a[at + j] != b[at + j]) {
+				fprintf(stderr, "machine section %u byte %u: %02x != %02x\n", i, j, a[at+j], b[at+j]); break;
+			}
+			assert(0 && "machine continuation differs");
+		}
+	}
+}
+static void machine_frame(void)
+{
+	unsigned start = frame_counter;
+	psxRegs.stop = 0;
+	/* A saved raster can already be past VBlankStart. Two frame wraps must
+	 * cross a real EmuUpdate and audio delivery from every parked phase. */
+	for (unsigned i = 0; i < 1000000 && frame_counter != start + 2 && !psxRegs.stop; i++)
+		psxInt.ExecuteBlock(&psxRegs, EXEC_CALLER_OTHER);
+	assert(!psxRegs.stop && frame_counter == start + 2);
+	psxRegs.stop = 1;
+	/* Complete the saved digital-pad transaction through actual MMIO. */
+	assert(psxMemRead8(&psxRegs, 0x1f801040) == 0xff);
+	psxMemWrite8(&psxRegs, 0x1f801040, 0x42);
+	assert(psxMemRead8(&psxRegs, 0x1f801040) == 0x41);
+	assert(!pcsx_pico_gpu_present());
+}
+static void snapshot_restore_test(const struct snapshot_call *c, unsigned pal, int selected)
+{
+	uint8_t *bad = malloc(c->result), *gold = malloc(PCSX_SNAPSHOT_MIN_BYTES), *replay = malloc(PCSX_SNAPSHOT_MIN_BYTES);
+	assert(bad && gold && replay);
+	struct pcsx_pico_snapshot_id wrong = c->id; wrong.media[0] ^= 1;
+	reject_restore(c, c->record, c->result, c->scratch, c->scratch_bytes, &wrong, PCSX_SNAPSHOT_IDENTITY);
+	reject_restore(c, c->record, c->result, c->scratch + 1, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_ARGUMENT);
+	reject_restore(c, c->record, c->result, c->record, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_ARGUMENT);
+	reject_restore(c, c->record, c->result, psxRegs.ptrs.psxM, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_ARGUMENT);
+	reject_restore(c, psxRegs.ptrs.psxM, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_ARGUMENT);
+	memcpy(bad, c->record, c->result); bad[c->result - 1] ^= 1;
+	reject_restore(c, bad, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_FORMAT);
+	unsigned cpu = snapshot_word(c->record + 116), mem = snapshot_word(c->record + 132);
+	/* Independently typed Config/SIO fields with repaired checksums still
+	 * cannot contradict the saved card mask or serial HW image. */
+	memcpy(bad, c->record, c->result);
+	bad[cpu + offsetof(psxRegisters, ptrs) + offsetof(PcsxConfig, Mcd1)] ^= 1; repair_section(bad, 0);
+	reject_restore(c, bad, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_FORMAT);
+	memcpy(bad, c->record, c->result); bad[mem + 0x210000 + 0x1048] ^= 1; repair_section(bad, 1);
+	reject_restore(c, bad, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_FORMAT);
+	unsigned cd = snapshot_word(c->record + 112 + 8 * 16 + 4);
+	memcpy(bad, c->record, c->result); bad[cd + offsetof(PcsxNativeCdState, selection)] ^= 0x40; repair_section(bad, 8);
+	assert(!pcsx_pico_snapshot_check(bad, c->result, &c->id));
+	reject_restore(c, bad, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_IDENTITY);
+	assert(!pcsx_pico_io_close(1) && !pcsx_pico_io_open(NULL, NULL, PCSX_CARD_BYTES, 1));
+	reject_restore(c, c->record, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_ARGUMENT);
+	assert(!pcsx_pico_io_close(1) && !pcsx_pico_io_open(NULL, NULL, PCSX_CARD_BYTES, 3));
+	/* A partial GP0 image cannot be destroyed by a machine restore. */
+	GPU_writeData(0xa0000000); GPU_writeData(0); GPU_writeData(0x00010001);
+	reject_restore(c, c->record, c->result, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_BUSY);
+	GPU_writeStatus(0x01000000);
+	struct output_trace before = trace; unsigned notices = pcsx_probe_frame_counts.updates;
+	assert(!pcsx_pico_snapshot_restore(c->record, c->result, c->scratch, c->scratch_bytes, &c->id));
+	assert(!memcmp(&before, &trace, sizeof(trace)) && notices == pcsx_probe_frame_counts.updates);
+	size_t n = 0;
+	assert(!pcsx_pico_snapshot_capture(replay, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+	assert(n == c->result); compare_machine(c->record, replay, n);
+	memset(&trace, 0, sizeof(trace)); pcsx_probe_frame_counts.updates = 0;
+	machine_frame();
+	assert(!pcsx_pico_snapshot_capture(gold, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+	struct output_trace expected = trace; unsigned updates = pcsx_probe_frame_counts.updates;
+	assert(expected.video && expected.audio && expected.samples && expected.nonzero && expected.lit && updates >= 1 && updates <= 2);
+	assert(!pcsx_pico_snapshot_restore(c->record, c->result, c->scratch, c->scratch_bytes, &c->id));
+	assert(!memcmp(&expected, &trace, sizeof(trace)) && pcsx_probe_frame_counts.updates == updates);
+	memset(&trace, 0, sizeof(trace)); pcsx_probe_frame_counts.updates = 0;
+	machine_frame();
+	assert(!pcsx_pico_snapshot_capture(replay, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+	compare_machine(gold, replay, n);
+	assert(!memcmp(&expected, &trace, sizeof(trace)) && pcsx_probe_frame_counts.updates == updates);
+	/* A failure after RAM/CPU installation cannot return a mixed live machine. */
+	void *arena = psxRegs.ptrs.psxM;
+	pcsx_probe_gpu_restore_fail_once();
+	assert(pcsx_pico_snapshot_restore(c->record, c->result, c->scratch, c->scratch_bytes, &c->id) == PCSX_SNAPSHOT_COLD);
+	assert(!psxCpu && !pcsx_pico_runtime_live() && !pcsx_pico_cd_live() && !pcsx_pico_io_live() &&
+		pcsx_pico_gpu_state() == PCSX_GPU_CLOSED && pcsx_pico_spu_state() == PCSX_SPU_CLOSED &&
+		pcsx_pico_bios_state() == PCSX_BIOS_CLOSED && pcsx_pico_memory_state() == PCSX_MEMORY_CLOSED);
+	assert(!pcsx_pico_memory_open(arena, pcsx_pico_memory_bytes()));
+	printf("PCSX trusted same-selection nine-section machine restore/exact frame/PCM replay/preflight/cold-failure passed: PAL=%u media=%d\n", pal, selected);
+	free(bad); free(gold); free(replay);
+}
 static void snapshot_capture_test(unsigned pal, int selected)
 {
 	struct snapshot_call c = {0};
@@ -714,6 +843,19 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	uint32_t rom_crc = crc32(0, psxRegs.ptrs.psxR, 0x80000);
 	unsigned old_stop = psxRegs.stop; psxRegs.stop = 1; /* the menu worker parks the CPU */
 	assert(!pcsx_pico_io_open(NULL, NULL, PCSX_CARD_BYTES, 3));
+	assert(!pcsx_pico_pad_set(0, 0x4018, 1));
+	psxMemWrite16(&psxRegs, 0x1f80104a, 0x1003);
+	psxMemWrite8(&psxRegs, 0x1f801040, 1); /* pending serial IRQ and partial poll */
+	assert(psxRegs.interrupt & (1u << PSXINT_SIO));
+	psxMemWrite32(&psxRegs, 0x1f801814, 0x03000000);
+	psxMemWrite32(&psxRegs, 0x1f801810, 0x0200ff00); /* original green VRAM fill */
+	psxMemWrite32(&psxRegs, 0x1f801810, 0);
+	psxMemWrite32(&psxRegs, 0x1f801810, (240u << 16) | 256u);
+	(void)psxMemRead32(&psxRegs, 0x1f801814); /* finish native buffered commands */
+	psxMemWrite16(&psxRegs, 0x1f801d80, 0x3fff); psxMemWrite16(&psxRegs, 0x1f801d82, 0x3fff);
+	psxMemWrite16(&psxRegs, 0x1f801db0, 0x7fff); psxMemWrite16(&psxRegs, 0x1f801db2, 0x7fff);
+	psxMemWrite16(&psxRegs, 0x1f801daa, 0xc001);
+	SPU_setCDvol(128, 0, 0, 128, psxRegs.cycle);
 	/* Original caller-owned PCM, not a disc/BIOS asset: the coordinated path
 	 * must retain both real queued audio sources and XA interpolation history. */
 	xa_decode_t *xa = calloc(1, sizeof(*xa)); assert(xa);
@@ -912,6 +1054,7 @@ static void snapshot_capture_test(unsigned pal, int selected)
 	assert(!pcsx_pico_snapshot_check(c.record, c.result, &c.id) && !memcmp(&before, &psxRegs, sizeof(before)));
 	for (unsigned i = 0; i < 16; i++) assert(raw[i] == 0xcc && raw[cap + 16 + i] == 0xcc);
 	for (unsigned i = 0; i < 64; i++) assert(c.scratch[-64 + (int)i] == 0xcc && c.scratch[sb + i] == 0xcc);
+	snapshot_restore_test(&c, pal, selected);
 	assert(!pcsx_pico_io_close(1));
 	printf("PCSX coordinated nine-section snapshot capture/identity/CRC/cache-tag/GPU/SPU/HLE/MDEC/IO/CD/timers/nonmutating inspection passed: PAL=%u media=%d bytes=%zu\n", pal, selected, c.result);
 	free(work); free(raw);

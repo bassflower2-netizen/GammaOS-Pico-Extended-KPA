@@ -14,6 +14,10 @@ required = {"pcsx_pico_cpu_section_check", "pcsx_pico_cpu_snapshot_bytes", "pcsx
             "pcsx_backend_cpu_bound", "pcsx_backend_cpu_restore", "pcsx_backend_cpu_overlaps",
             "pcsx_pico_cpu_restore", "pcsx_pico_cpu_overlaps", "pcsx_pico_memory_bound", "psxInit", "psxRegs", "psxInt", "psxMemInit", "psxMemRead32",
             "pcsx_pico_snapshot_scratch_bytes", "pcsx_pico_snapshot_capture", "pcsx_pico_snapshot_check",
+            "pcsx_pico_snapshot_restore", "pcsx_pico_snapshot_overlaps",
+            "pcsx_pico_gpu_snapshot_ready", "pcsx_pico_spu_snapshot_ready",
+            "pcsx_pico_io_snapshot_context_check", "pcsx_pico_io_snapshot_bound",
+            "pcsx_pico_cd_snapshot_compatible", "pcsx_backend_sio_state_hw_check",
             "pcsx_pico_cache_capture", "pcsx_pico_cache_check", "pcsx_pico_cache_restore",
             "pcsx_backend_cache_capture", "pcsx_backend_cache_restore",
             "pcsx_pico_gpu_capture", "pcsx_pico_spu_capture", "pcsx_pico_bios_capture", "pcsx_backend_bios_capture",
@@ -90,14 +94,22 @@ if any(name.startswith("pcsx_probe_") for name in exports):
     raise SystemExit("Test-only device providers leaked into the native object")
 snapshot_imports = {line.split()[-1] for line in (out / "snapshot-imports.txt").read_text().splitlines()
                     if line.strip() and not line.endswith(":")}
-if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "gzopen", "pthread_create"}.intersection(snapshot_imports):
-    raise SystemExit("Snapshot capture bypasses caller-owned bounded storage")
+if {"malloc", "calloc", "free", "fopen", "fread", "fwrite", "fclose", "gzopen", "pthread_create",
+    "execI", "events_restore", "schedule_timeslice"}.intersection(snapshot_imports):
+    raise SystemExit("Snapshot coordinator allocates, performs desktop I/O or executes/rebuilds guest events")
 if not {"pcsx_pico_state_begin", "pcsx_pico_state_finish", "pcsx_pico_spu_capture", "pcsx_pico_gpu_snapshot_capture", "pcsx_pico_gpu_snapshot_check", "pcsx_pico_bios_capture",
         "pcsx_pico_spu_snapshot_capture", "pcsx_pico_spu_snapshot_check", "pcsx_pico_io_capture", "pcsx_pico_cd_capture",
         "pcsx_pico_cache_capture", "pcsx_pico_bios_snapshot_check",
         "pcsx_pico_mdec_snapshot_capture", "pcsx_pico_mdec_snapshot_check", "pcsx_pico_io_snapshot_check",
         "pcsx_pico_cd_snapshot_check", "pcsx_pico_timing_snapshot_check", "pcsx_pico_timing_snapshot_capture",
-        "pcsx_pico_cpu_capture", "pcsx_pico_cpu_section_check", "crc32"}.issubset(snapshot_imports):
+        "pcsx_pico_cpu_capture", "pcsx_pico_cpu_section_check", "crc32",
+        "pcsx_pico_cpu_restore", "pcsx_backend_cpu_bound", "pcsx_pico_memory_bound",
+        "pcsx_pico_gpu_snapshot_restore", "pcsx_pico_spu_snapshot_restore", "pcsx_pico_bios_snapshot_restore",
+        "pcsx_pico_mdec_snapshot_restore", "pcsx_pico_io_snapshot_restore", "pcsx_pico_cd_snapshot_restore",
+        "pcsx_pico_timing_snapshot_restore", "pcsx_pico_gpu_snapshot_ready", "pcsx_pico_spu_snapshot_ready",
+        "pcsx_pico_io_snapshot_context_check", "pcsx_pico_io_snapshot_bound", "pcsx_pico_cd_snapshot_compatible",
+        "pcsx_pico_runtime_close", "pcsx_pico_cd_close", "pcsx_pico_io_close", "pcsx_pico_gpu_close",
+        "pcsx_pico_spu_close", "pcsx_pico_bios_close", "pcsx_pico_memory_close"}.issubset(snapshot_imports):
     raise SystemExit("Coordinated snapshot lost real participant/transport/checksum bindings")
 cpu_state_imports = {line.split()[-1] for line in (out / "cpu-state-imports.txt").read_text().splitlines()
                      if line.strip() and not line.endswith(":")}
@@ -299,7 +311,8 @@ providers["machine_frontend"] = [s for s in imports if s not in seen]
     "spu_snapshot": "pinned real v5 header/extra/RAM plus native CD volume/clear/dead/start/loop flags; complete XA/CDDA physical FIFOs/cursors and Gaussian history; canonical inactive slots and zero legacy packet; saved-CPU clock/typed private validation, owned scratch and exact queued/future XA/CDDA PCM replay; no full-machine or external-file loader",
     "gpu_snapshot": "actual header, GPUREAD latch and 1 MiB VRAM; native typed header/slot validation, guarded quiescent device restore with real renderer/default-mode/output-cache rebuild; no CPU mutation, pending pipeline or complete machine load",
     "interpreter_cache": "source-pinned actual 256 tag/four-word entries; pointer-free 5120-byte native payload; typed slot/tag check, guarded same-build component restore after Config/AFTER_LOAD_STATE; version-10 CPU snapshot section; no full-machine restore or external-state permission",
-    "snapshot_capture": "nine native sections: typed CPU/Config/cache, memory, typed timers, GPU/GP0/VRAM, SPU/RAM/native flags/full XA/CDDA FIFOs/history, tagged HLE service metadata, typed MDEC, SIO/pads/cards and CD; bounded version-10 framing/identity/CRCs with caller scratch; no host pointers or ROM staging; check inspects framing, joint CPU/Config/cache mode, exact memory extent and saved CPU/HW IRQ/lazy phases, typed GPU, SPU, HLE, MDEC, SIO/pad/card, CD and timer payloads without mutation, not all backend fields or complete restore validation",
+    "snapshot_capture": "nine native sections: typed CPU/Config/cache, memory, timers, GPU/GP0/VRAM, SPU/RAM/native flags/full XA/CDDA FIFOs/history, HLE, MDEC, SIO/pads/cards and CD; bounded version-10 framing/identity/CRCs with caller scratch; joint CPU/cache, IRQ/HW/lazy-phase and saved Config/card-mask/SIO/HW inspection; no host pointers or ROM staging",
+    "snapshot_restore": "trusted same-build backend-produced nine-section in-memory load on the same still-open selected CD; complete framing/typed/span/scratch/identity/live-device preflight before RAM/CPU mutation; CPU clock/config before device loads, exact CPU/cache reapplied before timers; no guest execution, output callbacks, allocation or disk I/O; enabled cards dirty with monotonic revisions; unexpected backend failure cold-closes the machine; exact frame/PCM continuation across eight FAT16/32 PAL/NTSC captures; arbitrary external files, reopened media, pending GPU and general cross-field compatibility remain unsupported",
     "mdec_snapshot": "pinned real decoder registers/RAM offsets/partial pixel buffer/pending DMA/quantization tables; pure typed status, cursor, span and exact prescale-lattice checks; owned component restore without CPU/RAM/HW/event writes or output; real pending/partial DMA and pixel continuation tests; no complete-machine or external-file loader",
     "cpu_snapshot": "real pointer-free psxRegisters prefix, native PcsxConfig and frame counter; pure normalized-delay/exception/flag/clock/event/setting checks and joint applied cache-mode admission; capture verifies actual applied fetch/execute/stall/COP dispatch and lifecycle; CPU-section restore validates CPU/cache and exact current owned map, applies actual Config/SR/write isolation, then restores exact prefix/frame/cache after native notifications; private cache/dispatch protected by all state leases; no guest execution or complete-machine/external-file loader",
     "timer_snapshot": "source-pinned real four root counters, HSync/private raster steps, rates and target/overflow/one-shot latches; pure saved-CPU/Config/frame/deadline validation with bounded due work and wrap; owned component restore without CPU/HW/event writes or output; stopped timer sentinel excluded from active scheduling; full-machine loading remains pending",

@@ -31,6 +31,7 @@ size_t pcsx_backend_sio_state_bytes(void);
 int pcsx_backend_sio_capture(void *, unsigned);
 int pcsx_backend_sio_state_check(const void *, size_t, unsigned);
 int pcsx_backend_sio_state_compatible(const void *, size_t);
+int pcsx_backend_sio_state_hw_check(const void *, size_t, const void *, size_t);
 int pcsx_backend_sio_state_restore(const void *, size_t, unsigned);
 int pcsx_backend_sio_overlaps(const void *, size_t);
 size_t pcsx_backend_pad_state_bytes(void);
@@ -167,6 +168,34 @@ int pcsx_pico_io_snapshot_check(const void *buffer, size_t bytes)
 	if (pcsx_backend_sio_state_check(p, pcsx_backend_sio_state_bytes(), mask)) return PCSX_IO_FORMAT;
 	p += pcsx_backend_sio_state_bytes();
 	return pcsx_backend_pad_state_check(p, pcsx_backend_pad_state_bytes()) ? PCSX_IO_FORMAT : PCSX_IO_OK;
+}
+int pcsx_pico_io_snapshot_context_check(const void *buffer, size_t bytes,
+	const void *config, size_t config_bytes, const void *hw, size_t hw_bytes)
+{
+	PcsxNativeIoState s;
+	PcsxConfig cfg;
+	if (!config || config_bytes != sizeof(cfg) || config_bytes > (uintptr_t)-1 - (uintptr_t)config ||
+		!hw || hw_bytes != 0x10000 || hw_bytes > (uintptr_t)-1 - (uintptr_t)hw)
+		return PCSX_IO_ARGUMENT;
+	int rc = pcsx_pico_io_snapshot_check(buffer, bytes);
+	if (rc) return rc;
+	memcpy(&s, buffer, sizeof(s)); memcpy(&cfg, config, sizeof(cfg));
+	unsigned mask = s.meta[2];
+	if (memcmp(cfg.Mcd1, mask & 1 ? tokens[0] : "none", mask & 1 ? 7 : 5) ||
+		memcmp(cfg.Mcd2, mask & 2 ? tokens[1] : "none", mask & 2 ? 7 : 5) ||
+		pcsx_backend_sio_state_hw_check((const uint8_t *)buffer + sizeof(s) + 2 * MCD_SIZE,
+			pcsx_backend_sio_state_bytes(), hw, hw_bytes)) return PCSX_IO_FORMAT;
+	return PCSX_IO_OK;
+}
+int pcsx_pico_io_snapshot_bound(const void *buffer, size_t bytes)
+{
+	PcsxNativeIoState s;
+	if (state_blocked() || pcsx_pico_state_live()) return PCSX_IO_BUSY;
+	if (!live || !ready() || !pcsx_pico_memory_bound()) return PCSX_IO_ARGUMENT;
+	int rc = pcsx_pico_io_snapshot_check(buffer, bytes);
+	if (rc) return rc;
+	memcpy(&s, buffer, sizeof(s));
+	return s.meta[2] == enabled ? PCSX_IO_OK : PCSX_IO_ARGUMENT;
 }
 int pcsx_pico_io_snapshot_restore(const void *buffer, size_t bytes)
 {

@@ -6,4 +6,5 @@ struct pcsx_probe_frames {
 };
 extern struct pcsx_probe_frames pcsx_probe_frame_counts;
 void pcsx_probe_allow_frames(int allow);
+void pcsx_probe_gpu_restore_fail_once(void);
 #endif

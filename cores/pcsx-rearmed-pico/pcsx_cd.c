@@ -174,21 +174,32 @@ int pcsx_pico_cd_snapshot_check(const void *buffer, size_t bytes)
 	return pcsx_backend_cd_state_check(p + sizeof(sector), pcsx_backend_cd_state_bytes(),
 		h.sectors, h.tracks, h.mode) ? PCSX_CD_FORMAT : PCSX_CD_OK;
 }
-int pcsx_pico_cd_snapshot_restore(const void *buffer, size_t bytes)
+int pcsx_pico_cd_snapshot_compatible(const void *buffer, size_t bytes)
 {
 	PcsxNativeCdState h, current;
-	void *token = NULL;
 	if (state_blocked() || pcsx_pico_state_live()) return PCSX_CD_BUSY;
 	if (!state_ready() || !buffer || bytes != pcsx_pico_cd_snapshot_bytes() ||
 		bytes > (uintptr_t)-1 - (uintptr_t)buffer) return PCSX_CD_ARGUMENT;
-	if (pcsx_pico_state_begin((void *)buffer, bytes, PCSX_STATE_READ, &token)) return PCSX_CD_ARGUMENT;
 	int rc = pcsx_pico_cd_snapshot_check(buffer, bytes);
-	if (pcsx_pico_state_abort(token)) return PCSX_CD_BUSY;
 	if (rc) return rc;
 	memcpy(&h, buffer, sizeof(h)); native_header(&current);
 	if ((h.boot_phase != PCSX_CD_BOOT_IDLE && (!Config.HLE || pcsx_pico_bios_state() != PCSX_BIOS_READY)) ||
 		h.selection != selection || memcmp(&h.sectors, &current.sectors,
 		offsetof(PcsxNativeCdState, selection) - offsetof(PcsxNativeCdState, sectors))) return PCSX_CD_ARGUMENT;
+	return PCSX_CD_OK;
+}
+int pcsx_pico_cd_snapshot_restore(const void *buffer, size_t bytes)
+{
+	PcsxNativeCdState h;
+	void *token = NULL;
+	if (state_blocked() || pcsx_pico_state_live()) return PCSX_CD_BUSY;
+	if (!state_ready() || !buffer || bytes != pcsx_pico_cd_snapshot_bytes() ||
+		bytes > (uintptr_t)-1 - (uintptr_t)buffer) return PCSX_CD_ARGUMENT;
+	if (pcsx_pico_state_begin((void *)buffer, bytes, PCSX_STATE_READ, &token)) return PCSX_CD_ARGUMENT;
+	if (pcsx_pico_state_abort(token)) return PCSX_CD_BUSY;
+	int rc = pcsx_pico_cd_snapshot_compatible(buffer, bytes);
+	if (rc) return rc;
+	memcpy(&h, buffer, sizeof(h));
 	state_busy = 1;
 	rc = pcsx_backend_cd_state_restore((const uint8_t *)buffer + sizeof(h) + sizeof(sector),
 		pcsx_backend_cd_state_bytes(), h.sectors, h.tracks, h.mode);

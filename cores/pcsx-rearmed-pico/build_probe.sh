@@ -186,7 +186,7 @@ if [[ "$mode" == arm-linux ]]; then
   link=(-static)
   runner=(qemu-arm)
 fi
-"$compiler" "${arch[@]}" "${link[@]}" -pthread -Wl,--gc-sections \
+"$compiler" "${arch[@]}" "${link[@]}" -pthread -Wl,--gc-sections -Wl,--wrap=pcsx_pico_gpu_snapshot_restore \
   "${objects[@]}" -o "$out/pcsx-exe-probe"
 for bits in 16 32; do
   python3 cores/geolith-pico/frontend_fixture.py "$out/fat$bits.img" "$bits"

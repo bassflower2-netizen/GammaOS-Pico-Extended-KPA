@@ -34,6 +34,8 @@ int pcsx_pico_gpu_capture(struct GPUFreeze *header, uint16_t **vram);
 size_t pcsx_pico_gpu_snapshot_bytes(void);
 int pcsx_pico_gpu_snapshot_capture(void *token);
 int pcsx_pico_gpu_snapshot_check(const void *buffer, size_t bytes);
+/* Nonmutating live/quiescent admission, including pending transfer and fault. */
+int pcsx_pico_gpu_snapshot_ready(void);
 /* Parked owned live GPU, no pending command/image transfer or callback/state
  * transaction. Trusted same-build bytes only, after full-container validation.
  * Restores device registers/GP0/VRAM, clears overdraw guards, rebuilds renderer

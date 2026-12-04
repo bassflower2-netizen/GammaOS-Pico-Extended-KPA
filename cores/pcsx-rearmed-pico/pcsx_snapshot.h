@@ -8,7 +8,8 @@
 #define PCSX_SNAPSHOT_SECTIONS 9u
 struct pcsx_pico_snapshot_id { uint8_t build[32], media[32]; };
 enum { PCSX_SNAPSHOT_OK = 0, PCSX_SNAPSHOT_ARGUMENT = -1, PCSX_SNAPSHOT_BUSY = -2,
-	PCSX_SNAPSHOT_ENGINE = -3, PCSX_SNAPSHOT_FORMAT = -4, PCSX_SNAPSHOT_IDENTITY = -5 };
+	PCSX_SNAPSHOT_ENGINE = -3, PCSX_SNAPSHOT_FORMAT = -4, PCSX_SNAPSHOT_IDENTITY = -5,
+	PCSX_SNAPSHOT_COLD = -6 };
 size_t pcsx_pico_snapshot_scratch_bytes(void);
 /* Parked owned HLE-ready interpreter, open GPU/SPU/CD/IO. Captures nine bounded
  * sections including the real interpreter cache into a caller-owned buffer
@@ -18,7 +19,7 @@ size_t pcsx_pico_snapshot_scratch_bytes(void);
  * actual build and selected media; all-zero placeholder identities reject.
  * Capture normalizes interpreter delay loads and flushes audio to that cycle,
  * as the actual engine save path requires; it is not a read-only CPU operation.
- * No length/header is published on failure. No files, heap or restore here. */
+ * No length/header is published on failure. No files or heap. */
 int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, size_t scratch_bytes,
 	const struct pcsx_pico_snapshot_id *identity, size_t *used);
 /* Nonmutating framing/identity/CRC and typed CPU/Config/cache, GPU, SPU, HLE,
@@ -27,8 +28,19 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
  * Checks also bind cache-disabled Config to its all-ones cache, require exact
  * RAM/PIO/HW/ROM extent and bind asserted IP2 to saved HW or native HLE return.
  * Lazy device-assert/HLE-mask-clear phases remain; no irq_test/normalization runs.
- * Success is NOT complete backend-field
- * validation or permission to restore arbitrary external bytes. Typed restore
- * validation and a complete load coordinator remain a separate integration. */
+ * Saved SIO registers and card bindings must match saved HW and Config.
+ * Success is NOT permission to restore arbitrary external bytes. */
 int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx_pico_snapshot_id *identity);
+/* Trusted record produced by this backend/build, same still-open selected CD,
+ * current owned parked HLE machine with quiescent GPU and the same card slots.
+ * All records, identities, span leases, saved context and live bindings are
+ * checked before the first write. Scratch has capture's size/alignment rules.
+ * No output callback, guest execution, disk access, allocation or media rebind.
+ * Enabled cards become dirty with monotonic revisions. An unexpected backend
+ * failure after mutation stops and cold-closes the machine (COLD); ENGINE
+ * means cold cleanup failed and the caller must finish closing, never resume.
+ * This is not an external-file loader or a reopened-media restore contract. */
+int pcsx_pico_snapshot_restore(const void *buffer, size_t bytes, void *scratch, size_t scratch_bytes,
+	const struct pcsx_pico_snapshot_id *identity);
+int pcsx_pico_snapshot_overlaps(const void *ptr, size_t bytes);
 #endif

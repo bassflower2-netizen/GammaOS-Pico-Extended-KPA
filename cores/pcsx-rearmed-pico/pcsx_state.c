@@ -9,6 +9,7 @@
 #include "pcsx_cd.h"
 #include "pcsx_timing.h"
 #include "pcsx_cpu.h"
+#include "pcsx_snapshot.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include <string.h>
@@ -86,7 +87,7 @@ static int owned(const void *ptr, size_t bytes)
 {
 	return pcsx_pico_memory_overlaps(ptr, bytes) || pcsx_pico_gpu_overlaps(ptr, bytes) || pcsx_pico_spu_overlaps(ptr, bytes) ||
 		pcsx_pico_io_overlaps(ptr, bytes) || pcsx_pico_cd_overlaps(ptr, bytes) || pcsx_pico_timing_overlaps(ptr, bytes) ||
-		pcsx_pico_cpu_overlaps(ptr, bytes) ||
+		pcsx_pico_cpu_overlaps(ptr, bytes) || pcsx_pico_snapshot_overlaps(ptr, bytes) ||
 		overlaps(ptr, bytes, &stream, sizeof(stream)) || overlaps(ptr, bytes, &SaveFuncs, sizeof(SaveFuncs)) ||
 		overlaps(ptr, bytes, &psxRegs, sizeof(psxRegs)) || overlaps(ptr, bytes, &Config, sizeof(Config));
 }

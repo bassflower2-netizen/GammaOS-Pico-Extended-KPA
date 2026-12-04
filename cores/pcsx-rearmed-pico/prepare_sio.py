@@ -101,13 +101,22 @@ int pcsx_backend_sio_state_check(const void *buffer, size_t bytes, unsigned enab
 	if (s.padst == 2 && (!s.parp || s.bufcount > 8)) return -1;
 	return 0;
 }
-int pcsx_backend_sio_state_compatible(const void *buffer, size_t bytes)
+int pcsx_backend_sio_state_hw_check(const void *buffer, size_t bytes, const void *hw, size_t hw_bytes)
 {
 	PcsxNativeSioState s;
-	if (!buffer || bytes != sizeof(s)) return -1;
+	const u8 *p = hw;
+	if (!buffer || bytes != sizeof(s) || !hw || hw_bytes != 0x10000) return -1;
 	memcpy(&s, buffer, sizeof(s));
-	return s.stat != SWAPu16(StatReg) || s.mode != SWAPu16(ModeReg) ||
-		s.ctrl != SWAPu16(CtrlReg) || s.baud != SWAPu16(BaudReg) ? -1 : 0;
+	/* The same comparison serves saved HW preflight and current HW binding.
+	 * Read bytes explicitly so native records/HW need not be aligned. */
+#define SIO_HW16(at) (p[at] | (u16)p[(at) + 1] << 8)
+	return s.stat != SIO_HW16(0x1044) || s.mode != SIO_HW16(0x1048) ||
+		s.ctrl != SIO_HW16(0x104a) || s.baud != SIO_HW16(0x104e) ? -1 : 0;
+#undef SIO_HW16
+}
+int pcsx_backend_sio_state_compatible(const void *buffer, size_t bytes)
+{
+	return pcsx_backend_sio_state_hw_check(buffer, bytes, psxRegs.ptrs.psxH, 0x10000);
 }
 int pcsx_backend_sio_capture(void *token, unsigned enabled)
 {

@@ -12,6 +12,7 @@
 #include "pcsx_io.h"
 #include "pcsx_cd.h"
 #include "pcsx_timing.h"
+#include "cd_state_layout.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include "psxcounters.h"
@@ -30,6 +31,8 @@
 #define EXTRA_OFFSET 1664u
 #define MEMORY_BYTES 0x2a0000u
 #define HW_OFFSET 0x210000u
+static int restoring;
+int pcsx_backend_cpu_bound(void);
 typedef char snapshot_spu_scratch_fits[(sizeof(SPUFreeze_t) <= EXTRA_OFFSET - SPU_OFFSET) ? 1 : -1];
 size_t pcsx_pico_snapshot_scratch_bytes(void) { return EXTRA_OFFSET + SPUFREEZE_F2_MAX_SIZE; }
 static uint32_t get(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -39,6 +42,10 @@ static int overlap(const void *a, size_t n, const void *b, size_t m)
 {
 	uintptr_t x = (uintptr_t)a, y = (uintptr_t)b;
 	return x <= y ? y - x < n : x - y < m;
+}
+int pcsx_pico_snapshot_overlaps(const void *ptr, size_t bytes)
+{
+	return bytes && overlap(ptr, bytes, &restoring, sizeof(restoring));
 }
 static int identity_ok(const struct pcsx_pico_snapshot_id *id)
 {
@@ -66,6 +73,13 @@ static int preflight(void *p, size_t n)
 {
 	void *token;
 	int rc = pcsx_pico_state_begin(p, n, PCSX_STATE_WRITE, &token);
+	if (!rc) rc = pcsx_pico_state_abort(token);
+	return rc;
+}
+static int readable(const void *p, size_t n)
+{
+	void *token;
+	int rc = pcsx_pico_state_begin((void *)p, n, PCSX_STATE_READ, &token);
 	if (!rc) rc = pcsx_pico_state_abort(token);
 	return rc;
 }
@@ -123,7 +137,12 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
 		if (i == 8 && pcsx_pico_cd_snapshot_check(p + at, n)) return PCSX_SNAPSHOT_FORMAT;
 		end += n;
 	}
-	return end == bytes ? PCSX_SNAPSHOT_OK : PCSX_SNAPSHOT_FORMAT;
+	if (end != bytes) return PCSX_SNAPSHOT_FORMAT;
+	const uint8_t *cfg = p + get(p + DIR + 4) + offsetof(psxRegisters, ptrs);
+	const uint8_t *hw = p + get(p + DIR + 16 + 4) + HW_OFFSET;
+	const uint8_t *io = p + get(p + DIR + 7 * 16 + 4);
+	return pcsx_pico_io_snapshot_context_check(io, get(p + DIR + 7 * 16 + 8),
+		cfg, sizeof(Config), hw, 0x10000) ? PCSX_SNAPSHOT_FORMAT : PCSX_SNAPSHOT_OK;
 }
 int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, size_t scratch_bytes,
 	const struct pcsx_pico_snapshot_id *id, size_t *used)
@@ -135,7 +154,7 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 	size_t required = pcsx_pico_snapshot_scratch_bytes(), length = 0;
 	SPUFreeze_t *spu = (SPUFreeze_t *)(work ? work + SPU_OFFSET : NULL);
 	int rc = PCSX_SNAPSHOT_ENGINE;
-	if (pcsx_pico_state_live() || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() || psxRegs.cpuInRecursion ||
+	if (restoring || pcsx_pico_state_live() || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() || psxRegs.cpuInRecursion ||
 		pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION ||
 		pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION) return PCSX_SNAPSHOT_BUSY;
 	if (capacity < PCSX_SNAPSHOT_MIN_BYTES || capacity > PCSX_STATE_MAX_BYTES || !range(buffer, capacity) ||
@@ -198,5 +217,67 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
 failed:
 	if (token) (void)pcsx_pico_state_abort(token);
 	memset(out, 0, 4); /* no successful header/length after failure */
+	return rc;
+}
+static int cold_close(void)
+{
+	int failed = 0;
+	psxRegs.stop = PCSX_RUNTIME_STOP;
+	failed |= pcsx_pico_runtime_close() != 0;
+	failed |= pcsx_pico_cd_close() != 0;
+	failed |= pcsx_pico_io_close(1) != 0;
+	failed |= pcsx_pico_gpu_close() != 0;
+	failed |= pcsx_pico_spu_close() != 0;
+	failed |= pcsx_pico_bios_close() != 0;
+	failed |= pcsx_pico_memory_close() != 0;
+	if (failed) psxRegs.stop = PCSX_RUNTIME_STOP;
+	return failed ? PCSX_SNAPSHOT_ENGINE : PCSX_SNAPSHOT_COLD;
+}
+int pcsx_pico_snapshot_restore(const void *buffer, size_t bytes, void *scratch, size_t scratch_bytes,
+	const struct pcsx_pico_snapshot_id *id)
+{
+	const uint8_t *p = buffer, *section[PCSX_SNAPSHOT_SECTIONS];
+	size_t n[PCSX_SNAPSHOT_SECTIONS], required = pcsx_pico_snapshot_scratch_bytes();
+	PcsxNativeCdState cd;
+	if (restoring || pcsx_pico_state_live() || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() || psxRegs.cpuInRecursion ||
+		pcsx_pico_gpu_state() == PCSX_GPU_TRANSITION || pcsx_pico_spu_state() == PCSX_SPU_TRANSITION ||
+		pcsx_pico_bios_state() == PCSX_BIOS_TRANSITION) return PCSX_SNAPSHOT_BUSY;
+	if (bytes < HEADER || bytes > PCSX_STATE_MAX_BYTES || !range(buffer, bytes) ||
+		!range(scratch, required) || ((uintptr_t)scratch & 63u) || scratch_bytes < required || !identity_ok(id) ||
+		overlap(buffer, bytes, scratch, required) || overlap(buffer, bytes, id, sizeof(*id)) ||
+		overlap(scratch, required, id, sizeof(*id)) || !pcsx_pico_memory_bound() || !pcsx_backend_cpu_bound() ||
+		pcsx_pico_bios_state() != PCSX_BIOS_READY || !Config.HLE || pcsx_pico_runtime_error() ||
+		pcsx_pico_cd_boot_status() != PCSX_CD_BOOT_COMPLETE ||
+		readable(buffer, bytes) || readable(id, sizeof(*id)) || preflight(scratch, required))
+		return PCSX_SNAPSHOT_ARGUMENT;
+	int rc = pcsx_pico_snapshot_check(buffer, bytes, id);
+	if (rc) return rc;
+	for (unsigned i = 0; i < PCSX_SNAPSHOT_SECTIONS; i++) {
+		section[i] = p + get(p + DIR + i * 16u + 4); n[i] = get(p + DIR + i * 16u + 8);
+	}
+	memcpy(&cd, section[8], sizeof(cd));
+	if (cd.boot_phase != PCSX_CD_BOOT_COMPLETE || pcsx_pico_cd_snapshot_compatible(section[8], n[8]))
+		return PCSX_SNAPSHOT_IDENTITY;
+	if (pcsx_pico_io_snapshot_bound(section[7], n[7])) return PCSX_SNAPSHOT_ARGUMENT;
+	if (!pcsx_pico_gpu_snapshot_ready() || !pcsx_pico_spu_snapshot_ready()) return PCSX_SNAPSHOT_BUSY;
+	/* The exclusive parked owner keeps source and native bindings stable from
+	 * this point. No backend callback may hand execution to another owner. */
+	restoring = 1;
+	memcpy(psxRegs.ptrs.psxM, section[1], HW_OFFSET);
+	memcpy(psxRegs.ptrs.psxH, section[1] + HW_OFFSET, 0x10000);
+	memcpy(psxRegs.ptrs.psxR, section[1] + HW_OFFSET + 0x10000, 0x80000);
+	/* CPU/Config first supplies the saved clock. Native GPU load can touch
+	 * CPU busy stamps; reapply the exact CPU/cache after all device loads. */
+	if (pcsx_pico_cpu_restore(section[0], n[0]) ||
+		pcsx_pico_gpu_snapshot_restore(section[3], n[3]) ||
+		pcsx_pico_spu_snapshot_restore(section[4], n[4], scratch, scratch_bytes) ||
+		pcsx_pico_bios_snapshot_restore(section[5], n[5]) ||
+		pcsx_pico_mdec_snapshot_restore(section[6], n[6]) ||
+		pcsx_pico_io_snapshot_restore(section[7], n[7]) ||
+		pcsx_pico_cd_snapshot_restore(section[8], n[8]) ||
+		pcsx_pico_cpu_restore(section[0], n[0]) ||
+		pcsx_pico_timing_snapshot_restore(section[2], n[2])) rc = cold_close();
+	else rc = PCSX_SNAPSHOT_OK;
+	restoring = 0;
 	return rc;
 }

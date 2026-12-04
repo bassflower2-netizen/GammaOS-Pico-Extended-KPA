@@ -28,6 +28,8 @@ int pcsx_pico_cd_capture(void *token);
 size_t pcsx_pico_cd_snapshot_bytes(void);
 /* Pure, unaligned-safe typed inspection. No files or live state consulted. */
 int pcsx_pico_cd_snapshot_check(const void *buffer, size_t bytes);
+/* Read-only live selection/geometry admission for the machine coordinator. */
+int pcsx_pico_cd_snapshot_compatible(const void *buffer, size_t bytes);
 /* Same-build component only, with CPU/HW/events/SPU already restored by caller.
  * Requires the same still-open read-only medium selection and geometry/TOC.
  * No SD access, reset, callbacks, volume update or CPU/HW/event writes.

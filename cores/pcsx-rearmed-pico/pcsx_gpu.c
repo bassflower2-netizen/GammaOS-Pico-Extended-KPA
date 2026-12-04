@@ -204,6 +204,11 @@ int pcsx_pico_gpu_snapshot_check(const void *buffer, size_t bytes)
 	memcpy(&h, buffer, sizeof(h)); /* no alignment requirement on caller bytes */
 	return header_check(&h);
 }
+int pcsx_pico_gpu_snapshot_ready(void)
+{
+	return !state_blocked() && live && !fault && !gpu.cmd_len && !gpu.dma.h &&
+		psxCpu == &psxInt && pcsx_pico_memory_bound();
+}
 int pcsx_pico_gpu_snapshot_capture(void *token)
 {
 	GPUFreeze_t h = {0};

@@ -270,6 +270,10 @@ static int scratch_ok(void *scratch, size_t bytes)
 	return bytes >= pcsx_pico_spu_snapshot_scratch_bytes() && !((uintptr_t)scratch & 63u) &&
 		!pcsx_pico_state_scratch(scratch, pcsx_pico_spu_snapshot_scratch_bytes());
 }
+int pcsx_pico_spu_snapshot_ready(void)
+{
+	return !state_blocked() && live && !fault && psxCpu == &psxInt && pcsx_pico_memory_bound();
+}
 static int queue_active(unsigned i, unsigned play, unsigned feed)
 {
 	return play <= feed ? i >= play && i < feed : i >= play || i < feed;

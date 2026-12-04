@@ -40,6 +40,8 @@ int pcsx_pico_spu_snapshot_capture(void *token, void *scratch, size_t scratch_by
  * requirement on source bytes. Queue indices, history bounds and canonical
  * inactive slots are checked; the legacy lossy packet field must be zero. */
 int pcsx_pico_spu_snapshot_check(const void *buffer, size_t bytes, uint32_t cycle);
+/* Nonmutating current binding/fault/callback admission for a machine load. */
+int pcsx_pico_spu_snapshot_ready(void);
 /* Parked owned live SPU, trusted same-build component bytes only, after full
  * container validation. CPU cycle must already match the state. Restore emits
  * no PCM and retains bindings; native SPU IRQ deadlines may be regenerated.

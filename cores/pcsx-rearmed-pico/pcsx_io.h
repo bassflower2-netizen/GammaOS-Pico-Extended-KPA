@@ -18,6 +18,11 @@ int pcsx_pico_io_snapshot_check(const void *buffer, size_t bytes);
  * No events, reset, callbacks or disk writes. All enabled cards become dirty
  * with monotonic revisions, invalidating every pre-load save acknowledgement. */
 int pcsx_pico_io_snapshot_restore(const void *buffer, size_t bytes);
+/* Pure saved Config/card-token and serial-register/HW consistency check. */
+int pcsx_pico_io_snapshot_context_check(const void *buffer, size_t bytes,
+	const void *config, size_t config_bytes, const void *hw, size_t hw_bytes);
+/* Current open slot mask must match the validated record; no state writes. */
+int pcsx_pico_io_snapshot_bound(const void *buffer, size_t bytes);
 int pcsx_pico_io_overlaps(const void *ptr, size_t bytes);
 /* Parked, exclusively owned CPU required for all calls. No host callbacks,
  * allocations or disk access occur here. Ports are zero based. Only digital

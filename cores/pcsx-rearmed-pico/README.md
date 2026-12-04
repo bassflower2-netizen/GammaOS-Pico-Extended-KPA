@@ -1823,6 +1823,65 @@ The last fully green firmware fallback is
 with [its complete firmware/SD build](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47200990881).
 Actual pipeline results for this repair and integration follow the new push.
 
+## Trusted same-selection machine restore
+
+`pcsx_pico_snapshot_restore` now connects all nine version-10 sections to their
+real backend restoration paths. This first complete in-memory coordinator accepts
+only trusted records produced by this backend/build while the selected CD is
+still open. The caller parks the interpreter and retains exclusive ownership of
+the machine, record, identity and scratch throughout the call. It does not open
+files, allocate memory, execute guest instructions, produce video/audio/frame
+callbacks or rebind media.
+
+Before the first destructive write it admits the whole source and expected
+identity through the existing owned-span transport, checks disjoint 64-byte-aligned
+scratch, validates every section and framing/build/media CRC/identity, then checks
+live memory/CPU dispatch, GPU quiescence, SPU readiness, card-slot mask and exact
+CD selection epoch plus geometry/TOC. The pure inspector also now binds saved
+Config card tokens to the saved mask, and the saved SIO registers to saved HW.
+Unaligned source records remain supported. Bad CRCs, identity/context mismatches,
+foreign source/scratch aliases and pending GPU image transfers preserve the live
+CPU/Config, memory, output and transport state.
+
+The mutation order is RAM/PIO/HW/generated ROM, CPU/Config/clock/cache, GPU, SPU,
+HLE services, MDEC, SIO/pad/cards and CD. It reapplies the exact saved CPU/cache
+following native device notifications, then installs the checked root-counter
+and raster continuation. No host pointers or callbacks come from the record.
+Enabled cards become dirty with monotonic revisions, invalidating stale
+persistence acknowledgements. A backend failure after mutation stops execution
+and closes runtime, CD, IO, GPU, SPU, HLE and owned memory. `PCSX_SNAPSHOT_COLD`
+reports successful cold cleanup; `PCSX_SNAPSHOT_ENGINE` requires the caller to
+finish closing and never resume a mixed machine. Cleanup discards only in-memory
+card buffers; it never writes storage, so callers must persist outstanding card
+changes before starting a load if those changes must be retained.
+
+Eight original fixtures cover FAT16/32, PAL/NTSC and split-file raw/cooked CUE
+media. They retain a pending SIO IRQ/partial digital-pad request, original green
+VRAM pixels and nonzero generated queued XA/CDDA PCM. Immediate recapture matches
+all guest bytes; two frame wraps, actual digital-pad MMIO continuation, video
+pixels/metadata, PCM samples, frame notices and all nine recaptured sections
+replay exactly, excluding only documented monotonic card bookkeeping. Rejection
+cases exercise real preflight, including CRC-valid saved Config/SIO-HW conflicts,
+a different media epoch and live card-slot/GPU-transfer mismatches. A probe-only
+GNU linker wrapper injects a GPU load failure after RAM/CPU installation and
+verifies every device and memory closes; a cold reopen permits later fixtures.
+The production object contains neither that wrapper nor test fault hooks.
+
+Version 10, nine sections, the 4,926,424-byte fixture and scratch requirements stay
+unchanged. The production inventory requires 294 exports from the same 51 real
+objects; host providers remain the same 20 imports. No external-state-file,
+reopened-media, pending-GPU or general game compatibility is claimed. Full
+CPU/HW DMA-device agreement and generated-ROM semantic checks still need more
+work before accepting external state bytes.
+
+Both workflows for the parent
+[01dd160](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/01dd16033e3daa559c2cd616c8ed800524a2fff6)
+are successful, including the complete
+[firmware/SD build](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47221170493)
+and [Neo Geo probes](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47221170281).
+That parent is the fully green fallback for this machine-load integration.
+Its actual ARM/QEMU/native/firmware results follow the new development push.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -1837,37 +1896,18 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: add typed, nonmutating validation for all nine payloads and a checked
-restore coordinator over the version-10 container. Cache, quiescent GPU and the
-SPU including queued CD audio, HLE services, MDEC, digital SIO/pad/cards and CD now
-have capture/typed validation/component restore, as do the root counters and raster
-progress. The real CPU/Config prefix now has typed nonmutating validation and
-capture admission against actual applied native dispatch; timer/SPU checks use
-its saved clock/frame/region context. Checked CPU/cache component restoration
-now preserves the owned map, applies native Config/SR/isolation, installs cache
-after notifications and retains exact clocks/events/frame, with actual MIPS/IRQ/
-exception/wrap continuation. Next add complete-container preflight and cross-field
-constraints: exact memory extent, cache-mode consistency and saved IRQ/lazy-phase
-checks are now implemented. Next cover CPU/HW DMA/device event agreement,
-BIOS/generated-ROM consistency and all participant identity compatibility. Then implement the complete same-selection load
-coordinator in dependency order, with all checks before the first destructive
-copy and explicit cold-reset handling of any unexpected engine failure.
-Cover quiescent and pending serial/device phases and reopened-media identity/rebind
-before offering complete persistence or arbitrary state-file loading.
-Cover pending GPU/serial/device phases
-before claiming complete machine round-trips. Validate lengths, offsets and supported fields before any
-destructive backend load; reject a failed load and cold-reset the machine.
-Preserve
-the owned memory, checked ISO, real controller, callbacks and ROM bootstrap.
-Keep unsupported layouts and the current fixed CNF thread/event configuration
-explicit. Resolve the unsupported real-BIOS/desktop cleanup imports before the
-complete native image is linked. Validate full-machine state round-trips, including serial transport and
-pad protocol state, on ARM, then link the complete machine behind a native
-overlay ABI. Then connect
-KPA memory ownership and its reusable worker, CD I/O, input, memory cards,
-manual/suspend states and both menu themes. Preserve common emulator admission
-and all existing cores. Saturn follows PS1; then deliver the consolidated
-software test candidate with download/recovery notes. No device was flashed.
+Next: extend coordinated load/replay to pending CD commands, MDEC DMA and
+card-write/serial phases, and check remaining CPU/HW/device event agreement and
+BIOS/generated-ROM consistency. Add explicit reopened-media identity/rebind before
+claiming persistence across sessions or accepting external state files. Preserve
+the current supported/trusted in-memory load and its preflight/cold-failure tests.
+Then resolve the unsupported real-BIOS/desktop cleanup imports, link the complete
+machine behind a native overlay ABI, and connect KPA memory ownership and its
+reusable worker, CD I/O, input, memory cards, manual/suspend states and both menu
+themes. Neo Geo's worker/scanner/AES-MVS menus/suspend integration and all existing
+PCE/Lynx/other cores remain intact. Saturn follows PS1; then deliver the
+consolidated software test candidate with download and recovery notes. Hardware
+tests remain deferred until full software integration; no device was flashed.
 
 Reproduce on Linux with the exact source revision from `upstream.json`:
 
