@@ -1,10 +1,13 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is `9296496dd6c46d09f2c9f3b8c58370aa1b86338f`.
-[Extended run 47120756635](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47120756635)
-passed typed HLE metadata and card/search/tokenizer/branch continuation, and typed SPU state with complete XA/CDDA FIFOs, Gaussian continuation and exact ADPCM/stereo/mono PCM replay, scratch ownership, terminal/zero-cycle recovery, and typed GPU header/GPUREAD/VRAM restore with 16/24-bit/default-mode replay, actual interpreter-cache capture/validation/stale-code replay and coordinated nine-section snapshot capture/inspection, the production bounded SaveFuncs transport, native no-terminal HLE, config/frame/diagnostic callbacks and caller-owned CPU memory plus declared-pregap/multi-file mixed CDDA/raw/cooked CUE/ISO/HLE CD boot/file/identity/managed ROM bootstrap host/ARM Linux runtime, native ARM inventory, Geolith's actual overlay and
-state tests, every existing core build, KPA firmware and SD packaging. Preserve
-it until this change's complete CI passes. Hardware tests remain pending.
+The checked green fallback is
+[`42bca05c0302496a5466f18da053d8f053a08b37`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/42bca05c0302496a5466f18da053d8f053a08b37).
+[Extended run 47247138699](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47247138699)
+passed host and ARM-QEMU device/boot/state suites, all 40 whole-machine CD
+continuations, native ARM inventory (296 required exports, 28 pending providers),
+Neo Geo's actual runtime/session checks, every existing core, and KPA firmware/SD
+packaging (42,047,106 bytes). Preserve it until this MDEC integration's complete
+CI passes. Hardware tests remain pending.
 
 ## Production integration
 
@@ -1959,6 +1962,51 @@ passed host, ARM-QEMU, native ARM, Neo Geo and firmware/SD packaging, including 
 workflow gates. Actual native/ARM-QEMU/firmware results for this CD integration
 follow the new push.
 
+## Bind MDEC machine loads to saved CPU completion events
+
+`pcsx_pico_mdec_snapshot_context_check` now joins the complete machine inspector
+before any destructive load. It keeps the existing typed decoder/quantizer check
+and checks saved CPU MDEC input/output event delays through a bounded pure native
+helper. Input table DMA uses 1..524288 words/cycles; output uses the actual pinned
+formula, 1024 + 14 cycles per word, within the same 2 MiB maximum. An output event
+requires a busy decoder. The source hash and both actual scheduler anchors are
+verified, and the helper uses the native delay/rate macros. Neither version 10
+nor the nine payload layouts change.
+
+This retains genuine native phases: output deferred until input arrives, BUSY
+with buffered pixels after a completion, a completion still pending after the
+guest cancels CHCR, and arbitrary inactive timestamps. It does not derive new
+events from HW, run the guest, normalize the clock, or inspect a different live
+decoder/CPU. Component restoration still copies only decoder state after the
+coordinator restores CPU/RAM/HW; no new arbitrary-file restore permission exists.
+
+Four checkpoints per FAT16/32 PAL/NTSC raw/cooked CUE fixture now pass through
+the real nine-section capture/load path: a deferred output at physical RAM zero
+while quantization-upload completion is pending, a four-byte partial output with
+completion pending, that buffered output after completion, and guest-cancelled
+output with its completion still pending. All 32 use unaligned records and forbid
+every SD read and output callback during load. Real MMIO and the MIPS interpreter
+complete DMA and latch channel IRQs; the tests never edit live clocks or directly
+call completion handlers. Input ends legally one past 2 MiB RAM. Original grayscale
+and later coloured RLE vectors prove exact 15-/24-bit pixels, destination guards,
+and restored cached quantization tables even when saved RAM holds different table
+bytes and the live decoder has another format/quantizer/partial stream.
+
+Both continuations then cross actual frame/audio events and finish the saved pad
+transaction. All nine recaptured sections, visible output and nonzero PCM traces
+match, except the already documented monotonic card bookkeeping. Repaired-CRC
+CPU records with individually valid CPU and decoder payloads reject zero/overlong
+input delays, zero/too-short/fractional-word/overlong output delays, and output
+completion on a non-busy deferred decoder. Rejections preserve live CPU/Config,
+RAM/HW/ROM, output and transport. Inactive stamps and native cancelled CHCR still
+pass; boundary clock checks include the largest legal DMA.
+
+The complete host suite passes with all prior component, 40 CD, frame/PCM,
+ownership and cold-failure checks enabled. The production-only host link retains
+51 real objects and the same 20 external imports; inventory now requires 298
+exports. Actual ARM-QEMU, native ARM and firmware/SD results follow this push.
+The fully green fallback and its complete build are linked at the top.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -1973,9 +2021,11 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: extend coordinated load/replay to pending MDEC DMA and card-write/serial
-phases. CD command/held-result/partial-response/partial-FIFO/DMA replay and the
-saved command/DMA-clock constraints now work; queued-sector, playback and other
+Next: extend coordinated load/replay to card-write/serial phases, retaining dirty
+card revisions and the actual pending SIO event/HW binding. Pending/deferred and
+partial MDEC output plus cached quantizers now replay with saved CPU completion
+constraints. CD command/held-result/partial-response/partial-FIFO/DMA replay and
+saved command/DMA-clock constraints work; queued-sector, playback and other
 CD phases still need whole-machine coverage. Check remaining CPU/HW/device
 event agreement and canonical BIOS/generated-ROM consistency. Add explicit reopened-media identity/rebind before
 claiming persistence across sessions or accepting external state files. Preserve

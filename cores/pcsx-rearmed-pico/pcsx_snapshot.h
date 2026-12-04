@@ -31,6 +31,8 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
  * Saved SIO registers and card bindings must match saved HW and Config.
  * Saved CD command/DMA completion context must match saved CPU event clocks,
  * retaining real IRQ-blocked commands, cancelled DMA and inactive stamps.
+ * Saved MDEC input/output completion delays must match native DMA bounds and
+ * output needs a busy decoder; deferred output and cancelled CHCR stay legal.
  * Success is NOT permission to restore arbitrary external bytes. */
 int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx_pico_snapshot_id *identity);
 /* Trusted record produced by this backend/build, same still-open selected CD,

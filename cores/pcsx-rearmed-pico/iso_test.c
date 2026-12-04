@@ -21,6 +21,7 @@
 #include "../../include/lib/zlib.h"
 #include "r3000a.h"
 #include "gpu.h"
+#include "mdec.h"
 #include "psxmem.h"
 #include "psxinterpreter.h"
 #include "psxevents.h"
@@ -778,7 +779,7 @@ static unsigned machine_cd_wait_irq(unsigned wanted)
 	psxRegs.stop = 1;
 	return irq;
 }
-static void machine_cd_wait_event(unsigned event)
+static void machine_wait_event(unsigned event)
 {
 	psxRegs.stop = 0;
 	for (unsigned i = 0; i < 1000000 && (psxRegs.interrupt & (1u << event)) && !psxRegs.stop; i++)
@@ -812,7 +813,7 @@ static void machine_cd_prepare(unsigned phase)
 			assert(machine_cd_wait_irq(3) == 3);
 			/* The second response event expires while the first IRQ is held.
 			 * Native cdrInterrupt consumes it; guest ACK must later re-arm it. */
-			machine_cd_wait_event(PSXINT_CDR);
+			machine_wait_event(PSXINT_CDR);
 		} else if (phase == MACHINE_CD_RESPONSE) {
 			assert(machine_cd_wait_irq(3) == 3); (void)machine_cd_in(1); machine_cd_ack();
 			unsigned irq = machine_cd_wait_irq(0); assert(irq == 2 || irq == 5);
@@ -844,10 +845,10 @@ static struct machine_cd_result machine_cd_continue(unsigned phase)
 		for (unsigned i = 0; i < 5; i++) r.bytes[i] = machine_cd_in(1);
 		machine_cd_ack();
 	} else {
-		machine_cd_wait_event(PSXINT_CDRDMA);
+		machine_wait_event(PSXINT_CDRDMA);
 		if (phase == MACHINE_CD_DMA) {
 			machine_cd_dma(0x16100, (2048u - 8u - 256u) / 4u);
-			machine_cd_wait_event(PSXINT_CDRDMA);
+			machine_wait_event(PSXINT_CDRDMA);
 		}
 		r.chcr = psxMemRead32(&psxRegs, 0x1f8010b8);
 		r.dicr = psxMemRead32(&psxRegs, 0x1f8010f4);
@@ -939,6 +940,206 @@ static void snapshot_cd_machine_test(const struct snapshot_call *c, fat_vol *vol
 	printf("PCSX whole-machine CD command/held-ACK/partial-response/partial-DMA/cancelled-DMA replay and CPU event preflight passed: PAL=%u media=%d\n", pal, selected);
 	free(source_raw); free(gold); free(replay); free(bad);
 }
+enum { MACHINE_MDEC_DEFERRED, MACHINE_MDEC_PARTIAL, MACHINE_MDEC_COMPLETED, MACHINE_MDEC_CANCELLED };
+#define MACHINE_MDEC_TABLE 0x18000u
+#define MACHINE_MDEC_INPUT 0x1fffe8u /* six DC/end pairs, legal one-past-RAM end */
+#define MACHINE_MDEC_DEST 0x1b0000u
+#define MACHINE_MDEC_FUTURE 0x1a000u
+static void machine_mdec_rle(unsigned address, int coloured)
+{
+	const int dc[6] = {coloured ? 128 : 0, coloured ? -128 : 0,
+		coloured ? 0 : -256, 0, coloured ? 0 : 256, coloured ? 0 : 511};
+	for (unsigned i = 0; i < 6; i++) {
+		unsigned value = (unsigned)dc[i] & 0x3ffu;
+		uint8_t *p = psxRegs.ptrs.psxM + address + i * 4;
+		p[0] = (uint8_t)value; p[1] = (uint8_t)(value >> 8); p[2] = 0; p[3] = 0xfe;
+	}
+}
+static void machine_mdec_dma(unsigned channel, unsigned address, unsigned words)
+{
+	unsigned reg = 0x1f801080u + channel * 16u;
+	psxMemWrite32(&psxRegs, reg, address);
+	psxMemWrite32(&psxRegs, reg + 4, 0x10000u | words);
+	psxMemWrite32(&psxRegs, reg + 8, channel ? 0x01000200u : 0x01000201u);
+}
+static void machine_mdec_prepare(unsigned phase, unsigned rgb24)
+{
+	/* Guest mask via real MMIO: preserve device IRQ/DICR latching while the
+	 * original self-loop runs, including output at physical RAM address zero. */
+	psxMemWrite32(&psxRegs, 0x1f801074, 0);
+	psxMemWrite32(&psxRegs, 0x1f801824, 0x80000000u);
+	psxMemWrite32(&psxRegs, 0x1f8010f0, 0x88);
+	psxMemWrite32(&psxRegs, 0x1f8010f4, 0x7f830000u);
+	machine_mdec_rle(MACHINE_MDEC_INPUT, 0); machine_mdec_rle(MACHINE_MDEC_FUTURE, 1);
+	memset(psxRegs.ptrs.psxM + MACHINE_MDEC_DEST - 16, 0xcc, 1600);
+	memset(psxRegs.ptrs.psxM + MACHINE_MDEC_TABLE, 1, 128);
+	psxMemWrite32(&psxRegs, 0x1f801820, 0x40000001u);
+	machine_mdec_dma(0, MACHINE_MDEC_TABLE, 32);
+	assert(psxRegs.interrupt & (1u << PSXINT_MDECINDMA));
+	/* Native cached tables must survive; rebuilding from saved RAM is wrong. */
+	memset(psxRegs.ptrs.psxM + MACHINE_MDEC_TABLE, 17, 128);
+	if (phase != MACHINE_MDEC_DEFERRED) machine_wait_event(PSXINT_MDECINDMA);
+	psxMemWrite32(&psxRegs, 0x1f801820, rgb24 ? 0x30000000u : 0x3a000000u);
+	if (phase == MACHINE_MDEC_DEFERRED) {
+		machine_mdec_dma(1, 0, rgb24 ? 192 : 128); /* zero is a genuine deferred address */
+		assert(!(mdecRead1() & 0x20000000u) && !(psxRegs.interrupt & (1u << PSXINT_MDECOUTDMA)));
+	} else {
+		machine_mdec_dma(0, MACHINE_MDEC_INPUT, 6);
+		machine_mdec_dma(1, MACHINE_MDEC_DEST, 1); /* four bytes, leave native partial buffer */
+		assert(mdecRead1() & 0x20000000u);
+		assert(psxRegs.interrupt & (1u << PSXINT_MDECOUTDMA));
+		if (phase == MACHINE_MDEC_COMPLETED) machine_wait_event(PSXINT_MDECOUTDMA);
+		if (phase == MACHINE_MDEC_CANCELLED) psxMemWrite32(&psxRegs, 0x1f801098, 0);
+	}
+}
+static void machine_mdec_pixels(unsigned address, unsigned rgb24, int coloured)
+{
+	const unsigned shades24[] = {96, 128, 160, 192}, shades15[] = {12, 16, 20, 24};
+	for (unsigned y = 0; y < 16; y++) for (unsigned x = 0; x < 16; x++) {
+		unsigned index = y * 16 + x, quadrant = (y >= 8) * 2u + (x >= 8);
+		if (rgb24) {
+			assert(psxMu8(address + index * 3) == (coloured ? 150 : shades24[quadrant]));
+			assert(psxMu8(address + index * 3 + 1) == (coloured ? 122 : shades24[quadrant]));
+			assert(psxMu8(address + index * 3 + 2) == (coloured ? 100 : shades24[quadrant]));
+		} else assert(psxMu16(address + index * 2) == (coloured ? 0xb1f3u : 0x8000u | (shades15[quadrant] * 0x421u)));
+	}
+}
+static void machine_mdec_continue(unsigned phase, unsigned rgb24)
+{
+	unsigned bytes = rgb24 ? 768 : 512, destination = phase == MACHINE_MDEC_DEFERRED ? 0 : MACHINE_MDEC_DEST;
+	if (phase == MACHINE_MDEC_DEFERRED) {
+		machine_wait_event(PSXINT_MDECINDMA);
+		machine_mdec_dma(0, MACHINE_MDEC_INPUT, 6); /* native input kicks stored output tuple */
+		assert(psxRegs.interrupt & (1u << PSXINT_MDECOUTDMA));
+		machine_wait_event(PSXINT_MDECOUTDMA);
+	} else {
+		if (phase != MACHINE_MDEC_COMPLETED) machine_wait_event(PSXINT_MDECOUTDMA);
+		assert(mdecRead1() & 0x20000000u); /* completion must retain partially copied output */
+		assert(!(psxMemRead32(&psxRegs, 0x1f801098) & 0x01000000u));
+		machine_mdec_dma(1, MACHINE_MDEC_DEST + 4, (bytes - 4) / 4);
+		machine_wait_event(PSXINT_MDECOUTDMA);
+	}
+	machine_mdec_pixels(destination, rgb24, 0);
+	assert(!(mdecRead1() & 0x20000000u));
+	/* A later different stream must use the restored quantization tables,
+	 * not only a saved pixel buffer. Destination guards and native IRQs survive. */
+	machine_mdec_dma(0, MACHINE_MDEC_FUTURE, 6);
+	machine_mdec_dma(1, MACHINE_MDEC_DEST + 800, bytes / 4);
+	machine_wait_event(PSXINT_MDECOUTDMA);
+	machine_mdec_pixels(MACHINE_MDEC_DEST + 800, rgb24, 1);
+	for (unsigned i = 0; i < 16; i++) {
+		assert(psxMu8(MACHINE_MDEC_DEST - 16 + i) == 0xcc);
+		assert(psxMu8(MACHINE_MDEC_DEST + 800 + bytes + i) == 0xcc);
+	}
+	assert(!(mdecRead1() & 0x20000000u));
+	assert(!(psxMemRead32(&psxRegs, 0x1f801088) & 0x01000000u));
+	assert(!(psxMemRead32(&psxRegs, 0x1f801098) & 0x01000000u));
+	assert((psxMemRead32(&psxRegs, 0x1f8010f4) & (3u << 24)) == (3u << 24));
+	assert(psxMemRead32(&psxRegs, 0x1f801070) & 8u);
+	machine_frame();
+}
+static void machine_mdec_context_test(const struct snapshot_call *c, const uint8_t *source,
+	size_t bytes, uint8_t *bad, unsigned phase)
+{
+	unsigned cpu = snapshot_word(source + 116), mdec = snapshot_word(source + 112 + 6 * 16 + 4);
+	unsigned mdec_bytes = snapshot_word(source + 112 + 6 * 16 + 8);
+	PcsxNativeMdecState s; memcpy(&s, source + mdec, sizeof(s));
+	assert(!pcsx_pico_mdec_snapshot_check(source + mdec, mdec_bytes));
+	assert(s.rl_end == (phase == MACHINE_MDEC_DEFERRED ? 0x100000u : 0x200000u));
+	assert(s.block_pos == (phase == MACHINE_MDEC_DEFERRED ? 0 : 4));
+	unsigned event = phase == MACHINE_MDEC_DEFERRED ? PSXINT_MDECINDMA : PSXINT_MDECOUTDMA;
+	const uint32_t input_bad[] = {0, 0x80001u}, output_bad[] = {0, 1024, 1039, 1024u + 0x80000u * 14u + 14u};
+	const uint32_t *delays = phase == MACHINE_MDEC_DEFERRED ? input_bad : output_bad;
+	unsigned count = phase == MACHINE_MDEC_DEFERRED ? 2 : phase == MACHINE_MDEC_PARTIAL ? 4 : 0;
+	for (unsigned i = 0; i < count; i++) {
+		memcpy(bad, source, bytes);
+		uint32_t start = snapshot_word(bad + cpu + offsetof(psxRegisters, intCycle[0].sCycle) + event * sizeof(psxRegs.intCycle[0]));
+		put32(bad + cpu + offsetof(psxRegisters, intCycle[0].cycle) + event * sizeof(psxRegs.intCycle[0]), delays[i]);
+		put32(bad + cpu + offsetof(psxRegisters, event_cycles) + event * 4u, start + delays[i]);
+		put32(bad + cpu + offsetof(psxRegisters, next_interupt), snapshot_word(bad + cpu + offsetof(psxRegisters, cycle)));
+		repair_section(bad, 0);
+		assert(!pcsx_pico_cpu_section_check(bad + cpu, snapshot_word(bad + 120)));
+		assert(!pcsx_pico_mdec_snapshot_check(bad + mdec, mdec_bytes));
+		assert(pcsx_pico_snapshot_check(bad, bytes, &c->id) == PCSX_SNAPSHOT_FORMAT);
+		reject_restore(c, bad, bytes, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_FORMAT);
+	}
+	if (phase == MACHINE_MDEC_DEFERRED) {
+		assert(s.pending.chcr == 0x01000200u && !s.pending.adr && !(s.reg1 & 0x20000000u));
+		/* Independently typed CPU and decoder bytes cannot add an output
+		 * completion to a decoder still waiting for its first input. */
+		memcpy(bad, source, bytes);
+		uint32_t cycle = snapshot_word(bad + cpu + offsetof(psxRegisters, cycle));
+		put32(bad + cpu + offsetof(psxRegisters, interrupt), snapshot_word(bad + cpu + offsetof(psxRegisters, interrupt)) | (1u << PSXINT_MDECOUTDMA));
+		put32(bad + cpu + offsetof(psxRegisters, intCycle[PSXINT_MDECOUTDMA].sCycle), cycle);
+		put32(bad + cpu + offsetof(psxRegisters, intCycle[PSXINT_MDECOUTDMA].cycle), 1038);
+		put32(bad + cpu + offsetof(psxRegisters, event_cycles[PSXINT_MDECOUTDMA]), cycle + 1038);
+		put32(bad + cpu + offsetof(psxRegisters, next_interupt), cycle);
+		repair_section(bad, 0);
+		assert(!pcsx_pico_cpu_section_check(bad + cpu, snapshot_word(bad + 120)));
+		assert(!pcsx_pico_mdec_snapshot_check(bad + mdec, mdec_bytes));
+		assert(pcsx_pico_snapshot_check(bad, bytes, &c->id) == PCSX_SNAPSHOT_FORMAT);
+		reject_restore(c, bad, bytes, c->scratch, c->scratch_bytes, &c->id, PCSX_SNAPSHOT_FORMAT);
+	} else {
+		/* Boundary clocks are pure bounded context checks, not mutations or
+		 * deadlines reconstructed from the different live CPU/CHCR. */
+		assert(!pcsx_pico_mdec_snapshot_context_check(source + mdec, mdec_bytes,
+			(1u << PSXINT_MDECINDMA) | (1u << PSXINT_MDECOUTDMA), 1, 1038));
+		assert(!pcsx_pico_mdec_snapshot_context_check(source + mdec, mdec_bytes,
+			(1u << PSXINT_MDECINDMA) | (1u << PSXINT_MDECOUTDMA), 0x80000u, 1024u + 0x80000u * 14u));
+	}
+	if (phase == MACHINE_MDEC_COMPLETED) {
+		memcpy(bad, source, bytes);
+		const unsigned events[] = {PSXINT_MDECOUTDMA, PSXINT_MDECINDMA};
+		for (unsigned i = 0; i < sizeof(events) / sizeof(events[0]); i++) {
+			unsigned event_index = events[i];
+			assert(!(snapshot_word(bad + cpu + offsetof(psxRegisters, interrupt)) & (1u << event_index)));
+			put32(bad + cpu + offsetof(psxRegisters, intCycle[0].cycle) + event_index * sizeof(psxRegs.intCycle[0]), UINT32_MAX);
+			put32(bad + cpu + offsetof(psxRegisters, event_cycles) + event_index * 4u, 0xdeadbeefu);
+		}
+		repair_section(bad, 0); assert(!pcsx_pico_snapshot_check(bad, bytes, &c->id));
+	}
+}
+static void snapshot_mdec_machine_test(const struct snapshot_call *c, fat_vol *vol, unsigned pal, int selected)
+{
+	uint8_t *source_raw = malloc(PCSX_SNAPSHOT_MIN_BYTES + 1), *source = source_raw ? source_raw + 1 : NULL;
+	uint8_t *gold = malloc(PCSX_SNAPSHOT_MIN_BYTES), *replay = malloc(PCSX_SNAPSHOT_MIN_BYTES), *bad = malloc(PCSX_SNAPSHOT_MIN_BYTES);
+	unsigned rgb24 = selected == 7;
+	assert(source && gold && replay && bad);
+	assert(pcsx_pico_mdec_snapshot_context_check(NULL, 0, 0, 0, 0) == PCSX_MDEC_ARGUMENT);
+	for (unsigned phase = MACHINE_MDEC_DEFERRED; phase <= MACHINE_MDEC_CANCELLED; phase++) {
+		assert(!pcsx_pico_snapshot_restore(c->record, c->result, c->scratch, c->scratch_bytes, &c->id));
+		machine_mdec_prepare(phase, rgb24);
+		size_t bytes = 0, n = 0;
+		assert(!pcsx_pico_snapshot_capture(source, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &bytes));
+		assert(bytes == c->result); machine_mdec_context_test(c, source, bytes, bad, phase);
+		memset(&trace, 0, sizeof(trace)); pcsx_probe_frame_counts.updates = 0;
+		machine_mdec_continue(phase, rgb24);
+		assert(!pcsx_pico_snapshot_capture(gold, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+		struct output_trace outputs = trace; unsigned notices = pcsx_probe_frame_counts.updates;
+		assert(outputs.video && outputs.audio && outputs.nonzero && outputs.lit && notices);
+		/* Make the live decoder a different format, quantizer and partial
+		 * stream. Restoring only the saved pixel buffer cannot pass the later
+		 * coloured RLE decode; loading must reinstate the cached tables too. */
+		psxMemWrite32(&psxRegs, 0x1f801824, 0x80000000u);
+		psxMemWrite32(&psxRegs, 0x1f801820, 0x40000001u);
+		machine_mdec_dma(0, MACHINE_MDEC_TABLE, 32); machine_wait_event(PSXINT_MDECINDMA);
+		psxMemWrite32(&psxRegs, 0x1f801820, rgb24 ? 0x3a000000u : 0x30000000u);
+		machine_mdec_dma(0, MACHINE_MDEC_FUTURE, 6); machine_mdec_dma(1, MACHINE_MDEC_DEST, 1);
+		struct output_trace before = trace; unsigned before_notices = pcsx_probe_frame_counts.updates;
+		fat_read_fn rd = vol->rd; void *ctx = vol->ctx; unsigned hits = 0;
+		vol->rd = deny_machine_cd_read; vol->ctx = &hits;
+		assert(!pcsx_pico_snapshot_restore(source, bytes, c->scratch, c->scratch_bytes, &c->id));
+		assert(!hits && !memcmp(&before, &trace, sizeof(trace)) && before_notices == pcsx_probe_frame_counts.updates);
+		vol->rd = rd; vol->ctx = ctx;
+		memset(&trace, 0, sizeof(trace)); pcsx_probe_frame_counts.updates = 0;
+		machine_mdec_continue(phase, rgb24);
+		assert(!pcsx_pico_snapshot_capture(replay, PCSX_SNAPSHOT_MIN_BYTES, c->scratch, c->scratch_bytes, &c->id, &n));
+		assert(n == bytes); compare_machine(gold, replay, n);
+		assert(!memcmp(&outputs, &trace, sizeof(trace)) && notices == pcsx_probe_frame_counts.updates);
+	}
+	printf("PCSX whole-machine MDEC deferred/input-pending/partial/completed/cancelled DMA and quantizer/pixel/frame/PCM replay passed: PAL=%u media=%d RGB=%u\n", pal, selected, rgb24 ? 24 : 15);
+	free(source_raw); free(gold); free(replay); free(bad);
+}
 static void snapshot_restore_test(const struct snapshot_call *c, fat_vol *vol, unsigned pal, int selected)
 {
 	uint8_t *bad = malloc(c->result), *gold = malloc(PCSX_SNAPSHOT_MIN_BYTES), *replay = malloc(PCSX_SNAPSHOT_MIN_BYTES);
@@ -997,6 +1198,7 @@ static void snapshot_restore_test(const struct snapshot_call *c, fat_vol *vol, u
 	compare_machine(gold, replay, n);
 	assert(!memcmp(&expected, &trace, sizeof(trace)) && pcsx_probe_frame_counts.updates == updates);
 	snapshot_cd_machine_test(c, vol, pal, selected);
+	snapshot_mdec_machine_test(c, vol, pal, selected);
 	/* A failure after RAM/CPU installation cannot return a mixed live machine. */
 	void *arena = psxRegs.ptrs.psxM;
 	pcsx_probe_gpu_restore_fail_once();

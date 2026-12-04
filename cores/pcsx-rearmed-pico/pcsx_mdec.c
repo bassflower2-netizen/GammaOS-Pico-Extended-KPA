@@ -13,6 +13,8 @@
 size_t pcsx_backend_mdec_state_bytes(void);
 int pcsx_backend_mdec_capture(void *token);
 int pcsx_backend_mdec_state_check(const void *buffer, size_t bytes);
+int pcsx_backend_mdec_state_context_check(const void *buffer, size_t bytes,
+	uint32_t pending, uint32_t input_cycles, uint32_t output_cycles);
 int pcsx_backend_mdec_state_restore(const void *buffer, size_t bytes);
 static int busy;
 static int blocked(void)
@@ -38,6 +40,14 @@ int pcsx_pico_mdec_snapshot_check(const void *buffer, size_t bytes)
 	if (!buffer || bytes != pcsx_pico_mdec_snapshot_bytes() || bytes > (uintptr_t)-1 - (uintptr_t)buffer)
 		return PCSX_MDEC_ARGUMENT;
 	return pcsx_backend_mdec_state_check(buffer, bytes) ? PCSX_MDEC_FORMAT : PCSX_MDEC_OK;
+}
+int pcsx_pico_mdec_snapshot_context_check(const void *buffer, size_t bytes,
+	uint32_t pending, uint32_t input_cycles, uint32_t output_cycles)
+{
+	int rc = pcsx_pico_mdec_snapshot_check(buffer, bytes);
+	if (rc) return rc;
+	return pcsx_backend_mdec_state_context_check(buffer, bytes, pending, input_cycles, output_cycles) ?
+		PCSX_MDEC_FORMAT : PCSX_MDEC_OK;
 }
 int pcsx_pico_mdec_snapshot_restore(const void *buffer, size_t bytes)
 {

@@ -118,6 +118,11 @@ for block in ["SIZE_OF_16B_BLOCK", "SIZE_OF_24B_BLOCK"]:
 replace("\t\t\tmdec.rl = rl2blk(blk, mdec.rl);", "\t\t\tmdec.rl = rl2blk(blk, mdec.rl);\n\t\t\tif (!mdec.rl) { native_mdec_abort(); return; }", count=4)
 replace("\t/* define the power of mdec */", "\tpsxCpu->Clear(adr, words); /* retain the core's DMA code-cache hook */\n\t/* define the power of mdec */")
 replace("if (mdec.rl >= mdec.rl_end || SWAP16(*(mdec.rl)) == MDEC_END_OF_DATA)", "if (!mdec.block_buffer_pos &&\n\t    (mdec.rl >= mdec.rl_end || SWAP16(*(mdec.rl)) == MDEC_END_OF_DATA))")
+# Keep the context check tied to the real scheduler formulas, not an assumed
+# byte rate. Input table DMA uses words; output includes the native fixed delay.
+for anchor in ["set_event(PSXINT_MDECINDMA, size);",
+               "set_event(PSXINT_MDECOUTDMA, words * MDEC_BIAS + MDEC_DELAY);"]:
+    replace(anchor, anchor)
 # Save must not change pointers. Preserve a legal one-past-RAM stream end and
 # the exact partial-output cursor on a trusted round-trip of this backend.
 replace("\tmdec.rl = (u16 *)(base + (v & 0x1ffffe));", """\tif (Mode == 0) {
@@ -149,7 +154,7 @@ typedef struct {
 out.with_name("mdec_state_layout.h").write_text(
     '#ifndef PICO_MDEC_STATE_LAYOUT_H\n#define PICO_MDEC_STATE_LAYOUT_H\n'
     '#include "psxcommon.h"\n' + text[first:last] + layout + '\n#endif\n')
-text += layout + '''
+text += '\n#include <stddef.h>\n' + layout + '''
 typedef char native_mdec_state_fixed[(sizeof(PcsxNativeMdecState) == 1316 &&
     sizeof(iq_y) == sizeof(((PcsxNativeMdecState *)0)->quant_y)) ? 1 : -1];
 size_t pcsx_backend_mdec_state_bytes(void) { return sizeof(PcsxNativeMdecState); }
@@ -182,6 +187,23 @@ int pcsx_backend_mdec_state_check(const void *buffer, size_t bytes)
             s.quant_y[i] > 255 * step || s.quant_uv[i] > 255 * step ||
             s.quant_y[i] % step || s.quant_uv[i] % step) return -1;
     }
+    return 0;
+}
+int pcsx_backend_mdec_state_context_check(const void *buffer, size_t bytes,
+    u32 pending, u32 input_cycles, u32 output_cycles)
+{
+    u32 status;
+    if (!buffer || bytes != sizeof(PcsxNativeMdecState)) return -1;
+    memcpy(&status, (const u8 *)buffer + offsetof(PcsxNativeMdecState, reg1), sizeof(status));
+    if ((pending & (1u << PSXINT_MDECINDMA)) &&
+        (!input_cycles || input_cycles > 0x200000u / 4u)) return -1;
+    if ((pending & (1u << PSXINT_MDECOUTDMA)) &&
+        (!(status & MDEC1_BUSY) || output_cycles <= MDEC_DELAY ||
+         output_cycles > MDEC_DELAY + (0x200000u / 4u) * MDEC_BIAS ||
+         (output_cycles - MDEC_DELAY) % MDEC_BIAS)) return -1;
+    /* A deferred request has no output event until input arrives. A partial
+     * block can remain BUSY after completion. Guest CHCR cancellation need not
+     * cancel the CPU event, and inactive clocks are inert history. */
     return 0;
 }
 static int native_mdec_offset(const void *p, uintptr_t base, u32 limit, u32 *offset)
@@ -221,4 +243,4 @@ int pcsx_backend_mdec_state_restore(const void *buffer, size_t bytes)
 }
 '''
 out.write_text("/* Native adaptation; pinned transform retained, see prepare_mdec.py. */\n" + text)
-print("Pinned MDEC IDCT/YUV/DMA retained; typed decoder/quantization/pending-output state exposed without host pointers")
+print("Pinned MDEC IDCT/YUV/DMA retained; typed decoder and saved-CPU DMA clocks exposed without host pointers")
