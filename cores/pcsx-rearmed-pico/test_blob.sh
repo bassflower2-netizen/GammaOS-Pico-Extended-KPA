@@ -25,6 +25,7 @@ elif [[ "$mode" == flat ]]; then
     -DCORE_FILE_USER_TEST -DFAT_WR_LINUX_TEST -DKONKR_KPA -pthread \
     -Icores/pcsx-rearmed-pico/test_headers -Iplatform/mt6785/include cores/pcsx-rearmed-pico/blob_test.c \
     emu/ps1/ps1_session.c emu/ps1/ps1_kpa_owner.c emu/gba/emu_ownership.c \
+    emu/ps1/ps1_video.c emu/ps1/ps1_lk_host.c emu/ps1/ps1_worker.c cores/pcsx-rearmed-pico/worker_posix.c \
     emu/ps1/ps1_core_loader.c emu/gba/core_file.c emu/gba/fat_ro.c emu/gba/fat_exfat.c emu/gba/fat_wr.c \
     -o "$out/ps1-flat-test"
   if arm-linux-gnueabi-nm --defined-only "$out/ps1-flat-test" | grep -Eq ' (psxInt|psxRegs|pcsx_pico_memory_open)$'; then
@@ -33,6 +34,7 @@ elif [[ "$mode" == flat ]]; then
   runner=(qemu-arm "$out/ps1-flat-test")
 else exit 2; fi
 bash cores/pcsx-rearmed-pico/test_session.sh "$out" "$mode"
+bash cores/pcsx-rearmed-pico/test_worker.sh "$out" "$mode"
 "$compiler" "${arch[@]}" -O2 -Wall -Wextra -Werror cores/pcsx-rearmed-pico/blob_hash.c \
   cores/pcsx-rearmed-pico/blob_hash_test.c -o "$out/ps1-hash-test"
 "${run_prefix[@]}" "$out/ps1-hash-test"
@@ -52,5 +54,9 @@ for bits in 16 32; do
     # image. Only the scheduler and already mapped physical arena are hosted.
     python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
     timeout 90 "${runner[@]}" "${args[@]}" owner
+    # Same exact native image through the real reusable worker and LK output
+    # bridge on a guarded 256 KiB stack. Preserve the owner gate above.
+    python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
+    timeout 90 "${runner[@]}" "${args[@]}" worker
   fi
 done

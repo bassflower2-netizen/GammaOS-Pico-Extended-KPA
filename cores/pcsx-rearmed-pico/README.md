@@ -1,8 +1,8 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked green fallback is
-[`a3482692108d13fadbd0736b7139557485015a64`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/a3482692108d13fadbd0736b7139557485015a64).
-[Extended run 47337432176](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47337432176)
+[`26928f70532b5af79c4b35865b00c9b94cc1b047`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/26928f70532b5af79c4b35865b00c9b94cc1b047).
+[Extended run 47349003343](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47349003343)
 completed successfully. Host and ARM-QEMU suites retained all 40 CD, 32 MDEC and
 32 SIO/card whole-machine continuations. The native job linked the actual
 544,640-byte ABI 5 PS1 overlay (905,968-byte span) with zero unresolved imports
@@ -11,11 +11,14 @@ PAL/NTSC card/no-card snapshot cases passed exact RAM/pixel/PCM replay, SHA-256
 tamper rejection, no-I/O restore and session/drop/close invalidation on FAT16/32.
 All four PAL/NTSC FAT16/32 checked-reset profiles also passed retained
 EXE/CUE/BIN timing, exact RAM/pixel/PCM, dirty-card refusal/reload, snapshot
-invalidation and failed-reopen recovery. Selected media, two-card MIPS SIO
+invalidation and failed-reopen recovery. All four actual KPA owner/session
+PAL/NTSC FAT16/32 profiles also passed common admission, EXE/CD/reset/cards,
+dirty retention and exact snapshot RAM/pixel/PCM replay through the real loader.
+Selected media, two-card MIPS SIO
 persistence and SHA-256 known-answer tests also passed. Neo Geo's actual runtime,
 existing cores and KPA firmware/SD packaging passed; the
-[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47337432176/artifacts/15843321621)
-contains 42,047,124 bytes. Preserve this point until the owned KPA arena/session
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47349003343/artifacts/15850064473)
+contains 42,047,065 bytes. Preserve this point until the reusable PS1 worker/output
 integration's complete CI passes. Hardware tests remain pending.
 
 ## Production integration
@@ -60,8 +63,8 @@ GPU and SPU reject overlapping workspaces and cross-device callback reentry.
 Cold CPU/clock reset requires both devices closed; deadline restoration allows
 already restored devices but rejects their active output/transition callbacks.
 These are single-owner APIs requiring a parked, exclusively owned interpreter;
-The KPA session below now supplies common overlay admission; its reusable worker
-and hardware output remain the next integration stage.
+The KPA session below supplies common overlay admission; the reusable worker
+and hardware output bridge now provide the next frontend boundary.
 
 The existing SPU binding uses a caller-owned 16-byte aligned workspace and a
 synchronous signed 16-bit stereo sink at 44100 Hz. All seven allocations in the
@@ -2385,8 +2388,60 @@ CD-boot cleanup, repeated PAL/NTSC EXE/CD/reset sessions, real card dirty/save
 retention, exact RAM/pixel/PCM capsule replay, no-I/O restore and final lease
 release. Its separate 90-second limit leaves all earlier 30/60/90/120-second gates
 unchanged. Local full host, LK-header syntax, owner/mapper and mode checks pass;
-actual ARM/native and complete KPA results follow the push. These APIs do not yet
-launch PS1 from the menus or drive the KPA panel/audio devices.
+actual ARM/native and complete KPA results passed in the green fallback above.
+The worker/output bridge below now connects these APIs to KPA hardware services;
+menu launches remain pending.
+
+## Reusable PS1 worker and owned hardware output
+
+`ps1_worker.c` creates one `ps1_emu` thread on `EMU_STACK_PS1`, the eighth and
+last 256 KiB slot in the existing 2 MiB fixed stack window. Existing slots keep
+their IDs and addresses; the import window still begins at `0x60000000`. There
+is no inline or LK-heap fallback. Stack/thread creation failures reject; a failed
+resume never reuses a possibly allocated suspended thread's stack. The real
+platform mapper regression checks all eight addresses and rejects slot/size
+overflow, while the worker tests guard both ends of the actual 256 KiB stack.
+
+Each public worker call serializes a request with Kick/Done auto-unsignal events.
+Done acknowledges that command, not release of the emulator: common admission
+remains held across idle, paused/menu and state commands until successful end.
+The selected path is copied before Kick. Start, native frame/pad input, reset,
+card dirty/save, trusted capsule capture/restore/drop, pause, cached present and
+close all execute on the worker. Callback or concurrent request reentry returns
+BUSY without replacing the pending command. Failed/dirty close keeps the arena
+and permits save/retry or explicit discard. A menu can repaint the cached frame
+without advancing the guest; paused frame requests reject.
+
+The KPA bridge forwards native stereo PCM to `ayaneo_snes_audio_submit` at
+44100 Hz and presents through `ayaneo_genesis_show_frame`. A disjoint 1 MiB
+RGB565 canvas now comes from the same checked reserved arena. Conversion accepts
+native little-endian BGR555/BGR888, output placement, black borders and blanking,
+and rejects malformed bounds/capacity/spans or aliases before any write. Native
+VRAM pointers never outlive the callback. Libretro/PJ bits map explicitly to
+the PS1 digital-controller bit order. Display refresh follows the pinned counter
+profile: 60000/50000 milli-Hz or fractional 59817/49747, without runtime floats.
+
+Writer flush/pending checks run after complete arena/context preflight and common
+admission, before any overlay load. Remaining writes abort startup. Successful
+core teardown invokes platform cleanup before releasing common admission: audio
+is silenced, aspect/filter/ratio, display scaler and default refresh are restored,
+then the cached canvas pointer is cleared. Dirty/failed close does not release
+those resources. Lifecycle callbacks and canvas-query output pointers are guarded
+against reentry/arena/image/metadata aliases as appropriate.
+
+Local strict/UBSan tests cover all 32768 native 15-bit colours, original 24-bit
+vectors, placement/blanking/span rejection, every controller bit and four refresh
+profiles, plus reusable-thread/stack/create/resume failures and command reentry.
+The native workflow adds a separate 90-second worker gate on both FAT16/32 images,
+using the exact blob, FAT loader, KPA owner, session, worker and hardware bridge.
+Only scheduler/physical mapping and hardware services are hosted; real pthreads
+enforce the guarded 256 KiB budget and every FAT/AV service checks worker context.
+Cases retain the original admission/partial-read/EXE/CD/card/reset/snapshot replay
+checks, add pending-writer rejection, paused cached presentation without guest
+execution, one-thread reuse and output restoration before lease release. Existing
+owner, state, reset and device gates/timeouts remain intact. Actual ARM/native and
+complete firmware results follow this push. No scanner/menu launch, hardware
+compatibility or external-file state persistence is claimed yet.
 
 ## Remaining integration and next executable step
 
@@ -2399,15 +2454,17 @@ work. Initial/combined gaps, XA Form-2 and other sector formats
 remain unsupported; general game/homebrew compatibility is unclaimed.
 State replay here uses only state just
 produced by the same backend; it is not external save-file validation, complete
-machine persistence or a cross-build state format. Native callbacks are not
-connected to the KPA hardware video/audio devices yet.
+machine persistence or a cross-build state format. Native callbacks now use the
+KPA video/audio bridge on the worker; physical hardware testing is still pending.
 
-Next: verify the KPA owner/session in the actual native blob and firmware CI,
-fixing the first concrete error if any. Connect a reusable PS1 worker with its
-own stack slot and Kick/Done events; call `ps1_kpa_begin` and all session operations
-on that worker, including retrying a retained close before signaling Done. Add
-bounded PS1 16/24-bit display conversion and 44100-Hz stereo hardware callbacks,
-then scanner/input and both menu themes before SD packaging. External-file persistence still requires the separate media identity
+Next: verify the worker's actual native guarded-stack run and complete firmware
+CI, fixing the first concrete error if any. Connect scanner-selected EXE/CD
+identity, a PS1 Controls layout and both menu themes to `ps1_worker_*`, with cold
+region/fractional timing and card enable/create selection before start. All game
+and menu operations must use the worker API; menu pause uses cached present,
+and a failed/dirty end must retain the session and offer save/retry rather than
+returning to another core. Finish PS1 SD packaging after launch integration.
+External-file persistence still requires the separate media identity
 and rebind work below. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA
 ownership and worker services. Queued-sector/playback CD phases and further
@@ -2415,9 +2472,8 @@ CPU/HW/device agreement still need coverage; canonical external-state validation
 is unclaimed. Add explicit reopened-media identity/rebind before
 claiming persistence across sessions or accepting external state files. Preserve
 the current supported/trusted in-memory load and its preflight/cold-failure tests.
-Connect KPA memory ownership and its
-reusable worker, CD I/O, input, memory cards, manual/suspend states and both menu
-themes. Neo Geo's worker/scanner/AES-MVS menus/suspend integration and all existing
+Complete PS1 input, memory-card UI, validated manual/suspend persistence and both
+menu themes. Neo Geo's worker/scanner/AES-MVS menus/suspend integration and all existing
 PCE/Lynx/other cores remain intact. Saturn follows PS1; then deliver the
 consolidated software test candidate with download and recovery notes. Hardware
 tests remain deferred until full software integration; no device was flashed.
@@ -2426,6 +2482,7 @@ Reproduce on Linux with the exact source revision from `upstream.json`:
 
 ```sh
 bash cores/pcsx-rearmed-pico/test_loader.sh /tmp/ps1-loader
+bash cores/pcsx-rearmed-pico/test_worker.sh /tmp/ps1-worker host
 bash cores/pcsx-rearmed-pico/build_probe.sh /path/to/pcsx_rearmed /tmp/ps1-host host
 bash cores/pcsx-rearmed-pico/build_probe.sh /path/to/pcsx_rearmed /tmp/ps1-arm arm-linux
 bash cores/pcsx-rearmed-pico/build_probe.sh /path/to/pcsx_rearmed /tmp/ps1-native native

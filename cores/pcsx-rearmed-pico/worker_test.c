@@ -1,0 +1,73 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later; execute the production dispatcher
+ * on a guarded real 256 KiB pthread stack, with deterministic service faults. */
+#include "../../emu/ps1/ps1_worker.h"
+#include "worker_posix.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static unsigned held,paused,dirty,captured,frames,presents;
+static int close_error;
+static void reentry(void)
+{
+    ps1_test_worker_require_current();
+    assert(ps1_worker_begin(0)==PS1_BLOB_BUSY && ps1_worker_frame(0,0)==PS1_BLOB_BUSY);
+    assert(ps1_worker_end(1)==PS1_BLOB_BUSY && ps1_worker_retained()==PS1_BLOB_BUSY);
+    assert(ps1_worker_reset()==PS1_BLOB_BUSY && ps1_worker_card_dirty()==PS1_BLOB_BUSY);
+    assert(ps1_worker_pause(1)==PS1_BLOB_BUSY && ps1_worker_present()==PS1_BLOB_BUSY);
+    assert(ps1_worker_snapshot_capture()==PS1_BLOB_BUSY && ps1_worker_snapshot_restore()==PS1_BLOB_BUSY);
+    assert(ps1_worker_snapshot_drop()==PS1_BLOB_BUSY && ps1_worker_card_save(0)==PS1_BLOB_BUSY);
+}
+int ps1_lk_begin(const struct ps1_launch *q)
+{
+    reentry();if(held)return PS1_BLOB_BUSY;
+    assert(q->volume->mounted && !strcmp(q->path,"/roms/ps1/TEST.EXE") && q->region==1 && q->fractional==1);
+    held=1;dirty=q->card_create;paused=captured=0;return 0;
+}
+int ps1_lk_frame(uint16_t a,uint16_t b)
+{reentry();assert(a==0x1018 && b==0x2020);if(!held)return PS1_BLOB_ARGUMENT;if(paused)return PS1_BLOB_BUSY;++frames;return 0;}
+int ps1_lk_present(void) {reentry();if(!held)return PS1_BLOB_ARGUMENT;++presents;return 0;}
+int ps1_lk_pause(uint32_t on) {reentry();if(!held || on>1)return PS1_BLOB_ARGUMENT;paused=on;return 0;}
+void ps1_lk_invalidate(void) {reentry();}
+int ps1_lk_end(uint32_t discard)
+{
+    reentry();if(discard>1)return PS1_BLOB_ARGUMENT;if(!held)return 0;
+    if(close_error)return close_error;
+    if(dirty && !discard)return PS1_BLOB_DIRTY;
+    held=dirty=captured=0;return 0;
+}
+int ps1_session_retained(void) {reentry();return (int)held;}
+int ps1_session_card_dirty(void) {reentry();return held ? (int)dirty : PS1_BLOB_ARGUMENT;}
+int ps1_session_card_save(uint32_t slot) {reentry();if(!held || slot>1)return PS1_BLOB_ARGUMENT;dirty&=~(1u<<slot);return 0;}
+int ps1_session_reset(void) {reentry();if(!held)return PS1_BLOB_ARGUMENT;if(dirty)return PS1_BLOB_DIRTY;captured=0;return 0;}
+int ps1_session_snapshot_capture(void) {reentry();if(!held)return PS1_BLOB_ARGUMENT;if(captured)return PS1_BLOB_BUSY;captured=1;return 0;}
+int ps1_session_snapshot_restore(void) {reentry();return held && captured ? 0 : PS1_BLOB_ARGUMENT;}
+int ps1_session_snapshot_drop(void) {reentry();captured=0;return held ? 0 : PS1_BLOB_ARGUMENT;}
+int main(int argc,char **argv)
+{
+    assert(argc==2);fat_vol v={.mounted=1};char path[64]="/roms/ps1/TEST.EXE";
+    struct ps1_launch q={&v,path,0,1,1,3,3};
+    assert(!ps1_worker_retained() && !ps1_worker_end(0));assert(ps1_worker_begin(0)==PS1_BLOB_ARGUMENT);
+    if(!strcmp(argv[1],"stack")) {ps1_test_no_stack=1;assert(ps1_worker_begin(&q)==PS1_BLOB_ENGINE && !ps1_test_thread_attempts);ps1_test_no_stack=0;}
+    else if(!strcmp(argv[1],"create")) {ps1_test_no_thread=1;assert(ps1_worker_begin(&q)==PS1_BLOB_ENGINE && ps1_test_thread_attempts==1);ps1_test_no_thread=0;}
+    else if(!strcmp(argv[1],"resume")) {
+        ps1_test_no_resume=1;assert(ps1_worker_begin(&q)==PS1_BLOB_ENGINE && ps1_test_thread_attempts==1);
+        ps1_test_no_resume=0;assert(ps1_worker_begin(&q)==PS1_BLOB_ENGINE && ps1_test_thread_attempts==1 && !ps1_test_thread_starts);
+        puts("PS1 worker failed-resume stack retained without unsafe reuse passed");return 0;
+    } else assert(!strcmp(argv[1],"normal"));
+    assert(!ps1_worker_begin(&q));path[0]='X';
+    assert(ps1_worker_retained()==1 && ps1_worker_end(0)==PS1_BLOB_DIRTY);
+    assert(!ps1_worker_snapshot_capture() && ps1_worker_snapshot_capture()==PS1_BLOB_BUSY);
+    assert(ps1_worker_reset()==PS1_BLOB_DIRTY && !ps1_worker_snapshot_restore());
+    assert(!ps1_worker_frame(0x1018,0x2020) && !ps1_worker_pause(1));
+    assert(ps1_worker_frame(0x1018,0x2020)==PS1_BLOB_BUSY && !ps1_worker_present());
+    assert(frames==1 && presents==1 && !ps1_worker_pause(0));
+    assert(!ps1_worker_card_save(0) && !ps1_worker_card_save(1) && !ps1_worker_reset());
+    assert(ps1_worker_snapshot_restore()==PS1_BLOB_ARGUMENT && !ps1_worker_snapshot_drop());
+    close_error=PS1_BLOB_ENGINE;assert(ps1_worker_end(0)==PS1_BLOB_ENGINE && ps1_worker_retained()==1);
+    strcpy(path,"/roms/ps1/TEST.EXE");assert(ps1_worker_begin(&q)==PS1_BLOB_BUSY);
+    close_error=0;assert(!ps1_worker_end(1) && !ps1_worker_retained());
+    q.card_create=q.card_enabled=0;assert(!ps1_worker_begin(&q) && !ps1_worker_frame(0x1018,0x2020));
+    assert(!ps1_worker_end(0) && !ps1_worker_retained() && ps1_test_thread_starts==1);
+    printf("PS1 reusable guarded-stack Kick/Done command/reentry/dirty-close/cleanup-failure/menu-pause lifecycle passed: %s\n",argv[1]);
+    return 0;
+}

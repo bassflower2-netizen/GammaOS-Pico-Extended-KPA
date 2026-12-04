@@ -10,6 +10,7 @@
 
 extern unsigned int ayaneo_rewind_segs(void);
 extern unsigned int ayaneo_rewind_island(unsigned int, unsigned int *);
+extern void *ayaneo_emu_stack(unsigned int, unsigned int);
 
 BOOT_ARGUMENT boot;
 BOOT_ARGUMENT *g_boot_arg = &boot;
@@ -90,6 +91,13 @@ int main(int argc, char **argv)
         assert((uintptr_t)ayaneo_rewind_base() >= 0x63600000u);
         assert(ayaneo_rewind_region() > 0);
         assert(ayaneo_rewind_reset(2u * 1024u * 1024u) > 0);
+        /* Seven existing core slots keep their exact addresses; PS1 fits the
+         * eighth 256 KiB slot before the box-art import window at 0x60000000.
+         * Exercise the real mapper, including unavailable/oversized slots. */
+        for (unsigned int slot = 0; slot < 8; ++slot)
+            assert((uintptr_t)ayaneo_emu_stack(slot, 262144) == 0x5fe00000u + slot * 262144u);
+        assert(!ayaneo_emu_stack(8, 262144));
+        assert(!ayaneo_emu_stack(7, 262145));
     } else {
         assert(!strcmp(argv[1], "ordinary"));
         block(0, 0x70000000u, 0x20000000u);

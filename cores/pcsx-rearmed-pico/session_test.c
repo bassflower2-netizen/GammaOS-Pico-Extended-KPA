@@ -9,7 +9,8 @@
 #include <string.h>
 
 static void *arena; static uint32_t arena_bytes=32u*1024u*1024u;
-static unsigned reservations,loads,inits,opens,closes,frames;
+static unsigned reservations,loads,inits,opens,closes,frames,releases,prepares;
+static int prepare_error;
 static int critical_depth,unavailable,load_error,requirements_error,init_error,open_error,close_error,frame_error,save_error;
 static unsigned dirty,captured;
 static struct ps1_blob_requirements needs={sizeof(needs),4096,1024,4096,1024,65536,
@@ -28,7 +29,10 @@ static void reentry(void)
     assert(ps1_session_reset()==PS1_BLOB_BUSY && ps1_session_card_dirty()==PS1_BLOB_BUSY);
     assert(ps1_session_card_save(0)==PS1_BLOB_BUSY && ps1_session_snapshot_capture()==PS1_BLOB_BUSY);
     assert(ps1_session_snapshot_restore()==PS1_BLOB_BUSY && ps1_session_snapshot_drop()==PS1_BLOB_BUSY);
+    assert(ps1_session_video_buffer(0,0)==PS1_BLOB_BUSY);
 }
+static void before_release(void *context) {assert(context==&releases);reentry();++releases;}
+static int after_acquire(void *context) {assert(context==&releases);reentry();++prepares;return prepare_error;}
 void *ayaneo_extended_arena_reserve(unsigned int *bytes)
 {
     ++reservations; reentry(); *bytes=unavailable ? 0 : arena_bytes; return unavailable ? 0 : arena;
@@ -100,9 +104,9 @@ static void partition_tests(void)
     assert(ps1_session_partition(arena,arena_bytes,&bad,0,0,&m)==PS1_BLOB_ARGUMENT);
     assert(!memcmp(&m,&original,sizeof(m)));
     assert(!ps1_session_partition(arena,arena_bytes,&needs,0,0,&m));
-    void *p[]={m.machine.cpu,m.machine.spu,m.machine.gpu,m.machine.font,m.heap,m.card_work,m.snapshot,m.snapshot_work};
-    uint32_t n[]={needs.cpu,needs.spu,needs.gpu,needs.font,m.heap_bytes,needs.card_work,needs.snapshot_min,needs.snapshot_work};
-    for(unsigned i=0;i<8;i++) {
+    void *p[]={m.machine.cpu,m.machine.spu,m.machine.gpu,m.machine.font,m.heap,m.card_work,m.snapshot,m.snapshot_work,m.video};
+    uint32_t n[]={needs.cpu,needs.spu,needs.gpu,needs.font,m.heap_bytes,needs.card_work,needs.snapshot_min,needs.snapshot_work,m.video_pixels*2u};
+    for(unsigned i=0;i<9;i++) {
         assert(!((uintptr_t)p[i]&63u) && (uintptr_t)p[i]>=(uintptr_t)arena);
         assert((uintptr_t)p[i]+n[i]<=(uintptr_t)arena+arena_bytes);
         if(i)assert((uintptr_t)p[i]>=(uintptr_t)p[i-1]+n[i-1]);
@@ -114,7 +118,8 @@ int main(void)
     assert(!posix_memalign(&arena,64,arena_bytes));memset(arena,0x67,arena_bytes);partition_tests();
     fat_vol volume={.mounted=1};
     struct ps1_session_request q={.volume=&volume,.path="/roms/ps1/TEST.EXE",.region=1,.fractional=1,
-        .host={sizeof(q.host),0,fatal,0,put,mkpath},.av={sizeof(q.av),0,video,audio}};
+        .host={sizeof(q.host),0,fatal,0,put,mkpath},.av={sizeof(q.av),0,video,audio},
+        .after_acquire=after_acquire,.before_release=before_release,.lifecycle_context=&releases};
     assert(ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT && !ps1_session_end(0));
     q.path="/roms/ps1/../TEST.EXE";assert(ps1_kpa_begin(&q)==PS1_BLOB_ARGUMENT && !loads && !reservations);
     q.path="/roms/ps1/TEST.EXE";
@@ -128,6 +133,7 @@ int main(void)
     q.av.context=arena;assert(ps1_kpa_begin(&q)==PS1_BLOB_ARGUMENT && !loads);q.av.context=0;
     q.host.context=(void *)(uintptr_t)PS1_BLOB_VMA;
     assert(ps1_kpa_begin(&q)==PS1_BLOB_ARGUMENT && !loads);q.host.context=0;released();
+    prepare_error=PS1_BLOB_IO;assert(ps1_kpa_begin(&q)==PS1_BLOB_IO && !loads && releases==1);prepare_error=0;released();
     load_error=CORE_FILE_READ;assert(ps1_kpa_begin(&q)==CORE_FILE_READ && !inits);load_error=0;released();
     requirements_error=PS1_BLOB_ARGUMENT;assert(ps1_kpa_begin(&q)==PS1_BLOB_ARGUMENT && !inits);requirements_error=0;released();
     arena_bytes=65536;assert(ps1_kpa_begin(&q)==PS1_BLOB_ARGUMENT && !inits);arena_bytes=32u*1024u*1024u;released();
@@ -137,6 +143,10 @@ int main(void)
     assert(ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT && ps1_session_end(1)==PS1_BLOB_ENGINE);
     close_error=open_error=0;assert(!ps1_session_end(1));released();
     q.card_enabled=q.card_create=3;assert(!ps1_kpa_begin(&q));excluded();
+    uint16_t *pixels=0;uint32_t count=0;
+    assert(!ps1_session_video_buffer(&pixels,&count) && count==PS1_VIDEO_PIXELS && pixels);
+    assert(ps1_session_video_buffer(arena,&count)==PS1_BLOB_ARGUMENT);
+    assert(ps1_session_video_buffer(&pixels,(void *)&pixels)==PS1_BLOB_ARGUMENT);
     assert(ps1_session_card_dirty()==3 && ps1_session_end(0)==PS1_BLOB_DIRTY && ps1_session_retained());
     assert(!ps1_session_snapshot_capture() && ps1_session_snapshot_capture()==PS1_BLOB_BUSY);
     assert(ps1_session_reset()==PS1_BLOB_DIRTY && !ps1_session_snapshot_restore());
@@ -147,7 +157,7 @@ int main(void)
     assert(ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT);close_error=0;assert(!ps1_session_end(0));released();
     q.card_enabled=q.card_create=0;assert(!ps1_kpa_begin(&q));frame_error=PS1_BLOB_ENGINE;
     assert(ps1_session_frame(0,0)==PS1_BLOB_ENGINE && ps1_session_frame(0,0)==PS1_BLOB_ARGUMENT);excluded();
-    assert(!ps1_session_end(1) && !ps1_session_end(1));released();free(arena);
+    assert(!ps1_session_end(1) && !ps1_session_end(1));released();assert(releases==prepares && prepares==loads+1);free(arena);
     printf("PS1 KPA shared arena partition/competitor exclusion/dirty-close/failed-cleanup/reentry passed: loads=%u opens=%u closes=%u frames=%u\n",loads,opens,closes,frames);
     return 0;
 }

@@ -1,3 +1,13 @@
 /* Test scheduler boundary; the production admission implementation is linked. */
+#ifndef PS1_TEST_THREAD_H
+#define PS1_TEST_THREAD_H
+#include <stdbool.h>
+typedef struct thread thread_t;
+typedef int (*thread_start_routine)(void *);
+#define DEFAULT_PRIORITY 16
 void enter_critical_section(void);
 void exit_critical_section(void);
+thread_t *thread_create_on_stack(const char *,thread_start_routine,void *,int,void *,unsigned);
+thread_t *thread_create(const char *,thread_start_routine,void *,int,unsigned);
+int thread_resume(thread_t *);
+#endif

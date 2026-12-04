@@ -10,7 +10,7 @@
 
 #include <kernel/thread.h>
 
-enum { EMU_STACK_GBC, EMU_STACK_SNES, EMU_STACK_GENESIS, EMU_STACK_NES, EMU_STACK_LYNX, EMU_STACK_PCE, EMU_STACK_NEO };
+enum { EMU_STACK_GBC, EMU_STACK_SNES, EMU_STACK_GENESIS, EMU_STACK_NES, EMU_STACK_LYNX, EMU_STACK_PCE, EMU_STACK_NEO, EMU_STACK_PS1 };
 
 extern void *ayaneo_emu_stack(unsigned int slot, unsigned int size);
 

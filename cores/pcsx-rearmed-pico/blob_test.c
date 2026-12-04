@@ -7,6 +7,8 @@
 #include "../../emu/ps1/ps1_core_loader.h"
 #include "../../emu/ps1/ps1_kpa_owner.h"
 #include "../../emu/gba/emu_ownership.h"
+#include "../../emu/ps1/ps1_worker.h"
+#include "worker_posix.h"
 #include <sys/mman.h>
 #endif
 #include <assert.h>
@@ -25,11 +27,19 @@ static const char body_marker[]="Original overlay CD second text block";
 struct output_trace {uint64_t video_hash,audio_hash;unsigned video_calls,audio_frames;};
 static struct output_trace trace;
 #ifndef PS1_BLOB_LINKED
-static int owner_mode,owner_critical,owner_unavailable;
+static int owner_mode,owner_unavailable,worker_mode,writer_pending;
 static void *owner_arena;
 static unsigned owner_reservations;
-void enter_critical_section(void) { assert(owner_critical++==0); }
-void exit_critical_section(void) { assert(--owner_critical==0); }
+static void worker_reentry(void)
+{
+    ps1_test_worker_require_current();
+    assert(ps1_worker_begin(0)==PS1_BLOB_BUSY && ps1_worker_frame(0,0)==PS1_BLOB_BUSY);
+    assert(ps1_worker_end(1)==PS1_BLOB_BUSY && ps1_worker_retained()==PS1_BLOB_BUSY);
+    assert(ps1_worker_reset()==PS1_BLOB_BUSY && ps1_worker_card_dirty()==PS1_BLOB_BUSY);
+    assert(ps1_worker_pause(1)==PS1_BLOB_BUSY && ps1_worker_present()==PS1_BLOB_BUSY);
+    assert(ps1_worker_snapshot_capture()==PS1_BLOB_BUSY && ps1_worker_snapshot_restore()==PS1_BLOB_BUSY);
+    assert(ps1_worker_snapshot_drop()==PS1_BLOB_BUSY && ps1_worker_card_save(0)==PS1_BLOB_BUSY);
+}
 static void owner_excluded(void)
 {
     for(int id=EMU_CORE_GBA;id<EMU_CORE_COUNT;id++) assert(!emu_core_acquire((enum emu_core_id)id));
@@ -37,6 +47,7 @@ static void owner_excluded(void)
 }
 void *ayaneo_extended_arena_reserve(unsigned int *bytes)
 {
+    if(worker_mode)worker_reentry();
     ++owner_reservations;owner_excluded();
     assert(ps1_kpa_begin(NULL)==PS1_BLOB_BUSY && ps1_session_end(1)==PS1_BLOB_BUSY);
     *bytes=owner_unavailable ? 0 : 256u*1024u*1024u;return owner_unavailable ? NULL : owner_arena;
@@ -47,6 +58,7 @@ static uint64_t fold(uint64_t h,const void *data,unsigned bytes)
 static void reentry(void)
 {
 #ifndef PS1_BLOB_LINKED
+    if(worker_mode)worker_reentry();
     if(owner_mode) {
         owner_excluded();assert(ps1_kpa_begin(NULL)==PS1_BLOB_BUSY);
         assert(ps1_session_end(1)==PS1_BLOB_BUSY && ps1_session_frame(0,0)==PS1_BLOB_BUSY);
@@ -481,9 +493,48 @@ static void reset_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct 
     free(boot);free(gold);free(cards);free(rr);free(wr);free(cr);
 }
 #ifndef PS1_BLOB_LINKED
+volatile int g_genesis_aspect=3,g_genesis_filter=4;
+volatile unsigned g_genesis_aspect_x1000=1777;
+static unsigned hardware_closes,hardware_fps;
+void ayaneo_genesis_show_frame(const unsigned short *p,unsigned w,unsigned h,unsigned pitch)
+{
+    worker_reentry();owner_excluded();assert(p && w && h && w<=1024 && h<=512 && pitch==w);
+    assert(g_genesis_aspect==1 && !g_genesis_filter && g_genesis_aspect_x1000==1333);
+    ++videos;++trace.video_calls;const uint32_t meta[]={w,h};trace.video_hash=fold(trace.video_hash,meta,sizeof(meta));
+    trace.video_hash=fold(trace.video_hash,p,w*h*2u);
+    for(unsigned i=0;i<w*h;i++)green+=p[i]==0x07e0;
+}
+void ayaneo_snes_audio_submit(const short *p,unsigned n,unsigned rate)
+{assert(rate==44100);audio(NULL,p,n);}
+void ayaneo_menu_audio_silence(void) {worker_reentry();owner_excluded();}
+void ayaneo_gbc_audio_pause(int on) {worker_reentry();owner_excluded();assert(!on);}
+void ayaneo_snes_rsz_restore(void)
+{
+    worker_reentry();owner_excluded();++hardware_closes;
+    assert(g_genesis_aspect==3 && g_genesis_filter==4 && g_genesis_aspect_x1000==1777);
+}
+unsigned ayaneo_dsi_set_fps_milli(unsigned fps)
+{worker_reentry();owner_excluded();assert(fps==50000 || fps==60000 || fps==49747 || fps==59817);hardware_fps=fps;return 123;}
+unsigned ayaneo_dsi_default_vfp(void) {worker_reentry();owner_excluded();return 456;}
+void ayaneo_dsi_set_vfp(unsigned vfp) {worker_reentry();owner_excluded();assert(vfp==456);}
+void card_writer_flush(void) {worker_reentry();owner_excluded();assert(ps1_session_frame(0,0)==PS1_BLOB_BUSY);}
+int card_writer_pending(void) {worker_reentry();owner_excluded();return writer_pending;}
+static int case_begin(const struct ps1_session_request *q)
+{
+    if(!worker_mode)return ps1_kpa_begin(q);
+    struct ps1_launch selected={q->volume,q->path,q->cd,q->region,q->fractional,q->card_enabled,q->card_create};
+    return ps1_worker_begin(&selected);
+}
+#define CASE_ZERO(name) static int case_##name(void) {return worker_mode ? ps1_worker_##name() : ps1_session_##name();}
+CASE_ZERO(retained) CASE_ZERO(reset) CASE_ZERO(card_dirty)
+CASE_ZERO(snapshot_capture) CASE_ZERO(snapshot_restore) CASE_ZERO(snapshot_drop)
+static int case_frame(uint16_t a,uint16_t b) {return worker_mode ? ps1_worker_frame(a,b) : ps1_session_frame(a,b);}
+static int case_end(uint32_t discard) {return worker_mode ? ps1_worker_end(discard) : ps1_session_end(discard);}
+static int case_card_save(uint32_t slot) {return worker_mode ? ps1_worker_card_save(slot) : ps1_session_card_save(slot);}
 static void owner_released(void)
 {
-    assert(!ps1_session_retained() && !owner_critical);
+    assert(!case_retained());
+    if(worker_mode)assert(g_genesis_aspect==3 && g_genesis_filter==4 && g_genesis_aspect_x1000==1777);
     for(int id=EMU_CORE_GBA;id<EMU_CORE_COUNT;id++) {
         assert(emu_core_acquire((enum emu_core_id)id));emu_core_release((enum emu_core_id)id);
     }
@@ -499,57 +550,72 @@ static void owner_tests(fat_vol *v)
         .av={sizeof(q.av),NULL,video,audio}};
     unsigned before_reads=reads,before_writes=writes;
     for(int id=EMU_CORE_GBA;id<EMU_CORE_COUNT;id++) {
-        assert(emu_core_acquire((enum emu_core_id)id));assert(ps1_kpa_begin(&q)==PS1_BLOB_BUSY);
+        assert(emu_core_acquire((enum emu_core_id)id));assert(case_begin(&q)==PS1_BLOB_BUSY);
         emu_core_release((enum emu_core_id)id);
     }
     assert(!owner_reservations && reads==before_reads && writes==before_writes);
-    owner_unavailable=1;assert(ps1_kpa_begin(&q)==PS1_BLOB_BUSY);owner_unavailable=0;owner_released();
+    owner_unavailable=1;assert(case_begin(&q)==PS1_BLOB_BUSY);owner_unavailable=0;owner_released();
     uint8_t *slot=(void *)(uintptr_t)PS1_BLOB_VMA;slot[31]=0xa6;
     const uintptr_t forbidden[]={PS1_BLOB_VMA,0x50000000u,0xbe000000u};
     for(unsigned i=0;i<sizeof(forbidden)/sizeof(forbidden[0]);i++) {
-        owner_arena=(void *)forbidden[i];assert(ps1_kpa_begin(&q)==PS1_BLOB_ARGUMENT);owner_released();
+        owner_arena=(void *)forbidden[i];assert(case_begin(&q)==PS1_BLOB_ARGUMENT);owner_released();
         assert(slot[31]==0xa6 && reads==before_reads && writes==before_writes);
     }
-    owner_arena=reserved;q.av.context=reserved;
-    assert(ps1_kpa_begin(&q)==PS1_BLOB_ARGUMENT && slot[31]==0xa6 && reads==before_reads);
-    q.av.context=NULL;owner_released();
-    fail_reads=1;assert(ps1_kpa_begin(&q)>0);fail_reads=0;owner_released();
+    owner_arena=reserved;
+    if(!worker_mode) {
+        q.av.context=reserved;
+        assert(case_begin(&q)==PS1_BLOB_ARGUMENT && slot[31]==0xa6 && reads==before_reads);
+        q.av.context=NULL;owner_released();
+    } else {
+        writer_pending=1;
+        assert(case_begin(&q)==PS1_BLOB_IO && slot[31]==0xa6 && reads==before_reads);
+        writer_pending=0;owner_released();
+    }
+    fail_reads=1;assert(case_begin(&q)>0);fail_reads=0;owner_released();
     q.path="/roms/ps1/BOOT.ISO";q.cd=1;fail_body=1;boot_ram=(uint8_t *)reserved+0x10000;
-    assert(ps1_kpa_begin(&q)==PS1_BLOB_ENGINE && body_faults==1);fail_body=0;boot_ram=NULL;owner_released();
+    assert(case_begin(&q)==PS1_BLOB_ENGINE && body_faults==1);fail_body=0;boot_ram=NULL;owner_released();
     filled(reserved,0x200000,0);
     uint8_t *gold=malloc(0x200000);assert(gold);
     for(unsigned pal=0;pal<2;pal++) {
         q.path="/roms/ps1/FLAT.EXE";q.cd=0;q.region=q.fractional=pal;
-        assert(!ps1_kpa_begin(&q));owner_excluded();
-        for(unsigned i=0;i<3;i++)assert(!ps1_session_frame(0x4018,0x2020));
-        assert(!ps1_session_reset() && !ps1_session_frame(0,0));
-        assert(!ps1_session_end(0));owner_released();filled(reserved,0x200000,0);
+        assert(!case_begin(&q));owner_excluded();
+        for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
+        if(worker_mode) {
+            assert(hardware_fps==ps1_video_fps_milli(pal,pal));
+            unsigned counter=word((uint8_t *)reserved+0x19000),sound=samples;
+            assert(!ps1_worker_pause(1) && ps1_worker_frame(0,0)==PS1_BLOB_BUSY && !ps1_worker_present());
+            assert(counter==word((uint8_t *)reserved+0x19000) && samples==sound && !ps1_worker_pause(0));
+        }
+        assert(!case_reset() && !case_frame(0,0));
+        assert(!case_end(0));owner_released();filled(reserved,0x200000,0);
         q.path=pal ? "/roms/ps1/MODE2.BIN" : "/roms/ps1/BOOT.CUE";q.cd=1;
         q.card_enabled=q.card_create=3;
-        assert(!ps1_kpa_begin(&q) && ps1_session_card_dirty()==3);owner_excluded();
-        assert(ps1_session_end(0)==PS1_BLOB_DIRTY && ps1_session_retained());
-        for(unsigned i=0;i<3;i++)assert(!ps1_session_frame(0x4018,0x2020));
-        assert(!ps1_session_snapshot_capture() && ps1_session_reset()==PS1_BLOB_DIRTY);
-        assert(!ps1_session_snapshot_restore() && ps1_session_card_dirty()==3);
-        assert(!ps1_session_card_save(0) && !ps1_session_card_save(1) && !ps1_session_reset());
-        assert(ps1_session_snapshot_restore()==PS1_BLOB_ARGUMENT && !ps1_session_card_dirty());
-        for(unsigned i=0;i<3;i++)assert(!ps1_session_frame(0x4018,0x2020));
-        assert(!ps1_session_snapshot_capture());trace=(struct output_trace){0};
-        for(unsigned i=0;i<5;i++)assert(!ps1_session_frame(0x4018,0x2020));
+        assert(!case_begin(&q) && case_card_dirty()==3);owner_excluded();
+        assert(case_end(0)==PS1_BLOB_DIRTY && case_retained());
+        for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
+        assert(!case_snapshot_capture() && case_reset()==PS1_BLOB_DIRTY);
+        assert(!case_snapshot_restore() && case_card_dirty()==3);
+        assert(!case_card_save(0) && !case_card_save(1) && !case_reset());
+        assert(case_snapshot_restore()==PS1_BLOB_ARGUMENT && !case_card_dirty());
+        for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
+        assert(!case_snapshot_capture());trace=(struct output_trace){0};
+        for(unsigned i=0;i<5;i++)assert(!case_frame(0x4018,0x2020));
         struct output_trace expected=trace;memcpy(gold,reserved,0x200000);
         assert(expected.video_calls && expected.audio_frames && expected.video_hash && expected.audio_hash);
-        before_reads=reads;before_writes=writes;assert(!ps1_session_snapshot_restore());
-        assert(reads==before_reads && writes==before_writes && ps1_session_card_dirty()==3);
+        before_reads=reads;before_writes=writes;assert(!case_snapshot_restore());
+        assert(reads==before_reads && writes==before_writes && case_card_dirty()==3);
         trace=(struct output_trace){0};
-        for(unsigned i=0;i<5;i++)assert(!ps1_session_frame(0x4018,0x2020));
+        for(unsigned i=0;i<5;i++)assert(!case_frame(0x4018,0x2020));
         assert(!memcmp(&expected,&trace,sizeof(trace)) && !memcmp(gold,reserved,0x200000));
-        assert(!ps1_session_snapshot_drop() && ps1_session_end(0)==PS1_BLOB_DIRTY);owner_excluded();
-        assert(!ps1_session_card_save(0) && !ps1_session_card_save(1) && !ps1_session_end(0));
+        assert(!case_snapshot_drop() && case_end(0)==PS1_BLOB_DIRTY);owner_excluded();
+        assert(!case_card_save(0) && !case_card_save(1) && !case_end(0));
         owner_released();filled(reserved,0x200000,0);assert(*canary==0x71);
         q.card_enabled=q.card_create=0;
-        printf("PS1 actual flat KPA owner EXE/CD/reset/cards/dirty-retention/snapshot RAM-pixel-PCM replay/no-I-O restore passed: PAL=%u reservations=%u\n",pal,owner_reservations);
+        printf("PS1 actual flat KPA %s EXE/CD/reset/cards/dirty-retention/snapshot RAM-pixel-PCM replay/no-I-O restore passed: PAL=%u reservations=%u\n",worker_mode?"worker":"owner",pal,owner_reservations);
     }
-    assert(videos && samples && green && nonzero && forwarded_puts && forwarded_paths && *canary==0x71);
+    assert(videos && samples && green && nonzero && *canary==0x71);
+    if(worker_mode)assert(ps1_test_thread_starts==1 && ps1_test_thread_attempts==1 && hardware_closes==4);
+    else assert(forwarded_puts && forwarded_paths);
     free(gold);assert(!munmap(reserved,capacity));
 }
 #endif
@@ -565,7 +631,8 @@ int main(int argc,char **argv)
     int reset_only=argc>base_argc&&!strcmp(argv[base_argc],"reset");
 #ifndef PS1_BLOB_LINKED
     int owner_only=argc>base_argc&&!strcmp(argv[base_argc],"owner");
-    assert(argc==base_argc||snapshot_only||reset_only||owner_only);
+    int worker_only=argc>base_argc&&!strcmp(argv[base_argc],"worker");
+    assert(argc==base_argc||snapshot_only||reset_only||owner_only||worker_only);
 #else
     assert(argc==base_argc||snapshot_only||reset_only);
 #endif
@@ -586,7 +653,7 @@ int main(int argc,char **argv)
     assert(ps1_core_check(NULL)==CORE_FILE_NO_CARD);
     void *slot=mmap((void *)(uintptr_t)PS1_BLOB_VMA,PS1_BLOB_SLOT_BYTES,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     assert(slot==(void *)(uintptr_t)PS1_BLOB_VMA);
-    if(owner_only) {owner_mode=1;owner_tests(&v);assert(!fclose(disk));return 0;}
+    if(owner_only || worker_only) {owner_mode=1;worker_mode=worker_only;owner_tests(&v);assert(!fclose(disk));return 0;}
     int error=-1;
     api=ps1_core_load(&v,&error);assert(api&&error==0);
 #endif

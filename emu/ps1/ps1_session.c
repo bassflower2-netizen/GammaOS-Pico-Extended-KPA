@@ -6,6 +6,9 @@ static struct {
     const struct ps1_blob_exports *api;
     struct ps1_session_owner owner;
     struct ps1_session_memory memory;
+    void *arena; uint32_t arena_bytes;
+    void (*before_release)(void *);
+    void *release_context;
     int busy, held, active, failed;
 } session;
 static int range(uintptr_t p, uint32_t n)
@@ -45,11 +48,14 @@ int ps1_session_partition(void *arena, uint32_t bytes, const struct ps1_blob_req
     m.heap_bytes=r->heap_min>PS1_SESSION_HEAP_MIN ? r->heap_min : PS1_SESSION_HEAP_MIN;
     m.card_work_bytes=r->card_work; m.snapshot_bytes=r->snapshot_min;
     m.snapshot_work_bytes=r->snapshot_work;
+    void *video=0;
     if (take(&p,&left,r->cpu,&m.machine.cpu) || take(&p,&left,r->spu,&m.machine.spu) ||
         take(&p,&left,r->gpu,&m.machine.gpu) || take(&p,&left,r->font,&m.machine.font) ||
         take(&p,&left,m.heap_bytes,&m.heap) || take(&p,&left,m.card_work_bytes,&m.card_work) ||
         take(&p,&left,m.snapshot_bytes,&m.snapshot) ||
-        take(&p,&left,m.snapshot_work_bytes,&m.snapshot_work)) return PS1_BLOB_ARGUMENT;
+        take(&p,&left,m.snapshot_work_bytes,&m.snapshot_work) ||
+        take(&p,&left,PS1_VIDEO_PIXELS*2u,&video)) return PS1_BLOB_ARGUMENT;
+    m.video=video; m.video_pixels=PS1_VIDEO_PIXELS;
     *out=m; return 0;
 }
 static int selected_path(const char *p, uint32_t cd, char name[512])
@@ -71,8 +77,11 @@ static int selected_path(const char *p, uint32_t cd, char name[512])
 /* busy stays set through the owner's release callback. */
 static void release(void)
 {
+    if (session.before_release) session.before_release(session.release_context);
+    session.before_release=0; session.release_context=0;
     session.owner.release(session.owner.context);
     session.api=0; session.held=session.active=session.failed=0;
+    session.arena=0; session.arena_bytes=0;
     memset(&session.memory,0,sizeof(session.memory)); memset(&session.owner,0,sizeof(session.owner));
 }
 int ps1_session_begin_owned(const struct ps1_session_request *request, const struct ps1_session_owner *owner)
@@ -99,8 +108,12 @@ int ps1_session_begin_owned(const struct ps1_session_request *request, const str
         !outside(arena,bytes,q.volume,sizeof(*q.volume)) ||
         (q.host.context && !outside(arena,bytes,q.host.context,1)) ||
         (q.av.context && !outside(arena,bytes,q.av.context,1)) ||
+        (q.lifecycle_context && !outside(arena,bytes,q.lifecycle_context,1)) ||
         (lease.context && !outside(arena,bytes,lease.context,1)) ||
         (q.volume->ctx && !outside(arena,bytes,q.volume->ctx,1)) || !q.volume->mounted) goto done;
+    session.before_release=q.before_release; session.release_context=q.lifecycle_context;
+    session.arena=arena; session.arena_bytes=bytes;
+    if (q.after_acquire) { rc=q.after_acquire(q.lifecycle_context); if (rc) goto done; }
     session.api=ps1_core_load(q.volume,&rc);
     if (!session.api) { if (!rc) rc=CORE_FILE_REJECTED; goto done; }
     struct ps1_blob_requirements requirements; memset(&requirements,0,sizeof(requirements));
@@ -131,6 +144,16 @@ static int ready(void)
 {
     if (session.busy) return PS1_BLOB_BUSY;
     return session.active && !session.failed ? 0 : PS1_BLOB_ARGUMENT;
+}
+int ps1_session_video_buffer(uint16_t **pixels, uint32_t *capacity)
+{
+    int rc=ready(); if (rc) return rc;
+    if (!outside(session.arena,session.arena_bytes,pixels,sizeof(*pixels)) ||
+        !outside(session.arena,session.arena_bytes,capacity,sizeof(*capacity)) ||
+        !apart((uintptr_t)pixels,sizeof(*pixels),(uintptr_t)capacity,sizeof(*capacity)) ||
+        !apart((uintptr_t)&session,sizeof(session),(uintptr_t)pixels,sizeof(*pixels)) ||
+        !apart((uintptr_t)&session,sizeof(session),(uintptr_t)capacity,sizeof(*capacity))) return PS1_BLOB_ARGUMENT;
+    *pixels=session.memory.video; *capacity=session.memory.video_pixels; return 0;
 }
 int ps1_session_frame(uint16_t a, uint16_t b)
 {

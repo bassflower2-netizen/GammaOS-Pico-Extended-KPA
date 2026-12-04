@@ -2,6 +2,7 @@
 #ifndef PICO_PS1_SESSION_H
 #define PICO_PS1_SESSION_H
 #include "ps1_core_loader.h"
+#include "ps1_video.h"
 
 #define PS1_SESSION_HEAP_MIN (2u * 1024u * 1024u)
 struct ps1_session_range { uintptr_t base; uint32_t bytes; };
@@ -11,6 +12,7 @@ struct ps1_session_memory {
     void *card_work; uint32_t card_work_bytes;
     void *snapshot; uint32_t snapshot_bytes;
     void *snapshot_work; uint32_t snapshot_work_bytes;
+    uint16_t *video; uint32_t video_pixels;
 };
 /* No allocation or writes to arena. Requirements come from the loaded ABI.
  * Output is unchanged on failure. All live ranges must exclude the shared
@@ -27,6 +29,14 @@ struct ps1_session_request {
     uint32_t cd, region, fractional, card_enabled, card_create;
     struct ps1_blob_host host;
     struct ps1_blob_av av;
+    /* Optional synchronized writer preparation after complete arena/context
+     * preflight and admission, before loading. Nonzero aborts the launch. */
+    int (*after_acquire)(void *);
+    /* Optional platform teardown, after successful core close and before the
+     * owner releases admission. Called also after a post-preflight launch
+     * failure. Must tolerate output not yet prepared; cannot fail or reenter. */
+    void (*before_release)(void *);
+    void *lifecycle_context;
 };
 /* One launcher/worker thread, synchronous callbacks. acquire must exclude all
  * competitors before SD/overlay access. Arena, live ranges, volume and callback
@@ -37,6 +47,8 @@ struct ps1_session_request {
  */
 int ps1_session_begin_owned(const struct ps1_session_request *, const struct ps1_session_owner *);
 int ps1_session_retained(void);
+/* Owned RGB565 canvas. Never retain after successful end. No writes here. */
+int ps1_session_video_buffer(uint16_t **, uint32_t *);
 int ps1_session_frame(uint16_t, uint16_t);
 int ps1_session_reset(void);
 int ps1_session_card_dirty(void);
