@@ -1,16 +1,38 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked CI-green fallback is
-[`e0340bf27baee6d068da24591a3656936ad1c9bd`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/e0340bf27baee6d068da24591a3656936ad1c9bd).
-[Extended run 47430285400](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47430285400)
-and [Geolith probes 47430285284](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47430285284)
-passed, including actual package-to-loader ARM execution, all PS1 workers,
+[`3aebad0bf46b7ef7216d1b92c7a37599182baf7f`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/3aebad0bf46b7ef7216d1b92c7a37599182baf7f).
+[Extended run 47435675271](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47435675271)
+passed all three PS1 host/ARM/native profiles, embedded native Geolith probes,
 full firmware, original cores, input sanitizers and both generated menu themes.
-Its [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47430285400/artifacts/15893494003)
-contains 42,598,384 bytes. Preserve this point while the media-identity change
-completes fresh CI. No hardware/game compatibility result is implied.
+Its [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47435675271/artifacts/15896076988)
+contains 42,600,634 bytes. Preserve this point while the linear media-read
+correction completes fresh CI. No hardware/game compatibility result is implied.
 
 ## Production integration
+
+### Linear whole-source reads on real FAT chains
+
+The complete-content hash is now backed by a private, persistent FAT cluster
+cursor. The shared `fat_read` API starts at a file's first cluster on every call;
+using it with increasing 4 KiB offsets rescanned an ever longer prefix. A new
+real 8 MiB regression reproduced 69,327 block calls on FAT16 before this fix.
+The hasher now validates/advances a cached chain cursor and rebases a private
+file descriptor for each bounded read. Each call walks only its own window;
+FAT16/FAT32 links and exFAT chained/contiguous geometry are interpreted without
+changing the shared FAT ABI, volume descriptor, original source or other cores.
+Bad/short chains and immediate self-loops fail without publishing a digest.
+Reads, hashes and synchronous watchdog heartbeats keep their 4 KiB bounds.
+
+The FAT16/FAT32 UBSan regression now checks exact independent SHA-256 vectors
+for an 8 MiB source, a deterministic block-call budget, 512-byte and 16 KiB
+clusters, fragmentation across read windows, and truncated/self-loop failure
+publication. The 512-byte-cluster cases drop to 4,240 FAT16 and 4,368 FAT32 block
+calls with the same digest. This is a linear traversal bound, not an on-device
+throughput measurement. Existing reset, owner, worker, mode, menu and package
+checks stay enabled. External state persistence is still the next integration:
+validate a reopened-media state/rebind coordinator with explicit region/card/
+build identity before manual slots and separate suspend/resume; then Saturn.
 
 ### Complete media content identity and checked reset
 

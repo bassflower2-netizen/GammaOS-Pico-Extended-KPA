@@ -9,7 +9,9 @@
  * integers; no pointers, FAT placement, filenames, CUE comments or padding.
  * Equivalent single-track cooked ISO/CUE selections have the same identity.
  * Complete source sizes must total <=1 GiB. Keep media/volume readonly and
- * stable throughout; no allocation or writes. tick runs before selection and
+ * stable throughout; no allocation or writes. A private cached cluster cursor
+ * makes the bounded reads linear without changing the shared FAT ABI.
+ * tick runs before selection and
  * after each <=4096-byte read, for a cooperative watchdog/cancellation service.
  * Returns PS1_ISO_*; aborted/short reads return IO. Output publishes only on
  * success. This is content identity, not permission to load external states. */
