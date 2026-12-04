@@ -42,7 +42,7 @@ jobs:
           case "$PROBE_MODE" in
             host) ;;
             arm-linux) packages+=(gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user) ;;
-            native) packages+=(gcc-arm-none-eabi libnewlib-arm-none-eabi libnewlib-dev binutils-arm-none-eabi) ;;
+            native) packages+=(gcc-arm-none-eabi libnewlib-arm-none-eabi libnewlib-dev binutils-arm-none-eabi gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user) ;;
             *) exit 2 ;;
           esac
           sudo apt-get -o Acquire::Retries=3 update
@@ -52,7 +52,7 @@ jobs:
           test -x cores/pcsx-rearmed-pico/test_loader.sh
           test -x cores/pcsx-rearmed-pico/build_probe.sh
           bash -n cores/pcsx-rearmed-pico/test_loader.sh cores/pcsx-rearmed-pico/build_probe.sh
-          python3 -m py_compile cores/pcsx-rearmed-pico/prepare_r3000a.py cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_memory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_pad.py cores/pcsx-rearmed-pico/prepare_mdec.py cores/pcsx-rearmed-pico/prepare_cdrom.py cores/pcsx-rearmed-pico/prepare_counters.py cores/pcsx-rearmed-pico/prepare_bios.py cores/pcsx-rearmed-pico/prepare_interpreter.py cores/pcsx-rearmed-pico/prepare_spu_state.py
+          python3 -m py_compile cores/pcsx-rearmed-pico/build_blob.py cores/pcsx-rearmed-pico/prepare_r3000a.py cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_memory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_pad.py cores/pcsx-rearmed-pico/prepare_mdec.py cores/pcsx-rearmed-pico/prepare_cdrom.py cores/pcsx-rearmed-pico/prepare_counters.py cores/pcsx-rearmed-pico/prepare_bios.py cores/pcsx-rearmed-pico/prepare_interpreter.py cores/pcsx-rearmed-pico/prepare_spu_state.py
       - name: Test loader and rejection paths on FAT16 and FAT32
         if: matrix.mode == 'host'
         run: bash cores/pcsx-rearmed-pico/test_loader.sh "$RUNNER_TEMP/ps1-loader"
@@ -60,6 +60,9 @@ jobs:
         env:
           PROBE_MODE: ${{ matrix.mode }}
         run: bash cores/pcsx-rearmed-pico/build_probe.sh pcsx-upstream "$RUNNER_TEMP/ps1-probe" "$PROBE_MODE"
+      - name: Execute the actual freestanding PS1 overlay on FAT16 and FAT32
+        if: matrix.mode == 'native'
+        run: bash cores/pcsx-rearmed-pico/test_blob.sh "$RUNNER_TEMP/ps1-probe" flat
       - uses: actions/upload-artifact@v4
         if: matrix.mode == 'native'
         with:
@@ -91,6 +94,12 @@ jobs:
             ${{ runner.temp }}/ps1-probe/cpu-state-imports.txt
             ${{ runner.temp }}/ps1-probe/exports.txt
             ${{ runner.temp }}/ps1-probe/elf.txt
+            ${{ runner.temp }}/ps1-probe/pcsx-flat-NOT-FOR-FLASHING.elf
+            ${{ runner.temp }}/ps1-probe/pcsx-flat-NOT-FOR-FLASHING.blob
+            ${{ runner.temp }}/ps1-probe/pcsx-flat.map
+            ${{ runner.temp }}/ps1-probe/flat-layout.json
+            ${{ runner.temp }}/ps1-probe/flat-imports.txt
+            ${{ runner.temp }}/ps1-probe/flat-exports.txt
             ${{ runner.temp }}/ps1-probe/providers.json
             ${{ runner.temp }}/ps1-probe/upstream.json
             ${{ runner.temp }}/ps1-probe/COPYING

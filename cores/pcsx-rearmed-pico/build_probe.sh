@@ -131,6 +131,7 @@ for path in cores/pcsx-rearmed-pico/pcsx_exe.c cores/pcsx-rearmed-pico/pcsx_memo
 done
 font_objects+=("$out/pcsx_bios.o")
 io_objects+=("$out/pcsx_io.o" "$out/ps1_cards.o")
+production_objects=("${objects[@]}")
 if [[ "$mode" == native ]]; then
   "${prefix}ld" -r "${objects[@]}" -o "$out/pcsx-cpu-NOT-FOR-FLASHING.o"
   "${prefix}nm" -u "$out/pcsx-cpu-NOT-FOR-FLASHING.o" > "$out/imports.txt"
@@ -162,6 +163,7 @@ if [[ "$mode" == native ]]; then
   cp cores/pcsx-rearmed-pico/upstream.json "$src/COPYING" "$out/"
   cp "$src/libpcsxcore/sjisfont.h" "$out/Shinonome-font-source-and-notice.h"
   cp "$root/include/lib/zlib.h" "$out/zlib-license-and-api.h"
+  python3 cores/pcsx-rearmed-pico/build_blob.py "$out" "$src" "${production_objects[@]}"
   echo 'PCSX ARM freestanding CPU/MMIO/timer/IRQ/DMA/SPU/GPU/BIOS-HLE/SIO/MDEC/CD inventory passed'
   exit 0
 fi
@@ -198,3 +200,4 @@ for bits in 16 32; do
   python3 cores/geolith-pico/frontend_fixture.py "$out/fat$bits.img" "$bits"
   timeout 30 "${runner[@]}" "$out/pcsx-exe-probe" "$out/fat$bits.img"
 done
+bash cores/pcsx-rearmed-pico/test_blob.sh "$out" "$mode" "$src" "${production_objects[@]}"

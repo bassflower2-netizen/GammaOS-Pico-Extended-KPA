@@ -1,12 +1,12 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked green fallback is
-[`87a8f9a2e01804ca45ba60c135b6e6ee9de49da8`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/87a8f9a2e01804ca45ba60c135b6e6ee9de49da8).
-[Extended run 47282942472](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47282942472)
+[`5bac708ac0a072afbd8354930b6fdaf85845330c`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/5bac708ac0a072afbd8354930b6fdaf85845330c).
+[Extended run 47292832239](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47292832239)
 passed host and ARM-QEMU device/boot/state suites, all 40 CD, 32 MDEC and 32 SIO/card
-whole-machine continuations, native ARM inventory (300 required exports, 28 pending providers),
+whole-machine continuations, owned lifecycle tests and native ARM inventory (304 required exports, 26 pending providers),
 Neo Geo's actual runtime/session checks, every existing core, and KPA firmware/SD
-packaging (42,047,111 bytes). Preserve it until this native lifecycle integration's complete
+packaging (42,047,110 bytes). Preserve it until this flat-overlay integration's complete
 CI passes. Hardware tests remain pending.
 
 ## Production integration
@@ -2103,6 +2103,53 @@ is verified by CI after this push. Inventory additionally checks actual CPU and
 machine-close import bindings and rejects those desktop lifecycle symbols.
 The new generator rejects an altered CPU source before producing output.
 
+## Link and execute the actual freestanding PS1 overlay
+
+ABI 1 (`ps1_blob_abi.h`) exposes fixed-width ARM32 soft-float requirements,
+private-runtime initialization, direct EXE/HLE/AV open, bounded frames and checked
+close. The caller retains four distinct aligned CPU/SPU/GPU/font arenas, the FAT
+volume and synchronous callback contexts. Heap, image, live arenas and input
+metadata are excluded from conflicting spans before mutation. Reentry rejects;
+execution failure parks until close. Initialization binds a bounded private newlib
+heap; no process heap or host filesystem fallback exists. Optional FAT writes go
+through the host's synchronized writer rather than creating a second LK writer.
+
+`build_blob.py` links all production machine objects, real FAT/exFAT readers,
+private runtime, newlib/libm/libgcc and the ABI entry as one fixed-address image.
+It requires zero unresolved symbols, the actual interpreter/state/lifecycle and
+FAT definitions, and no probe/wrapped device providers. `blob.ld` retains static
+initializers, emits the exact 20-byte header and bounds load/BSS span to the
+shared 16 MiB overlay slot. The build records layout and SHA-256 alongside ELF,
+map, exports and empty import inventory. This artifact is not flashable firmware.
+
+`ps1_core_loader.c` uses the real firmware `core_file_load` after exact file/header,
+entry, span and ABI checks, then validates the returned export table and every
+function pointer inside loaded code. Its experimental path is `/cores/pcsx-pico.blob`.
+It does not add PS1 menus, reserve hardware memory or automatically package an
+unfinished core into the user firmware.
+
+The host and ARM-Linux linked-boundary tests open original generated EXEs on
+FAT16/FAT32 and run PAL/NTSC HLE, actual MIPS MMIO, green VRAM output and a looping
+ADPCM voice. Frame completion follows the actual EmuUpdate notice, not an early
+raster wrap; otherwise startup can stop before valid SPU delivery. The checks
+cover alignment/overlap, private-heap protection, missing/malformed files, failed
+open cleanup, duplicate initialization/open, callback reentry, no guest SD writes,
+clean close, cleared CPU arena and reopen. All earlier production suites remain.
+
+The native job additionally compiles a separate ARM-Linux host without the PS1
+engine, loads the exact freestanding file from FAT through the firmware loader,
+and executes that same ABI under QEMU. The Linux host must contain no interpreter
+or production CPU-memory definitions. Thus the intended native test cannot pass
+by accidentally linking the engine into its runner. Actual native flat-link and
+execution results follow this development push; local linked-boundary coverage
+does not substitute for them.
+
+ABI 1 currently exposes direct EXE execution only. The already integrated CD,
+cards and trusted state components are linked, but selected CD/HLE boot, card
+persistence and save/reset control still need exposure through the overlay
+controller. KPA ownership, worker/audio/video hardware and both menu themes are
+also still pending, as is Saturn. No commercial ROM or BIOS is included.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -2117,10 +2164,10 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: link the existing complete HLE machine behind a native overlay ABI using
-the checked lifecycle services. Resolve the remaining libc/EABI and FAT boundary
-through explicit overlay host imports, then execute that actual flat image under
-ARM-QEMU before packaging it. Preserve the trusted coordinated load, its card-write/serial,
+Next: verify the native flat link and actual ARM-QEMU execution, fixing the first
+concrete failure if any. Then expose selected CD/HLE bootstrap and card/state
+control through the executable overlay before adding KPA worker/hardware/menu
+bindings or SD packaging. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA
 ownership and worker services. Queued-sector/playback CD phases and further
 CPU/HW/device agreement still need coverage; canonical external-state validation
