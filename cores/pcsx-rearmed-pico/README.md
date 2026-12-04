@@ -1,16 +1,71 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked CI-green fallback is
-[`4a352c00f5d618000e291e32eb7883e8ef2b0496`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/4a352c00f5d618000e291e32eb7883e8ef2b0496).
-[Extended run 47378292834](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47378292834)
-and [Geolith probes 47378292833](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47378292833)
-passed, including all PS1 host/ARM/native workers, full firmware, original cores,
-ASan/UBSan input tests and both generated menu themes. Its
-[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47378292834/artifacts/15865080096)
-contains 42,598,213 bytes. Preserve this point while the corrected delivered-core
-path completes fresh CI. These builds do not establish hardware/game compatibility.
+[`e0340bf27baee6d068da24591a3656936ad1c9bd`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/e0340bf27baee6d068da24591a3656936ad1c9bd).
+[Extended run 47430285400](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47430285400)
+and [Geolith probes 47430285284](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47430285284)
+passed, including actual package-to-loader ARM execution, all PS1 workers,
+full firmware, original cores, input sanitizers and both generated menu themes.
+Its [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47430285400/artifacts/15893494003)
+contains 42,598,384 bytes. Preserve this point while the media-identity change
+completes fresh CI. No hardware/game compatibility result is implied.
 
 ## Production integration
+
+### Complete media content identity and checked reset
+
+`blob_media.c` now computes a versioned SHA-256 identity before machine/card
+preparation. EXE identity covers its exact validated header and complete text.
+CD identity covers the normalized numeric TOC (tracks, modes, source mapping,
+sector widths/counts, stored/virtual gaps) and **every byte of every selected
+source file**, including audio tracks and unused prefixes. Explicit little-endian
+serialization excludes host pointers, FAT placement, filenames, CUE comments
+and structure padding. Equivalent cooked single-track ISO/CUE selections share
+an identity. Path relocation with identical content/layout does not change it.
+The sum of complete source sizes is limited to 1 GiB before bulk reading;
+unusual selections with excessive skipped prefixes/repeated large sources may
+therefore reject. Reads stream through a 4096-byte worker-stack buffer, without
+allocation or writes. Outputs publish only on success. Media must remain stable
+and readonly throughout the operation and open session.
+
+Cold open stores that digest privately and folds it into the existing per-open
+snapshot binding. The session generation fence remains: this does **not** make
+old capsules usable after close/reopen. Reset still refuses dirty cards before
+any I/O, then performs its existing checked cold close. Before preparing the
+replacement machine or cards it recomputes and compares the complete identity.
+Changed bytes or TOC return `PS1_BLOB_CHANGED`; read failure returns IO during
+reopen. The old machine/capsule is already invalidated, not resumable. Firmware
+retains ownership until close, and the menu offers recovery rather than guest
+frames after this failure. A normal reopen with identical bytes/layout remains
+valid even when FAT descriptors differ. Initial invalid-media failures keep the
+existing ENGINE classification. The public export layout remains ABI 5.
+
+Long reads issue an output-free zero-length stdout callback after each chunk.
+The KPA host services its watchdog on these synchronous heartbeats, still on
+the owned worker; callback reentry remains BUSY. No framebuffer/core view is
+retained and no guest frame or audio is executed by fingerprinting. A callback
+or partial read failure publishes no digest. This can add startup/reset I/O for
+large discs; a cancellable loading display remains a later frontend improvement.
+
+The local FAT16/32 identity regression covers independent Python SHA-256
+serialization vectors, ISO/CUE equivalence, CUE metadata/path/FAT relocation,
+EXE/data/audio tail changes, virtual-gap changes, heartbeat cancellation and
+read failures with unchanged output. Existing host/ARM/native overlay reset
+profiles now also change real selected EXE/CD bytes and CUE geometry, require
+CHANGED plus closed CPU/capsules/no AV or automatic writes, and allow a fresh
+same-content rebind. The old dirty-card, successful-reset replay, failed body
+load, failed card reload and worker/owner gates/timeouts remain in place. The
+body-read fault injector specifically targets guest loading after its first
+text block, keeping the newly added read-only hash pass independent. Native
+worker tests also require actual watchdog heartbeats.
+
+This is the content/admission foundation for persistence, not an external state
+loader. Next: verify all native and firmware jobs, then add a separately framed,
+validated reopened-media state/rebind coordinator with explicit region/card/build
+identity and mutation preflight before exposing manual slots and separate
+suspend/resume files. Keep trusted same-open snapshots and all old cores intact.
+Saturn and the consolidated software candidate/download/recovery guide follow.
+
 
 ### Current frontend and SD integration
 
@@ -2531,14 +2586,13 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks now use the
 KPA video/audio bridge on the worker; physical hardware testing is still pending.
 
-Next: verify the corrected package-to-loader native path and complete firmware
-CI, fixing the first concrete failure if any. Then implement a stable identity
-covering all selected EXE/CD source bytes and normalized TOC, with cooperative
-watchdog service during long reads, and validated reopened-media rebind before
-adding PS1 manual slots and separate automatic suspend/resume persistence. Keep
-temporary snapshots restricted to the same open session until those checks exist.
-Preserve dirty-card refusal, explicit creation/discard, retained launch/close
-recovery and all original cores. Saturn follows PS1 persistence.
+Next: verify the new complete-content identity and changed-media reset cases
+under actual ARM-QEMU and full firmware CI. Then implement the separately
+validated reopened-media state/rebind coordinator before PS1 manual slots and
+automatic suspend/resume persistence. Keep temporary snapshots restricted to
+the same open session; a stable content digest alone does not authorize loading
+external records. Preserve dirty-card refusal, explicit creation/discard,
+retained launch/close recovery and all original cores. Saturn follows PS1.
 External-file persistence still requires the separate media identity
 and rebind work below. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA
@@ -2558,6 +2612,7 @@ Reproduce on Linux with the exact source revision from `upstream.json`:
 ```sh
 bash cores/pcsx-rearmed-pico/test_loader.sh /tmp/ps1-loader
 bash cores/pcsx-rearmed-pico/test_frontend.sh
+bash cores/pcsx-rearmed-pico/test_media_identity.sh
 bash cores/pcsx-rearmed-pico/test_worker.sh /tmp/ps1-worker host
 bash cores/pcsx-rearmed-pico/build_probe.sh /path/to/pcsx_rearmed /tmp/ps1-host host
 bash cores/pcsx-rearmed-pico/build_probe.sh /path/to/pcsx_rearmed /tmp/ps1-arm arm-linux

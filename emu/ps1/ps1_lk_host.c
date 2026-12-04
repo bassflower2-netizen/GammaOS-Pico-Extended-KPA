@@ -5,6 +5,7 @@
 #include "../gba/fat_wr.h"
 #include <debug.h>
 
+extern void mtk_wdt_restart(void);
 extern void ayaneo_genesis_show_frame(const unsigned short *,unsigned,unsigned,unsigned);
 extern void ayaneo_snes_audio_submit(const short *,unsigned,unsigned);
 extern void ayaneo_menu_audio_silence(void), ayaneo_gbc_audio_pause(int);
@@ -34,6 +35,7 @@ static int32_t log_bytes(void *context,int32_t fd,const void *p,uint32_t n)
 {
     (void)context;
     if ((fd!=1 && fd!=2) || (!p && n) || n>0x7fffffffu) return -1;
+    if(!n) mtk_wdt_restart();
     const char *s=p; for (uint32_t i=0;i<n;i++) dputc(INFO,s[i]); (void)s; return (int32_t)n;
 }
 static int32_t put(void *v,const char *d,const char *n,const void *p,uint32_t bytes)

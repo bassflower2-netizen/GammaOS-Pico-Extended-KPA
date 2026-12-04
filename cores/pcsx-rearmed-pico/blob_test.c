@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 static const struct ps1_blob_exports *api;
-static unsigned reads,writes,videos,samples,nonzero,green;
+static unsigned reads,writes,videos,samples,nonzero,green,media_beats;
 static unsigned fail_body,body_faults;
 static unsigned fail_reads,reset_read_faults;
 static uintptr_t fail_card_lo;
@@ -89,7 +89,9 @@ static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
     }
     FILE *f=ctx;
     unsigned done=fseek(f,(long)lba*512,SEEK_SET)?0:(unsigned)fread(p,512,n,f);
-    if(fail_body && done==n) for(unsigned i=0;i+sizeof(body_marker)<=n*512u;i++)
+    /* Target guest-body loading, not the new read-only content hash pass. */
+    if(fail_body && done==n && boot_ram && boot_ram[0]==0x80 && boot_ram[1]==0x1f &&
+       boot_ram[2]==0x08 && boot_ram[3]==0x3c) for(unsigned i=0;i+sizeof(body_marker)<=n*512u;i++)
         if(!memcmp((const uint8_t *)p+i,body_marker,sizeof(body_marker))) {
             /* The first text block has already reached owned guest RAM. */
             assert(boot_ram && boot_ram[0]==0x80 && boot_ram[1]==0x1f && boot_ram[2]==0x08 && boot_ram[3]==0x3c);
@@ -120,7 +122,7 @@ static int32_t host_mkpath(void *v,const char *p)
 { reentry();++forwarded_paths;return fat_wr_mkpath(v,p); }
 static void fatal(void *ctx,int32_t status) { (void)ctx; fprintf(stderr,"PS1 overlay fatal %d\n",(int)status); exit(99); }
 static int32_t log_out(void *ctx,int32_t fd,const void *p,uint32_t n)
-{ (void)ctx; return fd==1||fd==2?(int32_t)fwrite(p,1,n,stderr):-1; }
+{ (void)ctx;if(fd==1 && !n){reentry();++media_beats;return 0;}return fd==1||fd==2?(int32_t)fwrite(p,1,n,stderr):-1; }
 static void video(void *ctx,const struct ps1_blob_frame *f)
 {
     (void)ctx; reentry(); ++videos;
@@ -412,6 +414,22 @@ static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const stru
     }
     free(copy);free(gold);free(before);free(rr);free(wr);free(cr);
 }
+/* An external card edit while the guest is parked, outside core callbacks.
+ * Do not apply the callback-reentry assertion to this independent test writer. */
+static void replace_media(fat_vol *v,const char *name,unsigned kind)
+{
+    const struct ps1_blob_exports *saved_api=api;api=NULL;
+    char path[256];snprintf(path,sizeof path,"/roms/ps1/%s",name);fat_file f;
+    assert(!fat_open(v,path,&f)&&f.size&&f.size<16u*1024u*1024u);
+    uint8_t *bytes=malloc(f.size);assert(bytes&&fat_read(&f,0,bytes,f.size)==f.size);
+    if(kind==0)bytes[f.size-1]^=1;
+    else if(kind==1) {
+        char *at=NULL;
+        for(uint32_t i=0;i+17u<=f.size;i++)if(!memcmp(bytes+i,"INDEX 01 00:00:0",16)){at=(char *)bytes+i;break;}
+        assert(at&&(at[16]=='0'||at[16]=='1'));at[16]=at[16]=='0'?'1':'0';
+    }
+    assert(!fat_wr_put(v,"/roms/ps1",name,bytes,f.size));free(bytes);api=saved_api;
+}
 static void reset_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av,
     const struct ps1_blob_requirements *r)
 {
@@ -442,6 +460,29 @@ static void reset_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct 
             }
             assert(!api->close(0));
         }
+        /* Retained selection now fences the complete source bytes and TOC,
+         * independently of FAT placement. Changed media cannot cold-boot a
+         * different program under a reset request or keep an old capsule. */
+        static const struct {const char *path,*file;unsigned cd,edit;} edits[]={
+            {"/roms/ps1/FLAT.EXE","FLAT.EXE",0,0},
+            {"/roms/ps1/BOOT.CUE","BOOT.ISO",1,0},
+            {"/roms/ps1/BOOT.CUE","BOOT.CUE",1,1}
+        };
+        for(unsigned i=0;i<sizeof(edits)/sizeof(edits[0]);i++) {
+            int rc=edits[i].cd?api->open_cd(v,edits[i].path,m,av,pal,pal):api->open_exe(v,edits[i].path,m,av,pal,pal);
+            assert(!rc);for(unsigned frame=0;frame<3;frame++)assert(!api->frame(0,0));
+            if(edits[i].cd)assert(!api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used));
+            replace_media(v,edits[i].file,edits[i].edit);
+            struct output_trace old_trace=trace;unsigned old_writes=writes;
+            assert(api->reset()==PS1_BLOB_CHANGED);filled(m->cpu,r->cpu,0);
+            assert(writes==old_writes&&!memcmp(&old_trace,&trace,sizeof trace));
+            assert(api->frame(0,0)==PS1_BLOB_ARGUMENT&&api->snapshot_restore()==PS1_BLOB_ARGUMENT&&!api->close(0));
+            replace_media(v,edits[i].file,edits[i].edit);
+        }
+        assert(!api->open_cd(v,"/roms/ps1/BOOT.CUE",m,av,pal,pal));
+        replace_media(v,"BOOT.ISO",2); /* same bytes, newly written FAT chain */
+        assert(!api->reset()&&!api->frame(0,0)&&!api->close(0));
+        printf("PS1 retained reset complete EXE/CD bytes and normalized TOC change rejection plus same-content rebind passed: PAL=%u\n",pal);
         /* Formatting is initial-open-only. Save real guest card changes,
          * reset with the retained create request, and demand exact reload. */
         cm.card_create=3;assert(!api->open_exe(v,"/roms/ps1/CARDA.EXE",&cm,av,pal,pal));
@@ -490,12 +531,14 @@ static void reset_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct 
         printf("PS1 overlay checked cold reset retained EXE/CUE/BIN timing/exact RAM-pixel-PCM, dirty-card refusal/reload, snapshot invalidation and failed-reopen recovery passed: PAL=%u\n",pal);
     }
     assert(reset_read_faults&&body_faults==2&&card_read_faults==2);
+    assert(media_beats);
     free(boot);free(gold);free(cards);free(rr);free(wr);free(cr);
 }
 #ifndef PS1_BLOB_LINKED
 volatile int g_genesis_aspect=3,g_genesis_filter=4;
 volatile unsigned g_genesis_aspect_x1000=1777;
-static unsigned hardware_closes,hardware_fps=59727,hardware_div=1;
+static unsigned hardware_closes,hardware_fps=59727,hardware_div=1,watchdog_ticks;
+void mtk_wdt_restart(void) {worker_reentry();owner_excluded();++watchdog_ticks;}
 void ayaneo_genesis_show_frame(const unsigned short *p,unsigned w,unsigned h,unsigned pitch)
 {
     worker_reentry();owner_excluded();assert(p && w && h && w<=1024 && h<=512 && pitch==w);
@@ -612,6 +655,7 @@ static void owner_tests(fat_vol *v)
         assert(!case_card_save(0) && !case_card_save(1) && !case_end(0));
         owner_released();filled(reserved,0x200000,0);assert(*canary==0x71);
         q.card_enabled=q.card_create=0;
+        if(worker_mode)assert(watchdog_ticks);
         printf("PS1 actual flat KPA %s EXE/CD/reset/cards/dirty-retention/snapshot RAM-pixel-PCM replay/no-I-O restore passed: PAL=%u reservations=%u\n",worker_mode?"worker":"owner",pal,owner_reservations);
     }
     assert(videos && samples && green && nonzero && *canary==0x71);

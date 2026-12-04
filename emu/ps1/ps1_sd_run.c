@@ -198,7 +198,9 @@ static int change(int i,int dir,int act)
     } break;
     case LM_RESET: if(act && !fault) {
         rc=ps1_worker_reset();card_dirty=ps1_worker_card_dirty();
-        result(rc?"Reset refused (save cards first)":"Game reset",rc);
+        if(rc==PS1_BLOB_CHANGED) note("Media changed; exit and launch again");
+        else result(rc?"Reset refused (save cards first)":"Game reset",rc);
+        if(rc && rc!=PS1_BLOB_DIRTY) { fault=1;menu=1;rich_menu=0;selection=0; }
         if(!rc) return 1;
     } break;
     case LM_EXIT: if(act) return finish(0); break;

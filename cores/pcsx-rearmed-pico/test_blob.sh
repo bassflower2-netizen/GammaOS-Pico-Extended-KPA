@@ -10,13 +10,13 @@ if [[ "$mode" == host || "$mode" == arm-linux ]]; then
   compiler=gcc; arch=(); run_prefix=()
   if [[ "$mode" == arm-linux ]]; then compiler=arm-linux-gnueabi-gcc; arch=(-marm -march=armv7-a -mfloat-abi=soft -static); run_prefix=(qemu-arm); fi
   python3 cores/pcsx-rearmed-pico/blob_identity.py "$out" "$@"
-  for unit in blob_entry blob_runtime blob_hash; do
+  for unit in blob_entry blob_runtime blob_hash blob_media; do
     "$compiler" "${arch[@]}" -std=gnu11 -O2 -g -Wall -Wextra -Werror -DDRC_DISABLE -I"$out" \
       -isystem "$src" -isystem "$src/include" -isystem "$src/libpcsxcore" \
       -c "cores/pcsx-rearmed-pico/$unit.c" -o "$out/host_$unit.o"
   done
   "$compiler" "${arch[@]}" -std=gnu11 -O2 -g -Wall -Wextra -Werror -DPS1_BLOB_LINKED -pthread \
-    cores/pcsx-rearmed-pico/blob_test.c "$@" "$out/host_blob_entry.o" "$out/host_blob_runtime.o" "$out/host_blob_hash.o" \
+    cores/pcsx-rearmed-pico/blob_test.c "$@" "$out/host_blob_entry.o" "$out/host_blob_runtime.o" "$out/host_blob_hash.o" "$out/host_blob_media.o" \
     "$out/fat_ro.o" "$out/fat_exfat.o" "$out/fat_wr.o" -o "$out/ps1-blob-host-test"
   runner=("${run_prefix[@]}" "$out/ps1-blob-host-test")
 elif [[ "$mode" == flat ]]; then
@@ -46,6 +46,7 @@ bash cores/pcsx-rearmed-pico/test_worker.sh "$out" "$mode"
 "$compiler" "${arch[@]}" -O2 -Wall -Wextra -Werror cores/pcsx-rearmed-pico/blob_hash.c \
   cores/pcsx-rearmed-pico/blob_hash_test.c -o "$out/ps1-hash-test"
 "${run_prefix[@]}" "$out/ps1-hash-test"
+bash cores/pcsx-rearmed-pico/test_media_identity.sh
 for bits in 16 32; do
   python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
   args=("$out/blob-fat$bits.img")

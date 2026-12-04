@@ -14,6 +14,8 @@ enum { PS1_BLOB_OK = 0, PS1_BLOB_ARGUMENT = -1, PS1_BLOB_BUSY = -2, PS1_BLOB_ENG
 struct ps1_blob_host {
     uint32_t size; void *context;
     void (*fatal)(void *, int32_t); /* must not return */
+    /* A zero-length fd=1 write is an output-free long-I/O heartbeat. KPA
+     * services its watchdog; callbacks remain synchronous and may not reenter. */
     int32_t (*log)(void *, int32_t, const void *, uint32_t);
     int32_t (*put)(void *volume, const char *, const char *, const void *, uint32_t);
     int32_t (*mkpath)(void *volume, const char *);
@@ -78,6 +80,9 @@ struct ps1_blob_exports {
      * retaining snapshots. Otherwise cold-close and reopen the saved selection
      * under one busy interval. Read existing cards; never reuse create bits.
      * Successful close invalidates snapshots even if reopening later fails.
+     * Reopen hashes all EXE/CD source bytes and normalized TOC again. A changed
+     * identity returns CHANGED before new CPU/card preparation; the old session
+     * is already closed and cannot resume.
      * Read/boot failure leaves the machine closed after successful cleanup;
      * incomplete cleanup retains a failed lease requiring close, never frames.
      * Does not save/discard dirty cards, run game frames or reinitialize heap. */

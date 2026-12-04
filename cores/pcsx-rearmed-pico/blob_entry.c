@@ -13,6 +13,7 @@
 #include "pcsx_snapshot.h"
 #include "pcsx_state.h"
 #include "blob_hash.h"
+#include "blob_media.h"
 #include "blob_build_id.h"
 #include "../../emu/ps1/ps1_cards.h"
 #include "r3000a.h"
@@ -29,6 +30,8 @@ static uint32_t session_region,session_fractional;
 static int session_cd;
 static uint64_t session_generation;
 static struct pcsx_pico_snapshot_id session_id;
+static uint8_t session_content[32];
+static struct ps1_blob_host host;
 static const uint8_t build_id[32]=PS1_BLOB_BUILD_ID;
 static struct {
     void *record, *work; uint32_t capacity, work_bytes, used; uint8_t digest[32];
@@ -38,6 +41,7 @@ static void session_clear(void)
 {
     opened=failed=presenting=0;session_volume=NULL;snapshot_forget();
     memset(session_path,0,sizeof(session_path));session_region=session_fractional=0;session_cd=0;
+    memset(session_content,0,sizeof(session_content));
     memset(&session_id,0,sizeof(session_id));memset(&av,0,sizeof(av));memset(&memory,0,sizeof(memory));
 }
 static void bind_identity(const char *name,const fat_file *file,uint32_t region,uint32_t fractional)
@@ -49,10 +53,10 @@ static void bind_identity(const char *name,const fat_file *file,uint32_t region,
     ps1_blob_hash_update(&h,(const uint8_t *)&session_generation,sizeof(session_generation));
     ps1_blob_hash_update(&h,(const uint8_t *)geometry,sizeof(geometry));
     ps1_blob_hash_update(&h,(const uint8_t *)name,strlen(name)+1);
+    ps1_blob_hash_update(&h,session_content,sizeof(session_content));
     memcpy(session_id.media,ps1_blob_hash_final(&h),32);
 }
 #ifdef PCSX_BLOB_NEWLIB
-static struct ps1_blob_host host;
 extern void __libc_init_array(void);
 typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 60 &&
     sizeof(struct ps1_blob_host) == 24 && sizeof(struct ps1_blob_memory) == 52 &&
@@ -92,8 +96,8 @@ static int32_t init(void *heap, uint32_t n, const struct ps1_blob_host *h)
     if (!external(heap,n) || !external(h,sizeof(*h)) || h->size != sizeof(*h) || !h->fatal ||
         overlap(heap,n,h,sizeof(*h)) || (h->context && overlap(heap,n,h->context,1))) return PS1_BLOB_ARGUMENT;
     if (ps1_blob_heap_bind(heap,n,h)) return PS1_BLOB_ARGUMENT;
-#ifdef PCSX_BLOB_NEWLIB
     host = *h;
+#ifdef PCSX_BLOB_NEWLIB
     __libc_init_array();
 #endif
     ready = 1; return 0;
@@ -127,10 +131,16 @@ static int32_t close_machine(uint32_t discard)
     if (busy) return PS1_BLOB_BUSY;
     busy=1;int32_t rc=close_owned(discard);busy=0;return rc;
 }
-static int32_t open_owned(void *volume, const char *path, const struct ps1_blob_memory *m,
-    const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional, int selected_cd)
+/* An empty standard-output write is a cooperative, output-free heartbeat. */
+static int media_tick(void *context)
 {
-    char name[512]; fat_file file;
+    (void)context;static const char empty[]="";
+    return host.log && host.log(host.context,1,empty,0)!=0;
+}
+static int32_t open_owned(void *volume, const char *path, const struct ps1_blob_memory *m,
+    const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional, int selected_cd,const uint8_t *expected)
+{
+    char name[512]; fat_file file;uint8_t content[32];
     if (opened) return PS1_BLOB_BUSY;
     if (session_generation==UINT64_MAX) return PS1_BLOB_ENGINE;
     if (!ready || region > 1 || fractional > 1 || !external(m,sizeof(*m)) || m->size != sizeof(*m) ||
@@ -155,6 +165,9 @@ static int32_t open_owned(void *volume, const char *path, const struct ps1_blob_
     }
     if (pcsx_pico_memory_state()!=PCSX_MEMORY_CLOSED) return PS1_BLOB_BUSY;
     if (fat_open(volume,name,&file)) return PS1_BLOB_ARGUMENT;
+    int identity_rc=ps1_blob_media_identity(volume,name,(unsigned)selected_cd,content,media_tick,NULL);
+    if(identity_rc)return expected && identity_rc==PS1_ISO_IO?PS1_BLOB_IO:PS1_BLOB_ENGINE;
+    if(expected && memcmp(expected,content,sizeof content))return PS1_BLOB_CHANGED;
     const void *cards[2]={NULL,NULL};
     for (unsigned i=0;i<2;i++) if ((m->card_enabled & (1u<<i)) && !(m->card_create & (1u<<i))) {
         void *image=(uint8_t *)m->card_work+i*PS1_BLOB_CARD_BYTES;
@@ -192,6 +205,7 @@ static int32_t open_owned(void *volume, const char *path, const struct ps1_blob_
         if (!opened) session_clear();
         return PS1_BLOB_ENGINE;
     }
+    memcpy(session_content,content,sizeof session_content);
     bind_identity(name,&file,region,fractional);
     memcpy(session_path,name,len+1);session_region=region;session_fractional=fractional;session_cd=selected_cd;
     opened=1; failed=0; return 0;
@@ -200,7 +214,7 @@ static int32_t open_machine(void *volume, const char *path, const struct ps1_blo
     const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional, int selected_cd)
 {
     if (busy || opened) return PS1_BLOB_BUSY;
-    busy=1;int32_t rc=open_owned(volume,path,m,cb,region,fractional,selected_cd);busy=0;return rc;
+    busy=1;int32_t rc=open_owned(volume,path,m,cb,region,fractional,selected_cd,NULL);busy=0;return rc;
 }
 static int32_t open_exe(void *volume, const char *path, const struct ps1_blob_memory *m,
     const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional)
@@ -219,10 +233,11 @@ static int32_t reset(void)
     struct ps1_blob_memory m=memory;struct ps1_blob_av cb=av;
     fat_vol *v=session_volume;char name[sizeof(session_path)];memcpy(name,session_path,sizeof(name));
     uint32_t region=session_region,fractional=session_fractional;int cd=session_cd;
+    uint8_t expected[32];memcpy(expected,session_content,sizeof expected);
     m.card_create=0; /* Formatting is an explicit initial-open choice only. */
     busy=1;int32_t rc=close_owned(0);
     if (!rc) {
-        rc=open_owned(v,name,&m,&cb,region,fractional,cd);
+        rc=open_owned(v,name,&m,&cb,region,fractional,cd,expected);
         if (rc==PS1_BLOB_ARGUMENT) rc=PS1_BLOB_IO; /* retained file/volume unavailable */
     }
     busy=0;return rc;

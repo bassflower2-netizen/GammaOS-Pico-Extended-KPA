@@ -20,7 +20,7 @@ def run(args):
     return subprocess.check_output(args, text=True)
 
 subprocess.run([sys.executable, str(core / "blob_identity.py"), str(out), *map(str, objects)], check=True)
-for source in [core / "blob_entry.c", core / "blob_runtime.c", core / "blob_hash.c", root / "emu/gba/fat_ro.c", root / "emu/gba/fat_exfat.c"]:
+for source in [core / "blob_entry.c", core / "blob_runtime.c", core / "blob_hash.c", core / "blob_media.c", root / "emu/gba/fat_ro.c", root / "emu/gba/fat_exfat.c"]:
     obj = out / ("flat_" + source.stem + ".o")
     subprocess.run(["arm-none-eabi-gcc", *arch, *flags, "-I" + str(out), "-isystem", str(src),
                     "-isystem", str(src / "include"), "-isystem", str(src / "libpcsxcore"),
