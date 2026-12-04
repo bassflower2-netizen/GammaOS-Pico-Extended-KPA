@@ -1907,6 +1907,58 @@ fully green fallback remains 01dd160 and its linked firmware/Neo Geo runs above.
 First verify the actual new push runs and fix any concrete CI failure; then extend
 pending CD/MDEC/card-write replay and cross-device event validation as below.
 
+## Bind CD machine loads to saved CPU command and DMA events
+
+The version-10 inspector and therefore the machine restore preflight now call
+`pcsx_pico_cd_snapshot_context_check`. It retains the full typed CD inspection and
+adds a pure check of the actual native controller against the saved CPU event
+mask and DMA3 delay, rather than consulting the different live CPU. A command or
+busy controller without an outstanding result IRQ needs its saved CDR event.
+Pending DMA3 completions must have 1..65536 words at the pinned 24 cycles per word.
+The generator verifies the native DMA clock anchor in addition to its source hash.
+Neither the record format nor any serialized payload changes.
+
+This check deliberately accepts the native IRQ-blocked phase: cdrInterrupt can
+consume a pending command/second-response event while an earlier result IRQ is
+held, and guest ACK then re-arms it. It also retains inactive timestamp history
+and a pending completion after the guest clears DMA CHCR. There is no invented
+CHCR/event equivalence, device reset, event reconstruction, output or disk read
+in this inspection. The guarded component CD restore contract is unchanged;
+the complete machine coordinator adds the saved-CPU context before mutation.
+
+Five original CD checkpoints per existing FAT16/32 PAL/NTSC raw/cooked CUE fixture
+now pass through the real whole-machine capture/load path: pending two-part GetID,
+its expired second-response event while the first IRQ is held, a partially consumed
+second response, a partially drained data FIFO with DMA3 completion pending, and
+a guest-cancelled DMA with its real event still pending. All 40 checkpoints use
+unaligned source records, forbid every SD read during load, and compare the actual
+reply bytes, DMA/IRQ results, all nine recaptured sections and synchronous output
+traces after continuation. Only the documented monotonic card bookkeeping differs.
+They execute the actual MIPS interpreter, rather than editing the live clock or
+hand-calling device interrupts. The DMA fixture explicitly acknowledges old DICR
+flags before enabling the channel/master IRQ, so retained flags cannot impersonate
+a new completion in the cancelled-transfer case.
+
+Repaired-CRC records with independently valid CPU and CD payloads now reject if a
+runnable command lacks its CPU event, an unscheduled held command loses its result
+IRQ, or an active completion has zero, fractional-word or excessive delay. Rejection
+preserves live CPU/Config/RAM/HW/ROM, callbacks and transport. Inactive arbitrary
+completion stamps and real held-IRQ/cancelled-DMA checkpoints remain accepted.
+The prior frame/pad/visible-pixel/nonzero-PCM replay, ROM binding, cold-failure
+cleanup and device suites remain enabled. The native inventory requires 296
+exports from the same 51 real objects; host providers remain the same 20 imports.
+This is bounded trusted same-selection loading, not arbitrary external state-file
+validation or a claim that every cross-device DMA/IRQ relationship is covered.
+
+The parent
+[a9bde55](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/a9bde55b197bd86e2acb9666979bf839faddd8a3)
+is now the fully green fallback: its
+[complete integration run](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47242377193)
+passed host, ARM-QEMU, native ARM, Neo Geo and firmware/SD packaging, including the
+42,047,102-byte package. Its initial CI start delay resolved without changing any
+workflow gates. Actual native/ARM-QEMU/firmware results for this CD integration
+follow the new push.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -1921,9 +1973,11 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: extend coordinated load/replay to pending CD commands, MDEC DMA and
-card-write/serial phases, and check remaining CPU/HW/device event agreement and
-BIOS/generated-ROM consistency. Add explicit reopened-media identity/rebind before
+Next: extend coordinated load/replay to pending MDEC DMA and card-write/serial
+phases. CD command/held-result/partial-response/partial-FIFO/DMA replay and the
+saved command/DMA-clock constraints now work; queued-sector, playback and other
+CD phases still need whole-machine coverage. Check remaining CPU/HW/device
+event agreement and canonical BIOS/generated-ROM consistency. Add explicit reopened-media identity/rebind before
 claiming persistence across sessions or accepting external state files. Preserve
 the current supported/trusted in-memory load and its preflight/cold-failure tests.
 Then resolve the unsupported real-BIOS/desktop cleanup imports, link the complete

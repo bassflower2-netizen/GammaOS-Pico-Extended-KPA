@@ -28,6 +28,12 @@ int pcsx_pico_cd_capture(void *token);
 size_t pcsx_pico_cd_snapshot_bytes(void);
 /* Pure, unaligned-safe typed inspection. No files or live state consulted. */
 int pcsx_pico_cd_snapshot_check(const void *buffer, size_t bytes);
+/* Pure typed inspection plus saved-CPU event context. Pending command/busy
+ * state needs a CDR event unless its result IRQ blocks it until guest ACK.
+ * Pending DMA3 completion delays must match the pinned word-clock geometry;
+ * inactive timestamps and guest-cancelled CHCR phases remain accepted. */
+int pcsx_pico_cd_snapshot_context_check(const void *buffer, size_t bytes,
+	uint32_t pending, uint32_t dma_cycles);
 /* Read-only live selection/geometry admission for the machine coordinator. */
 int pcsx_pico_cd_snapshot_compatible(const void *buffer, size_t bytes);
 /* Same-build component only, with CPU/HW/events/SPU already restored by caller.

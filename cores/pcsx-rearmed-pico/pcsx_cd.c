@@ -40,6 +40,7 @@ static void clear_identity(void)
 size_t pcsx_backend_cd_state_bytes(void);
 int pcsx_backend_cd_capture(void *, unsigned, unsigned, unsigned);
 int pcsx_backend_cd_state_check(const void *, size_t, unsigned, unsigned, unsigned);
+int pcsx_backend_cd_state_context_check(const void *, size_t, uint32_t, uint32_t);
 int pcsx_backend_cd_state_restore(const void *, size_t, unsigned, unsigned, unsigned);
 int pcsx_backend_cd_overlaps(const void *, size_t);
 int pcsx_pico_cd_overlaps(const void *ptr, size_t bytes)
@@ -173,6 +174,13 @@ int pcsx_pico_cd_snapshot_check(const void *buffer, size_t bytes)
 	}
 	return pcsx_backend_cd_state_check(p + sizeof(sector), pcsx_backend_cd_state_bytes(),
 		h.sectors, h.tracks, h.mode) ? PCSX_CD_FORMAT : PCSX_CD_OK;
+}
+int pcsx_pico_cd_snapshot_context_check(const void *buffer, size_t bytes, uint32_t pending, uint32_t dma_cycles)
+{
+	int rc = pcsx_pico_cd_snapshot_check(buffer, bytes);
+	if (rc) return rc;
+	return pcsx_backend_cd_state_context_check((const uint8_t *)buffer + sizeof(PcsxNativeCdState) + sizeof(sector),
+		pcsx_backend_cd_state_bytes(), pending, dma_cycles) ? PCSX_CD_FORMAT : PCSX_CD_OK;
 }
 int pcsx_pico_cd_snapshot_compatible(const void *buffer, size_t bytes)
 {

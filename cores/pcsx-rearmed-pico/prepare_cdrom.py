@@ -55,6 +55,10 @@ old = "\t\t\tmsfi[1] = 60;"
 if text.count(old) != 1:
     raise SystemExit("CD pause MSF borrow adaptation anchor changed")
 text = text.replace(old, "\t\t\tmsfi[1] = 59;")
+# The machine-state context check below derives DMA3's legal event delay from
+# this exact native copy geometry. Do not retain it across an unaudited change.
+if text.count("\t\t\tcycles = (cdsize / 4) * 24;") != 1:
+    raise SystemExit("CD DMA3 event-clock adaptation anchor changed")
 # Extract the exact pointer-free private controller, not an independently
 # maintained substitute. The native codec keeps its actual FIFO geometry and
 # never invokes legacy cdrFreeze's media reread, volume callback or fixups.
@@ -122,6 +126,28 @@ int pcsx_backend_cd_state_check(const void *buffer, size_t bytes, unsigned secto
 		return -1;
 	return native_cdr_check(&s, sectors, tracks);
 }
+int pcsx_backend_cd_state_context_check(const void *buffer, size_t bytes, u32 pending, u32 dma_cycles)
+{
+	u16 command;
+	u8 ctrl, irq;
+	const u8 *p = buffer;
+	if (!p || bytes != pcsx_backend_cd_state_bytes()) return -1;
+	p += sizeof(PcsxNativeCdControllerHeader);
+	memcpy(&command, p + offsetof(PcsxNativeCdController, CmdInProgress), sizeof(command));
+	memcpy(&ctrl, p + offsetof(PcsxNativeCdController, Ctrl), sizeof(ctrl));
+	memcpy(&irq, p + offsetof(PcsxNativeCdController, IrqStat), sizeof(irq));
+	/* cdrInterrupt consumes its event when blocked by an outstanding result.
+	 * cdrWrite3's acknowledgement then re-arms it. Do not reject that genuine
+	 * unscheduled command/second-response phase, or require idle stale stamps
+	 * to be zero. A runnable command still needs its own saved CPU event. */
+	if ((command || (ctrl & 0x80u)) && !irq && !(pending & (1u << PSXINT_CDR))) return -1;
+	/* Every native DMA3 completion comes from 1..65536 copied/filler words,
+	 * at 24 cycles per word. Guest cancellation may leave the event pending
+	 * after CHCR was cleared; this is deliberately not a CHCR equivalence. */
+	if ((pending & (1u << PSXINT_CDRDMA)) &&
+		(!dma_cycles || dma_cycles > 0x10000u * 24u || dma_cycles % 24u)) return -1;
+	return 0;
+}
 int pcsx_backend_cd_capture(void *token, unsigned sectors, unsigned tracks, unsigned mode)
 {
 	PcsxNativeCdControllerHeader h = {PCSX_NATIVE_CDR_TAG, cdr_stat.Type, cdr_stat.Status,
@@ -162,4 +188,4 @@ out.with_name("cdrom_state_layout.h").write_text(
 out.write_text("/* Native adaptation; see prepare_cdrom.py and upstream.json. */\n"
                "extern int pcsx_pico_cd_pregap(int track);\n" + text +
                "\n#include <stdint.h>\n#include <stddef.h>\n" + layout + codec)
-print("Pinned CD controller retained; typed FIFO/command/drive continuation and guarded native codec exposed")
+print("Pinned CD controller retained; typed continuation, saved-CPU command/DMA clocks and guarded native codec exposed")

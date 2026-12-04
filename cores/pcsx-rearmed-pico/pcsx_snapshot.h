@@ -29,6 +29,8 @@ int pcsx_pico_snapshot_capture(void *buffer, size_t capacity, void *scratch, siz
  * RAM/PIO/HW/ROM extent and bind asserted IP2 to saved HW or native HLE return.
  * Lazy device-assert/HLE-mask-clear phases remain; no irq_test/normalization runs.
  * Saved SIO registers and card bindings must match saved HW and Config.
+ * Saved CD command/DMA completion context must match saved CPU event clocks,
+ * retaining real IRQ-blocked commands, cancelled DMA and inactive stamps.
  * Success is NOT permission to restore arbitrary external bytes. */
 int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx_pico_snapshot_id *identity);
 /* Trusted record produced by this backend/build, same still-open selected CD,
