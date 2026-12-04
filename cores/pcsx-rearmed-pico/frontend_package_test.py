@@ -42,4 +42,13 @@ with tempfile.TemporaryDirectory() as work:
     assert not list((out / "saves/ps1").glob("*.MCD"))
     text = (out / "saves/ps1/README.txt").read_text()
     assert "temporary" in text and "discard" in text and "EXE/ISO/CUE" in text
+    if len(sys.argv) > 1:
+        delivered = list((out / "cores").glob("*.blob"))
+        assert len(delivered) == 1
+        for bits in (16, 32):
+            image = w / f"package-fat{bits}.img"
+            subprocess.run([sys.executable, str(root / "cores/geolith-pico/frontend_fixture.py"),
+                            str(image), str(bits)], check=True, timeout=30)
+            subprocess.run([sys.argv[1], str(image), str(delivered[0])], check=True, timeout=30)
+
 print("PS1 SD ABI, exact bytes, failure preservation and empty media/card template passed")

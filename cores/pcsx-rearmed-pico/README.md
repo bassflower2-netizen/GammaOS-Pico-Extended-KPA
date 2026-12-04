@@ -1,28 +1,38 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
-The checked green fallback is
-[`7125e1356f966c710e465b9975bd2a25af8d551f`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/7125e1356f966c710e465b9975bd2a25af8d551f).
-[Extended run 47360723659](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47360723659)
-completed successfully, including the actual host, ARM-Linux, native guarded-worker,
-Neo Geo and full KPA firmware builds. The native job produced a 544,640-byte
-ABI 5 PS1 overlay (905,968-byte span) with zero unresolved imports. Both FAT16/32
-PAL/NTSC worker and owner profiles passed real loader, EXE/CD/reset/cards,
-dirty-close retention and exact snapshot RAM/pixel/PCM replay. The full
-[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47360723659/artifacts/15855537440)
-contains 42,047,071 bytes. Preserve this point until this frontend/SD integration's
-complete CI passes. Hardware tests remain deferred until full software integration.
+The checked CI-green fallback is
+[`4a352c00f5d618000e291e32eb7883e8ef2b0496`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/4a352c00f5d618000e291e32eb7883e8ef2b0496).
+[Extended run 47378292834](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47378292834)
+and [Geolith probes 47378292833](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47378292833)
+passed, including all PS1 host/ARM/native workers, full firmware, original cores,
+ASan/UBSan input tests and both generated menu themes. Its
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47378292834/artifacts/15865080096)
+contains 42,598,213 bytes. Preserve this point while the corrected delivered-core
+path completes fresh CI. These builds do not establish hardware/game compatibility.
 
 ## Production integration
 
 ### Current frontend and SD integration
 
-The `05b64a3` host, ARM-Linux and actual native PS1 jobs passed all existing
-worker/device gates. Its full firmware run was blocked by the Neo Geo packaging
-check still requiring the obsolete disabled-launch guide text, after the native
-Neo runtime had passed. The follow-up aligns that required check with the
-integrated launcher and prepares the native AES/MVS storage roots; the complete
-firmware build must still pass before `05b64a3` or its follow-up replaces the
-green fallback above. No emulator check is removed or bypassed.
+The complete firmware and native profiles passed at the fallback above, but
+the old native harness installed its image under a private `pcsx-pico.blob`
+alias, separately from the SD builder's `pcsx-rearmed-pico.blob`. That masked a
+real integration mismatch: the delivered image was not at `CORE_PATH_PS1`, so
+the firmware boot check and launcher could not find the packaged PS1 core.
+
+The shared firmware path is now `/cores/pcsx-rearmed-pico.blob`, matching the SD
+builder and final-byte comparison. A new FAT16/32 test takes the actual file
+emitted by `build_sdcard.py`, preserves its basename and checks it through
+production `ps1_core_check`. An incompatible old-name decoy must stay ignored;
+old ABI images at the delivered name must still reject. The regression fails
+against the old loader path and passes after this correction.
+
+The actual native ARM-QEMU harness now also packages its exact overlay through
+the production builder and installs the emitted basename on its synthetic FAT
+card without renaming. All existing loader, frame, snapshot, reset, owner and
+256 KiB worker profiles/timeouts remain in place. This connects the delivered
+SD path to real native execution instead of proving packaging and loading only
+in isolation. The core stays on ABI 5; no old-name fallback is searched.
 
 KPA now scans direct unarchived EXE, ISO and CUE children of `/roms/ps1` and
 launches the PS1 worker from **both** `gba_driver.c` dispatch sites. BIN track
@@ -2197,7 +2207,7 @@ map, exports and empty import inventory. This artifact is not flashable firmware
 
 `ps1_core_loader.c` uses the real firmware `core_file_load` after exact file/header,
 entry, span and ABI checks, then validates the returned export table and every
-function pointer inside loaded code. Its experimental path is `/cores/pcsx-pico.blob`.
+function pointer inside loaded code. Its current SD path is `/cores/pcsx-rearmed-pico.blob`.
 It does not add PS1 menus, reserve hardware memory or automatically package an
 unfinished core into the user firmware.
 
@@ -2521,12 +2531,14 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks now use the
 KPA video/audio bridge on the worker; physical hardware testing is still pending.
 
-Next: verify this frontend stage's full native ARM and firmware/asset/package CI,
-fixing the first concrete failure if any. Then implement reopened-media identity
-and validated rebind before adding PS1 manual slots and separate automatic
-suspend/resume persistence. Keep temporary snapshots restricted to the same
-open session until those checks exist. Preserve dirty-card refusal, explicit
-creation/discard, retained launch/close recovery and all original cores.
+Next: verify the corrected package-to-loader native path and complete firmware
+CI, fixing the first concrete failure if any. Then implement a stable identity
+covering all selected EXE/CD source bytes and normalized TOC, with cooperative
+watchdog service during long reads, and validated reopened-media rebind before
+adding PS1 manual slots and separate automatic suspend/resume persistence. Keep
+temporary snapshots restricted to the same open session until those checks exist.
+Preserve dirty-card refusal, explicit creation/discard, retained launch/close
+recovery and all original cores. Saturn follows PS1 persistence.
 External-file persistence still requires the separate media identity
 and rebind work below. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA

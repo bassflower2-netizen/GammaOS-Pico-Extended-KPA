@@ -32,6 +32,14 @@ elif [[ "$mode" == flat ]]; then
     echo 'Production PS1 engine leaked into Linux overlay host' >&2; exit 1
   fi
   runner=(qemu-arm "$out/ps1-flat-test")
+  # Package the exact executed native image, then feed the actual emitted
+  # basename into the FAT image. A packager/loader path mismatch must fail here.
+  printf 'synthetic menu pack for native loader packaging' > "$out/native-menu.pack"
+  python3 tools/ayaneo/gba/build_sdcard.py "$out/native-menu.pack" "$out/native-sdcard" \
+    --core "pcsx-rearmed-pico=$out/pcsx-flat-NOT-FOR-FLASHING.blob"
+  delivered=("$out/native-sdcard/cores/"*.blob)
+  test "${#delivered[@]}" -eq 1
+  cmp "$out/pcsx-flat-NOT-FOR-FLASHING.blob" "${delivered[0]}"
 else exit 2; fi
 bash cores/pcsx-rearmed-pico/test_session.sh "$out" "$mode"
 bash cores/pcsx-rearmed-pico/test_worker.sh "$out" "$mode"
@@ -41,7 +49,7 @@ bash cores/pcsx-rearmed-pico/test_worker.sh "$out" "$mode"
 for bits in 16 32; do
   python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
   args=("$out/blob-fat$bits.img")
-  if [[ "$mode" == flat ]]; then args+=("$out/pcsx-flat-NOT-FOR-FLASHING.blob"); fi
+  if [[ "$mode" == flat ]]; then args+=("${delivered[0]}"); fi
   timeout 60 "${runner[@]}" "${args[@]}"
   # A separate new crypto/state replay gate; retain the existing 60s cases.
   python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"

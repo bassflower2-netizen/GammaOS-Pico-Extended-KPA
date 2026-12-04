@@ -22,7 +22,7 @@
 #define CORE_PATH_HANDY    "/cores/handy-pico.blob"
 #define CORE_PATH_PCE      "/cores/pce-fast-pico.blob"
 #define CORE_PATH_GEO      "/cores/geolith-pico.blob"
-#define CORE_PATH_PS1      "/cores/pcsx-pico.blob"
+#define CORE_PATH_PS1      "/cores/pcsx-rearmed-pico.blob"
 
 enum {
 	CORE_FILE_OK = 0,

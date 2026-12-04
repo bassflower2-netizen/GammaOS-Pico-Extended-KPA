@@ -642,15 +642,18 @@ int main(int argc,char **argv)
 #ifdef PS1_BLOB_LINKED
     api=ps1_blob_entry();
 #else
+    /* Preserve the packager's actual name, not a harness-specific alias. */
+    const char *delivered_name=strrchr(argv[2],'/');delivered_name=delivered_name?delivered_name+1:argv[2];
+    assert(*delivered_name && strlen(delivered_name)<=240);
     FILE *f=fopen(argv[2],"rb");assert(f);assert(!fseek(f,0,SEEK_END));long bytes=ftell(f);assert(bytes>20);rewind(f);
     void *blob=malloc((size_t)bytes);assert(blob&&fread(blob,1,(size_t)bytes,f)==(size_t)bytes);assert(!fclose(f));
     assert(!fat_wr_mkpath(&v,"/cores"));
     /* Old ABI images cannot be admitted with a missing reset function slot. */
     put32((uint8_t *)blob+4,4);
-    assert(!fat_wr_put(&v,"/cores","pcsx-pico.blob",blob,(uint32_t)bytes));
+    assert(!fat_wr_put(&v,"/cores",delivered_name,blob,(uint32_t)bytes));
     assert(ps1_core_check(&v)==CORE_FILE_HEADER);
     put32((uint8_t *)blob+4,PS1_BLOB_VERSION);
-    assert(!fat_wr_put(&v,"/cores","pcsx-pico.blob",blob,(uint32_t)bytes));free(blob);
+    assert(!fat_wr_put(&v,"/cores",delivered_name,blob,(uint32_t)bytes));free(blob);
     assert(ps1_core_check(NULL)==CORE_FILE_NO_CARD);
     void *slot=mmap((void *)(uintptr_t)PS1_BLOB_VMA,PS1_BLOB_SLOT_BYTES,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     assert(slot==(void *)(uintptr_t)PS1_BLOB_VMA);

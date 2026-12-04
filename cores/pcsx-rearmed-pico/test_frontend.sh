@@ -22,4 +22,8 @@ for board in kpa other; do
     timeout 30 "$work/scan-$board" "$work/card.img"
   done
 done
-python3 cores/pcsx-rearmed-pico/frontend_package_test.py
+"${CC:-cc}" "${flags[@]}" -ffunction-sections -fdata-sections \
+  cores/pcsx-rearmed-pico/package_loader_test.c emu/ps1/ps1_core_loader.c \
+  emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c \
+  -Wl,--gc-sections -o "$work/package-loader"
+python3 cores/pcsx-rearmed-pico/frontend_package_test.py "$work/package-loader"
