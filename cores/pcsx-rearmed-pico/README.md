@@ -1,17 +1,17 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked green fallback is
-[`f43ccd56e45f2d3673c9ebd5f08c59255add5177`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/f43ccd56e45f2d3673c9ebd5f08c59255add5177).
-[Extended run 47301385896](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47301385896)
-and [Neo Geo run 47301385899](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47301385899)
-both completed successfully. Host and ARM-QEMU device/boot/state suites retained
-all 40 CD, 32 MDEC and 32 SIO/card whole-machine continuations. The native job
-linked the actual 540,736-byte PS1 overlay (901,376-byte span) with zero unresolved
-imports and executed that file through the real FAT firmware loader under
-ARM-QEMU: PAL/NTSC pixel/PCM/reentry/cleanup/reopen passed on FAT16 and FAT32.
-Neo Geo's actual runtime/session checks, existing cores and KPA firmware/SD
-packaging passed; the [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47301385896/artifacts/15825512923)
-contains 42,047,118 bytes. Preserve this point until the selected-CD overlay
+[`743186af944a6b68b00b16b0273e45c3ab153d64`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/743186af944a6b68b00b16b0273e45c3ab153d64).
+[Extended run 47309713212](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47309713212)
+completed successfully. Host and ARM-QEMU suites retained all 40 CD, 32 MDEC and
+32 SIO/card whole-machine continuations. The native job linked the actual
+540,992-byte ABI 2 PS1 overlay (901,632-byte span) with zero unresolved imports
+and executed that file through the real FAT firmware loader under ARM-QEMU.
+Eight PAL/NTSC starts per FAT16/FAT32 image passed using selected cooked ISO,
+cooked CUE, raw Mode-1 CUE and raw Mode-2 BIN, with real pixels/PCM, two injected
+partial-load failures, cold cleanup and reopen. Neo Geo's actual runtime/session,
+existing cores and KPA firmware/SD packaging passed; the [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47309713212/artifacts/15827788901)
+contains 42,047,129 bytes. Preserve this point until the optional-card overlay
 integration's complete CI passes. Hardware tests remain pending.
 
 ## Production integration
@@ -2110,10 +2110,11 @@ The new generator rejects an altered CPU source before producing output.
 
 ## Link and execute the actual freestanding PS1 overlay
 
-ABI 2 (`ps1_blob_abi.h`) exposes fixed-width ARM32 soft-float requirements,
+ABI 3 (`ps1_blob_abi.h`) exposes fixed-width ARM32 soft-float requirements,
 private-runtime initialization, direct EXE or selected CD/HLE/AV open, bounded
-frames and checked close. The caller retains four distinct aligned CPU/SPU/GPU/font
-arenas, the FAT volume and synchronous callback contexts. Heap, image, live arenas and input
+frames, optional raw cards, checked card persistence and close. The caller retains
+four distinct aligned CPU/SPU/GPU/font arenas, optional card staging storage, the
+FAT volume and synchronous callback contexts. Heap, image, live arenas and input
 metadata are excluded from conflicting spans before mutation. Reentry rejects;
 execution failure parks until close. Initialization binds a bounded private newlib
 heap; no process heap or host filesystem fallback exists. Optional FAT writes go
@@ -2138,29 +2139,30 @@ FAT16/FAT32 and run PAL/NTSC HLE, actual MIPS MMIO, green VRAM output and a loop
 ADPCM voice. Frame completion follows the actual EmuUpdate notice, not an early
 raster wrap; otherwise startup can stop before valid SPU delivery. The checks
 cover alignment/overlap, private-heap protection, missing/malformed files, failed
-open cleanup, duplicate initialization/open, callback reentry, no guest SD writes,
-clean close, cleared CPU arena and reopen. All earlier production suites remain.
+open cleanup, duplicate initialization/open, callback reentry, no guest SD writes
+when cards are disabled, clean close, cleared CPU arena and reopen. All earlier production suites remain.
 
 The native job additionally compiles a separate ARM-Linux host without the PS1
 engine, loads the exact freestanding file from FAT through the firmware loader,
 and executes that same ABI under QEMU. The Linux host must contain no interpreter
 or production CPU-memory definitions. Thus the intended native test cannot pass
 by accidentally linking the engine into its runner. The green fallback above
-proved actual native flat execution for ABI 1. ABI 2 repeats that gate with the
-selected-CD boot and failure cases; local linked-boundary coverage does not
-substitute for the new native ARM-QEMU result.
+proved actual native flat execution for selected-CD ABI 2. ABI 3 repeats that
+gate with optional cards and checked persistence; local linked-boundary coverage
+does not substitute for the new native ARM-QEMU result.
 
-The already integrated cards and trusted state components remain linked; card
-persistence and save/reset control still need exposure through the overlay
+The already integrated trusted state components remain linked; machine-state
+capture/restore and reset control still need exposure through the overlay
 controller. KPA ownership, worker/audio/video hardware and both menu themes are
 also still pending, as is Saturn. No commercial ROM or BIOS is included.
 
 ## Selected CD boot through the executable overlay
 
-ABI 2 appends `open_cd` to the 36-byte ARM32 export table. The on-disk header,
-linker, export table and firmware loader all require version 2; old version 1
-images reject before execution. The loader also validates the new function
-pointer. `open_exe` remains available with the same argument contract.
+ABI 2 introduced `open_cd` in a 36-byte ARM32 export table. ABI 3 preserves this
+entry with the extended memory descriptor below. The on-disk header, linker,
+export table and firmware loader now require version 3; old images reject before
+execution. The loader validates every function pointer. `open_exe` remains
+available alongside selected CD boot.
 
 Both entries use the same arena/metadata/heap/volume admission and exclusive
 synchronous open/close state. `open_cd` binds the selected FAT `.iso`, `.bin` or
@@ -2176,8 +2178,8 @@ The API remains busy throughout all FAT reads and AV callbacks. Malformed media,
 missing CUE sources and partial executable body reads close the complete owned
 machine cold before another open is accepted. Failed cleanup retains a parked,
 failed session requiring close; it never exposes partially loaded RAM to frames.
-Normal close still uses the coordinator's dirty-card policy (cards are disabled
-in this boundary for now), and no guest SD write is needed for CD execution.
+Normal close uses the coordinator's dirty-card policy. CD execution with cards
+disabled requires no guest SD write; enabled cards use the checked path below.
 
 `blob_test.c` now creates an original ISO primary tree, SYSTEM.CNF and the same
 original graphics/ADPCM MIPS program in cooked ISO, cooked CUE, raw Mode-1 CUE and
@@ -2189,6 +2191,52 @@ exclusion are also exercised. The native test loads the exact new blob; it does
 not link an alternate machine into its Linux runner. All earlier production
 state/device/boot tests and their limits remain enabled. No real ROM or BIOS
 asset is present.
+
+## Optional memory cards through the executable overlay
+
+ABI 3 adds `card_work` to requirements and four fields to the open-memory
+argument: `card_work`, `card_work_bytes`, `card_enabled` and `card_create`.
+The two masks address slots 1/2 as bits 0/1; create must be a subset of enabled.
+All fields stay zero for disabled cards. Enabling either slot requires a separate
+16-byte aligned 256 KiB staging arena, protected against the CPU/SPU/GPU/font
+arenas, image, private heap, volume and argument metadata. Retain all arenas and
+the FAT volume until close; a cleanup failure retains ownership. Requirements
+cannot overwrite live card staging or the retained volume. ARM32 descriptor and
+export sizes are checked at compile time, and header/linker/loader agree on ABI 3.
+
+Every enabled non-create slot must load exactly 128 KiB from
+`/saves/ps1/CARD1.MCD` or `CARD2.MCD` before CPU/device mutation. A missing file or
+read error returns `PS1_BLOB_IO`; wrong size returns `PS1_BLOB_CARD_FORMAT`.
+Either clears staging and leaves the machine closed, with no disk write. A
+failed read never becomes a null image passed to the formatter. Only explicit
+`card_create` bits ask the existing IO engine to format a new RAM card; formatting
+marks it dirty and does not immediately overwrite a file. Disabled slots do not
+read or format their on-disk images.
+
+`card_dirty()` returns the pending two-bit mask. `card_save(slot)` copies the
+parked internal card and its monotonic revision into that slot's owned staging,
+persists through the existing raw-card SD helper and synchronized host FAT
+writer, then acknowledges only that revision on success. A write failure returns
+`PS1_BLOB_IO` and preserves dirty RAM for retry; no caller-visible acknowledgement
+API can incorrectly claim a failed save. Clean enabled saves perform no disk IO.
+Normal `close(0)` returns `PS1_BLOB_DIRTY` before detaching anything until all
+changes are saved; explicit `close(1)` discards without writing. Synchronous
+read/write/AV callbacks cannot reenter frames, save, status, open or close.
+
+The original new MIPS programs in `blob_test.c` send complete timed SIO write
+transactions to both cards and publish the actual final 0x47 serial replies in
+owned guest RAM. PAL/NTSC tests format and persist blank cards, execute guest
+writes, reject normal dirty close, retry absent-writer and partial-data-write
+failures, compare every saved byte, reopen clean, execute different guest writes
+and compare again. The partial writer accepts one real sector before failure;
+the old complete on-disk cards and dirty RAM remain intact before retry. They also
+boot a selected CD with loaded cards, reject missing/wrong-size cards before CPU
+mutation, fail a second-slot read, accept a disabled malformed slot and verify
+explicit discard leaves the persisted images intact. Native tests forward saves
+from the exact loaded blob into the Linux host's real synchronized FAT writer;
+its runner still contains no PS1 engine. Host/ARM-Linux/native tests run on both
+FAT16 and FAT32, with all earlier device/state/CD gates unchanged. Actual ABI 3
+native execution and firmware results are required from this push's CI.
 
 ## Remaining integration and next executable step
 
@@ -2204,11 +2252,11 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: verify ABI 2 selected-CD native flat execution and firmware CI, fixing the
-first concrete error if any. Then expose card image ownership/dirty revision and
-checked persistence through this executable boundary, followed by trusted
-same-selection state/reset control before KPA worker/hardware/menu bindings or
-SD packaging. Preserve the trusted coordinated load, its card-write/serial,
+Next: verify ABI 3 card persistence in the actual native blob and firmware CI,
+fixing the first concrete error if any. Then expose the existing trusted
+same-selection snapshot capture/restore coordinator through this boundary,
+including card dirty/revision rules and failed-load cold cleanup. Add checked
+reset before KPA worker/hardware/menu bindings and SD packaging. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA
 ownership and worker services. Queued-sector/playback CD phases and further
 CPU/HW/device agreement still need coverage; canonical external-state validation

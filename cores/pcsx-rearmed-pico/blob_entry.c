@@ -10,6 +10,7 @@
 #include "pcsx_runtime.h"
 #include "pcsx_exe.h"
 #include "pcsx_cd.h"
+#include "../../emu/ps1/ps1_cards.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include "psxcounters.h"
@@ -18,10 +19,13 @@ static int ready, opened, busy, failed;
 static unsigned notices;
 static struct ps1_blob_av av;
 static struct ps1_blob_memory memory;
+static fat_vol *session_volume;
 #ifdef PCSX_BLOB_NEWLIB
 static struct ps1_blob_host host;
 extern void __libc_init_array(void);
-typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 36 && sizeof(struct ps1_blob_host) == 24) ? 1 : -1];
+typedef char arm32_abi[(sizeof(void *) == 4 && sizeof(struct ps1_blob_exports) == 44 &&
+    sizeof(struct ps1_blob_host) == 24 && sizeof(struct ps1_blob_memory) == 52 &&
+    sizeof(struct ps1_blob_requirements) == 28 && PS1_BLOB_CARD_BYTES == PCSX_CARD_BYTES) ? 1 : -1];
 int fat_wr_put(fat_vol *v, const char *d, const char *n, const void *p, uint32_t bytes)
 { return ready && host.put ? host.put(v, d, n, p, bytes) : -1; }
 int fat_wr_mkpath(fat_vol *v, const char *p)
@@ -35,14 +39,16 @@ static int external(const void *p, size_t n)
         !overlap(p, n, (void *)(uintptr_t)PS1_BLOB_VMA, PS1_BLOB_SLOT_BYTES) &&
         !ps1_blob_heap_overlaps(p, n) && (!opened ||
         (!overlap(p,n,memory.cpu,pcsx_pico_memory_bytes()) && !overlap(p,n,memory.spu,pcsx_pico_spu_bytes()) &&
-         !overlap(p,n,memory.gpu,pcsx_pico_gpu_bytes()) && !overlap(p,n,memory.font,pcsx_pico_bios_bytes())));
+         !overlap(p,n,memory.gpu,pcsx_pico_gpu_bytes()) && !overlap(p,n,memory.font,pcsx_pico_bios_bytes()) &&
+         !overlap(p,n,memory.card_work,memory.card_enabled ? PS1_BLOB_CARD_WORK_BYTES : 0) &&
+         !overlap(p,n,session_volume,sizeof(*session_volume))));
 }
 static int32_t requirements(struct ps1_blob_requirements *r)
 {
     if (busy) return PS1_BLOB_BUSY;
     if (!external(r, sizeof(*r)) || r->size != sizeof(*r)) return PS1_BLOB_ARGUMENT;
     *r = (struct ps1_blob_requirements){sizeof(*r), pcsx_pico_memory_bytes(), pcsx_pico_spu_bytes(),
-        pcsx_pico_gpu_bytes(), pcsx_pico_bios_bytes(), 65536};
+        pcsx_pico_gpu_bytes(), pcsx_pico_bios_bytes(), 65536, PS1_BLOB_CARD_WORK_BYTES};
     return 0;
 }
 static int32_t init(void *heap, uint32_t n, const struct ps1_blob_host *h)
@@ -72,8 +78,10 @@ static int32_t close_machine(uint32_t discard)
     if (!opened) return 0;
     busy = 1;
     int rc = pcsx_pico_machine_close(discard);
-    if (!rc) { opened = failed = 0; memset(&av,0,sizeof(av)); memset(&memory,0,sizeof(memory)); }
+    if (!rc) { opened = failed = 0; session_volume=NULL; memset(&av,0,sizeof(av)); memset(&memory,0,sizeof(memory)); }
     busy = 0;
+    if (rc==PCSX_MACHINE_DIRTY) return PS1_BLOB_DIRTY;
+    if (rc==PCSX_MACHINE_BUSY) return PS1_BLOB_BUSY;
     return rc ? PS1_BLOB_ENGINE : 0;
 }
 static int32_t open_machine(void *volume, const char *path, const struct ps1_blob_memory *m,
@@ -87,11 +95,15 @@ static int32_t open_machine(void *volume, const char *path, const struct ps1_blo
     unsigned len = 0; while (len < sizeof(name) && path[len]) { name[len] = path[len]; len++; }
     if (len == sizeof(name)) return PS1_BLOB_ARGUMENT;
     name[len] = 0;
-    void *areas[] = {m->cpu,m->spu,m->gpu,m->font};
-    size_t need[] = {pcsx_pico_memory_bytes(),pcsx_pico_spu_bytes(),pcsx_pico_gpu_bytes(),pcsx_pico_bios_bytes()};
-    uint32_t have[] = {m->cpu_bytes,m->spu_bytes,m->gpu_bytes,m->font_bytes};
-    const unsigned align[] = {63,15,63,15};
-    for (unsigned i=0;i<4;i++) {
+    if (m->card_enabled>3 || (m->card_create & ~m->card_enabled) ||
+        (!m->card_enabled && (m->card_work || m->card_work_bytes))) return PS1_BLOB_ARGUMENT;
+    void *areas[] = {m->cpu,m->spu,m->gpu,m->font,m->card_work};
+    size_t need[] = {pcsx_pico_memory_bytes(),pcsx_pico_spu_bytes(),pcsx_pico_gpu_bytes(),pcsx_pico_bios_bytes(),
+        m->card_enabled ? PS1_BLOB_CARD_WORK_BYTES : 0};
+    uint32_t have[] = {m->cpu_bytes,m->spu_bytes,m->gpu_bytes,m->font_bytes,m->card_work_bytes};
+    const unsigned align[] = {63,15,63,15,15};
+    for (unsigned i=0;i<5;i++) {
+        if (!need[i]) continue;
         if (!external(areas[i],need[i]) || have[i]<need[i] || ((uintptr_t)areas[i]&align[i]) ||
             overlap(areas[i],need[i],volume,sizeof(fat_vol)) || overlap(areas[i],need[i],m,sizeof(*m)) ||
             overlap(areas[i],need[i],cb,sizeof(*cb)) || (cb->context && overlap(areas[i],need[i],cb->context,1))) return PS1_BLOB_ARGUMENT;
@@ -100,12 +112,22 @@ static int32_t open_machine(void *volume, const char *path, const struct ps1_blo
     if (pcsx_pico_memory_state()!=PCSX_MEMORY_CLOSED) return PS1_BLOB_BUSY;
     busy=1;
     if (fat_open(volume,name,&file)) { busy=0; return PS1_BLOB_ARGUMENT; }
-    av=*cb; memory=*m;
+    const void *cards[2]={NULL,NULL};
+    for (unsigned i=0;i<2;i++) if ((m->card_enabled & (1u<<i)) && !(m->card_create & (1u<<i))) {
+        void *image=(uint8_t *)m->card_work+i*PS1_BLOB_CARD_BYTES;
+        int rc=ps1_card_sd_read(volume,i,image,PS1_BLOB_CARD_BYTES);
+        if (rc) {
+            memset(m->card_work,0,PS1_BLOB_CARD_WORK_BYTES);
+            busy=0; return rc==PS1_CARD_FORMAT ? PS1_BLOB_CARD_FORMAT : PS1_BLOB_IO;
+        }
+        cards[i]=image;
+    }
+    av=*cb; memory=*m; session_volume=volume;
     int rc=pcsx_pico_memory_open(m->cpu,m->cpu_bytes);
     if (!rc) rc=pcsx_pico_bios_prepare(m->font,m->font_bytes,region,fractional);
     if (!rc) rc=pcsx_pico_spu_open(m->spu,m->spu_bytes,audio,NULL);
     if (!rc) rc=pcsx_pico_gpu_open(m->gpu,m->gpu_bytes,video,NULL);
-    if (!rc) rc=pcsx_pico_io_open(NULL,NULL,PCSX_CARD_BYTES,0);
+    if (!rc) rc=pcsx_pico_io_open(cards[0],cards[1],PCSX_CARD_BYTES,m->card_enabled);
     if (!rc) rc=pcsx_pico_runtime_open(frame_notice,NULL,NULL);
     if (!rc && selected_cd) rc=pcsx_pico_cd_open_path(volume,name);
     if (!rc) rc=pcsx_pico_bios_boot_state();
@@ -124,7 +146,7 @@ static int32_t open_machine(void *volume, const char *path, const struct ps1_blo
     if (rc) {
         int cleanup=pcsx_pico_machine_close(1);
         opened=cleanup!=0; failed=opened;
-        if (!opened) { memset(&av,0,sizeof(av)); memset(&memory,0,sizeof(memory)); }
+        if (!opened) { session_volume=NULL; memset(&av,0,sizeof(av)); memset(&memory,0,sizeof(memory)); }
         busy=0; return PS1_BLOB_ENGINE;
     }
     opened=1; failed=0; busy=0; return 0;
@@ -135,6 +157,28 @@ static int32_t open_exe(void *volume, const char *path, const struct ps1_blob_me
 static int32_t open_cd(void *volume, const char *path, const struct ps1_blob_memory *m,
     const struct ps1_blob_av *cb, uint32_t region, uint32_t fractional)
 { return open_machine(volume,path,m,cb,region,fractional,1); }
+static int32_t card_dirty(void)
+{
+    if (busy) return PS1_BLOB_BUSY;
+    if (!opened) return PS1_BLOB_ARGUMENT;
+    return (int32_t)pcsx_pico_card_dirty();
+}
+static int32_t card_save(uint32_t slot)
+{
+    if (busy) return PS1_BLOB_BUSY;
+    if (!opened || slot>1 || !(memory.card_enabled & (1u<<slot))) return PS1_BLOB_ARGUMENT;
+    if (!(pcsx_pico_card_dirty() & (1u<<slot))) return 0;
+    busy=1;
+    void *image=(uint8_t *)memory.card_work+slot*PS1_BLOB_CARD_BYTES;
+    uint64_t revision;
+    int rc=pcsx_pico_card_copy(slot,image,PS1_BLOB_CARD_BYTES,&revision);
+    if (!rc) {
+        if (ps1_card_sd_write(session_volume,slot,image,PS1_BLOB_CARD_BYTES)) { busy=0; return PS1_BLOB_IO; }
+        rc=pcsx_pico_card_ack(slot,revision);
+    }
+    busy=0;
+    return !rc ? 0 : rc==PCSX_IO_DIRTY ? PS1_BLOB_DIRTY : PS1_BLOB_ENGINE;
+}
 static int32_t frame(uint16_t a, uint16_t b)
 {
     if (busy) return PS1_BLOB_BUSY;
@@ -152,5 +196,5 @@ static int32_t frame(uint16_t a, uint16_t b)
     failed=rc!=0; busy=0;
     return rc ? PS1_BLOB_ENGINE : 0;
 }
-static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine,open_cd};
+static const struct ps1_blob_exports api={PS1_BLOB_MAGIC,PS1_BLOB_VERSION,sizeof(api),requirements,init,open_exe,frame,close_machine,open_cd,card_dirty,card_save};
 const struct ps1_blob_exports *ps1_blob_entry(void) { return &api; }

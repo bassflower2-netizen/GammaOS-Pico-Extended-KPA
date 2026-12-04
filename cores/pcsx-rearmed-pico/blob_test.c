@@ -14,14 +14,23 @@
 static const struct ps1_blob_exports *api;
 static unsigned reads,writes,videos,samples,nonzero,green;
 static unsigned fail_body,body_faults;
+static uintptr_t fail_card_lo;
+static uintptr_t fail_write_lo;
+static unsigned card_read_faults,card_write_faults,partial_sectors,forwarded_puts,forwarded_paths;
 static const uint8_t *boot_ram;
 static const char body_marker[]="Original overlay CD second text block";
+static void reentry(void)
+{
+    assert(api->close(1)==PS1_BLOB_BUSY);
+    assert(api->open_cd(NULL,NULL,NULL,NULL,0,0)==PS1_BLOB_BUSY);
+    assert(api->card_dirty()==PS1_BLOB_BUSY && api->card_save(0)==PS1_BLOB_BUSY);
+}
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
 {
     ++reads;
-    if(api) {
-        assert(api->close(1)==PS1_BLOB_BUSY);
-        assert(api->open_cd(NULL,NULL,NULL,NULL,0,0)==PS1_BLOB_BUSY);
+    if(api)reentry();
+    if(fail_card_lo && (uintptr_t)p>=fail_card_lo && (uintptr_t)p-fail_card_lo<PS1_BLOB_CARD_BYTES) {
+        ++card_read_faults;return 0;
     }
     FILE *f=ctx;
     unsigned done=fseek(f,(long)lba*512,SEEK_SET)?0:(unsigned)fread(p,512,n,f);
@@ -34,13 +43,26 @@ static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
     return done;
 }
 static unsigned wr(void *ctx,uint32_t lba,uint32_t n,const void *p)
-{ ++writes; FILE *f=ctx; return fseek(f,(long)lba*512,SEEK_SET)?0:(unsigned)fwrite(p,512,n,f); }
+{
+    ++writes;if(api)reentry();FILE *f=ctx;
+    if(fseek(f,(long)lba*512,SEEK_SET))return 0;
+    if(fail_write_lo && (uintptr_t)p>=fail_write_lo && (uintptr_t)p-fail_write_lo<PS1_BLOB_CARD_BYTES) {
+        /* Accept one actual data sector, then report a short/failed transfer.
+         * Metadata and cleanup writes still use the real FAT implementation. */
+        assert(n&&fwrite(p,512,1,f)==1);++partial_sectors;++card_write_faults;return n>1 ? 1 : 0;
+    }
+    return (unsigned)fwrite(p,512,n,f);
+}
+static int32_t host_put(void *v,const char *d,const char *n,const void *p,uint32_t bytes)
+{ reentry();++forwarded_puts;return fat_wr_put(v,d,n,p,bytes); }
+static int32_t host_mkpath(void *v,const char *p)
+{ reentry();++forwarded_paths;return fat_wr_mkpath(v,p); }
 static void fatal(void *ctx,int32_t status) { (void)ctx; fprintf(stderr,"PS1 overlay fatal %d\n",(int)status); exit(99); }
 static int32_t log_out(void *ctx,int32_t fd,const void *p,uint32_t n)
 { (void)ctx; return fd==1||fd==2?(int32_t)fwrite(p,1,n,stderr):-1; }
 static void video(void *ctx,const struct ps1_blob_frame *f)
 {
-    (void)ctx; assert(api->close(1)==PS1_BLOB_BUSY); ++videos;
+    (void)ctx; reentry(); ++videos;
     if(f->pixels && !f->bgr24) for(unsigned y=0;y<f->h;y++) for(unsigned x=0;x<f->w;x++) {
         assert((f->h-1)*f->stride_bytes+f->w*2<=f->available);
         const uint16_t *row=(const uint16_t *)((const uint8_t *)f->pixels+y*f->stride_bytes);
@@ -48,8 +70,34 @@ static void video(void *ctx,const struct ps1_blob_frame *f)
     }
 }
 static void audio(void *ctx,const int16_t *p,uint32_t n)
-{ (void)ctx; assert(api->close(1)==PS1_BLOB_BUSY); samples+=n; for(unsigned i=0;i<n*2;i++)nonzero+=p[i]!=0; }
+{ (void)ctx; reentry(); samples+=n; for(unsigned i=0;i<n*2;i++)nonzero+=p[i]!=0; }
 static void put32(uint8_t *p,uint32_t v) { for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(i*8)); }
+static uint8_t card_pattern(unsigned slot,unsigned byte,unsigned salt)
+{ uint8_t p=(uint8_t)(byte*13u+7u);return (uint8_t)((slot ? (uint8_t)~p : p)^salt); }
+static void card_fixture(fat_vol *v,const char *name,unsigned salt)
+{
+    /* Actual original MIPS SIO writes, one checked transaction per card.
+     * The runner needs only the public ABI and owned RAM, never SIO symbols. */
+    uint8_t data[2048+16384]={0};unsigned n=0;
+    memcpy(data,"PS-X EXE",8);put32(data+0x10,0x80010000);put32(data+0x18,0x80010000);put32(data+0x1c,16384);
+#define EMIT(op) do {assert(n<4096);put32(data+2048+4*n++,(op));} while(0)
+    EMIT(0x3c081f80u);
+    for(unsigned slot=0;slot<2;slot++) {
+        uint8_t tx[138]={0x81,0x57,0,0,3,255};
+        for(unsigned i=0;i<128;i++)tx[6+i]=card_pattern(slot,i,salt);
+        tx[134]=tx[4]^tx[5];for(unsigned i=0;i<128;i++)tx[134]^=tx[6+i];
+        EMIT(0x3c108001u);EMIT(0x36108000u|(slot<<8)); /* s0 = guest replies */
+        EMIT(0xa500104au);EMIT(0x34091003u|(slot<<13));EMIT(0xa509104au);
+        for(unsigned i=0;i<sizeof(tx);i++) {
+            EMIT(0x34090000u|tx[i]);EMIT(0xa1091040u);
+            EMIT(0x340a0190u);EMIT(0x254affffu);EMIT(0x1540fffeu);EMIT(0);
+            EMIT(0x910b1040u);EMIT(0);EMIT(0xa20b0000u|i);
+        }
+    }
+    EMIT(0x3409beefu);EMIT(0xa60900f0u);EMIT(0x1000ffffu);EMIT(0);
+#undef EMIT
+    assert(!fat_wr_put(v,"/roms/ps1",name,data,sizeof(data)));
+}
 static void dual(uint8_t *p,uint32_t v,unsigned n)
 { for(unsigned i=0;i<n;i++) {p[i]=(uint8_t)(v>>(8u*i));p[n+i]=(uint8_t)(v>>(8u*(n-1-i)));} }
 static unsigned entry(uint8_t *p,const char *name,unsigned len,unsigned lba,unsigned bytes,int dir)
@@ -112,9 +160,121 @@ static void fixture(fat_vol *v)
     assert(!fat_wr_mkpath(v,"/roms/ps1")); assert(!fat_wr_put(v,"/roms/ps1","FLAT.EXE",data,sizeof(data)));
     assert(!fat_wr_put(v,"/roms/ps1","BAD.EXE",data,16));
     memcpy(data+4096,body_marker,sizeof(body_marker));cd_fixture(v,data,sizeof(data));
+    card_fixture(v,"CARDA.EXE",0);card_fixture(v,"CARDB.EXE",0x5a);
 }
 static void *arena(unsigned bytes,void **allocation)
 { *allocation=malloc(bytes+128);assert(*allocation);return (void *)(((uintptr_t)*allocation+127u)&~(uintptr_t)63u); }
+static void disk_card(fat_vol *v,unsigned slot,void *image,unsigned bytes,int write_image)
+{
+    /* Outside any core call: inspect/stage the real disk with reentry probes
+     * detached. This does not bypass the production overlay's writer path. */
+    const struct ps1_blob_exports *saved=api;api=NULL;
+    const char *name=slot ? "CARD2.MCD" : "CARD1.MCD";
+    if(write_image) {
+        assert(!fat_wr_mkpath(v,"/saves/ps1"));assert(!fat_wr_put(v,"/saves/ps1",name,image,bytes));
+    } else {
+        const char *path=slot ? "/saves/ps1/CARD2.MCD" : "/saves/ps1/CARD1.MCD";
+        fat_file f;assert(!fat_open(v,path,&f)&&f.size==bytes&&fat_read(&f,0,image,bytes)==bytes);
+    }
+    api=saved;
+}
+static void filled(const void *p,unsigned bytes,uint8_t value)
+{ for(unsigned i=0;i<bytes;i++)assert(((const uint8_t *)p)[i]==value); }
+static void card_guest(const struct ps1_blob_memory *m)
+{
+    const uint8_t *ram=m->cpu;
+    for(unsigned i=0;i<24 && ram[0x181f0]!=0xef;i++)assert(!api->frame(0,0));
+    assert(ram[0x181f0]==0xef && ram[0x181f1]==0xbe);
+    assert(ram[0x18089]==0x47 && ram[0x18189]==0x47); /* actual SIO final replies */
+    assert(api->card_dirty()==3);
+}
+static void card_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av,
+    const struct ps1_blob_requirements *r,void *heap)
+{
+    void *raw;struct ps1_blob_memory cm=*m;
+    cm.card_work=arena(r->card_work,&raw);cm.card_work_bytes=r->card_work;cm.card_enabled=3;
+    assert(r->card_work==PS1_BLOB_CARD_WORK_BYTES);
+    uint8_t *expected=malloc(r->card_work),*readback=malloc(PS1_BLOB_CARD_BYTES);assert(expected&&readback);
+    assert(api->card_dirty()==PS1_BLOB_ARGUMENT && api->card_save(0)==PS1_BLOB_ARGUMENT);
+    struct ps1_blob_memory bad=cm;bad.card_enabled=4;
+    assert(api->open_exe(v,"/roms/ps1/CARDA.EXE",&bad,av,0,0)==PS1_BLOB_ARGUMENT);
+    bad=cm;bad.card_create=4;assert(api->open_exe(v,"/roms/ps1/CARDA.EXE",&bad,av,0,0)==PS1_BLOB_ARGUMENT);
+    bad=cm;bad.card_work_bytes--;assert(api->open_cd(v,"/roms/ps1/BOOT.ISO",&bad,av,0,0)==PS1_BLOB_ARGUMENT);
+    bad=cm;bad.card_work=m->cpu;assert(api->open_exe(v,"/roms/ps1/CARDA.EXE",&bad,av,0,0)==PS1_BLOB_ARGUMENT);
+    bad=cm;bad.card_work=heap;assert(api->open_exe(v,"/roms/ps1/CARDA.EXE",&bad,av,0,0)==PS1_BLOB_ARGUMENT);
+    bad=cm;bad.card_work=&bad;assert(api->open_exe(v,"/roms/ps1/CARDA.EXE",&bad,av,0,0)==PS1_BLOB_ARGUMENT);
+    /* Missing existing cards reject before CPU/device mutation or any write. */
+    memset(cm.cpu,0xa5,r->cpu);unsigned before_w=writes;
+    assert(api->open_exe(v,"/roms/ps1/CARDA.EXE",&cm,av,0,0)==PS1_BLOB_IO);
+    filled(cm.cpu,r->cpu,0xa5);filled(cm.card_work,r->card_work,0);
+    assert(writes==before_w && api->frame(0,0)==PS1_BLOB_ARGUMENT && !api->close(0));
+    for(unsigned pal=0;pal<2;pal++) {
+        cm.card_create=3;assert(!api->open_exe(v,"/roms/ps1/CARDA.EXE",&cm,av,pal,pal));
+        assert(api->card_dirty()==3 && api->close(0)==PS1_BLOB_DIRTY);
+        assert(api->requirements(cm.card_work)==PS1_BLOB_ARGUMENT && api->requirements((void *)v)==PS1_BLOB_ARGUMENT);
+        assert(api->card_save(2)==PS1_BLOB_ARGUMENT);
+        assert(!api->card_save(0)&&api->card_dirty()==2&&!api->card_save(1)&&!api->card_dirty());
+        memcpy(expected,cm.card_work,r->card_work);
+        for(unsigned slot=0;slot<2;slot++) {
+            uint8_t *p=expected+slot*PS1_BLOB_CARD_BYTES;
+            assert(p[0]=='M' && p[1]=='C' && p[127]==('M'^'C'));
+        }
+        before_w=writes;assert(!api->card_save(0)&&writes==before_w); /* clean: no disk access */
+        card_guest(&cm);
+        fat_set_writer(v,NULL);assert(api->card_save(0)==PS1_BLOB_IO);
+        assert(api->card_dirty()==3 && api->close(0)==PS1_BLOB_DIRTY);fat_set_writer(v,wr);
+        fail_write_lo=(uintptr_t)cm.card_work;assert(api->card_save(0)==PS1_BLOB_IO);fail_write_lo=0;
+        assert(card_write_faults==pal+1 && partial_sectors==pal+1 && api->card_dirty()==3);
+        assert(api->close(0)==PS1_BLOB_DIRTY);
+        for(unsigned slot=0;slot<2;slot++) {
+            disk_card(v,slot,readback,PS1_BLOB_CARD_BYTES,0);
+            assert(!memcmp(expected+slot*PS1_BLOB_CARD_BYTES,readback,PS1_BLOB_CARD_BYTES));
+        }
+        assert(!api->card_save(0)&&api->card_dirty()==2&&!api->card_save(1)&&!api->card_dirty());
+        for(unsigned slot=0;slot<2;slot++) for(unsigned i=0;i<128;i++)
+            expected[slot*PS1_BLOB_CARD_BYTES+1023*128+i]=card_pattern(slot,i,0);
+        assert(!api->close(0));filled(cm.cpu,r->cpu,0);
+        for(unsigned slot=0;slot<2;slot++) {
+            disk_card(v,slot,readback,PS1_BLOB_CARD_BYTES,0);
+            assert(!memcmp(expected+slot*PS1_BLOB_CARD_BYTES,readback,PS1_BLOB_CARD_BYTES));
+        }
+        cm.card_create=0;assert(!api->open_exe(v,"/roms/ps1/CARDB.EXE",&cm,av,pal,pal));
+        assert(!api->card_dirty()&&!memcmp(expected,cm.card_work,r->card_work));card_guest(&cm);
+        assert(api->close(0)==PS1_BLOB_DIRTY&&!api->card_save(0)&&api->card_dirty()==2&&!api->card_save(1));
+        assert(!api->close(0));filled(cm.cpu,r->cpu,0);
+        for(unsigned slot=0;slot<2;slot++) {
+            for(unsigned i=0;i<128;i++)expected[slot*PS1_BLOB_CARD_BYTES+1023*128+i]=card_pattern(slot,i,0x5a);
+            disk_card(v,slot,readback,PS1_BLOB_CARD_BYTES,0);
+            assert(!memcmp(expected+slot*PS1_BLOB_CARD_BYTES,readback,PS1_BLOB_CARD_BYTES));
+        }
+        assert(!api->open_cd(v,"/roms/ps1/BOOT.CUE",&cm,av,pal,pal)&&!api->card_dirty());
+        before_w=writes;assert(!api->card_save(0)&&!api->card_save(1)&&writes==before_w);
+        assert(!api->frame(0,0)&&!api->close(0));
+    }
+    /* Bad-size card and a failed second-slot body read never format a card or
+     * start a partial machine. A disabled bad-size slot does not affect slot 2. */
+    disk_card(v,0,expected,128,1);memset(cm.cpu,0xa5,r->cpu);before_w=writes;
+    assert(api->open_cd(v,"/roms/ps1/BOOT.CUE",&cm,av,0,0)==PS1_BLOB_CARD_FORMAT);
+    filled(cm.cpu,r->cpu,0xa5);assert(writes==before_w&&api->card_dirty()==PS1_BLOB_ARGUMENT);
+    cm.card_enabled=2;assert(!api->open_cd(v,"/roms/ps1/BOOT.CUE",&cm,av,0,0));
+    assert(!api->card_dirty()&&api->card_save(0)==PS1_BLOB_ARGUMENT&&!api->card_save(1)&&!api->close(0));
+    disk_card(v,0,expected,PS1_BLOB_CARD_BYTES,1);cm.card_enabled=3;
+    fail_card_lo=(uintptr_t)cm.card_work+PS1_BLOB_CARD_BYTES;before_w=writes;memset(cm.cpu,0xa5,r->cpu);
+    assert(api->open_exe(v,"/roms/ps1/CARDA.EXE",&cm,av,0,0)==PS1_BLOB_IO);fail_card_lo=0;
+    assert(card_read_faults&&writes==before_w);filled(cm.cpu,r->cpu,0xa5);filled(cm.card_work,r->card_work,0);
+    assert(api->frame(0,0)==PS1_BLOB_ARGUMENT&&!api->close(0));
+    assert(!api->open_exe(v,"/roms/ps1/CARDA.EXE",&cm,av,0,0));card_guest(&cm);
+    before_w=writes;assert(!api->close(1)&&writes==before_w); /* explicit discard does not pretend to save */
+    for(unsigned slot=0;slot<2;slot++) {
+        disk_card(v,slot,readback,PS1_BLOB_CARD_BYTES,0);
+        assert(!memcmp(expected+slot*PS1_BLOB_CARD_BYTES,readback,PS1_BLOB_CARD_BYTES));
+    }
+#ifndef PS1_BLOB_LINKED
+    assert(forwarded_puts&&forwarded_paths); /* exact native blob uses host's real synchronized FAT writer */
+#endif
+    printf("PS1 overlay two-card MIPS SIO PAL/NTSC create/load/dirty/save/reopen/read-failure/write-retry/discard passed: read_faults=%u write_faults=%u partial_sectors=%u forwarded_puts=%u forwarded_paths=%u\n",card_read_faults,card_write_faults,partial_sectors,forwarded_puts,forwarded_paths);
+    free(expected);free(readback);free(raw);
+}
 int main(int argc,char **argv)
 {
 #ifdef PS1_BLOB_LINKED
@@ -130,8 +290,8 @@ int main(int argc,char **argv)
     FILE *f=fopen(argv[2],"rb");assert(f);assert(!fseek(f,0,SEEK_END));long bytes=ftell(f);assert(bytes>20);rewind(f);
     void *blob=malloc((size_t)bytes);assert(blob&&fread(blob,1,(size_t)bytes,f)==(size_t)bytes);assert(!fclose(f));
     assert(!fat_wr_mkpath(&v,"/cores"));
-    /* Old ABI images cannot be admitted with a missing CD function slot. */
-    put32((uint8_t *)blob+4,1);
+    /* Old ABI images cannot be admitted with missing card function slots. */
+    put32((uint8_t *)blob+4,2);
     assert(!fat_wr_put(&v,"/cores","pcsx-pico.blob",blob,(uint32_t)bytes));
     assert(ps1_core_check(&v)==CORE_FILE_HEADER);
     put32((uint8_t *)blob+4,PS1_BLOB_VERSION);
@@ -144,7 +304,7 @@ int main(int argc,char **argv)
     assert(api->magic==PS1_BLOB_MAGIC&&api->version==PS1_BLOB_VERSION&&api->size==sizeof(*api)&&api->open_cd);
     struct ps1_blob_requirements r={.size=sizeof(r)};assert(!api->requirements(&r));
     void *heap_raw,*raw[4];void *heap=arena(2*1024*1024,&heap_raw);
-    const struct ps1_blob_host host={sizeof(host),NULL,fatal,log_out,NULL,NULL};
+    const struct ps1_blob_host host={sizeof(host),NULL,fatal,log_out,host_put,host_mkpath};
     assert(api->init((uint8_t *)heap+1,2*1024*1024,&host)==PS1_BLOB_ARGUMENT);
     assert(!api->init(heap,2*1024*1024,&host)&&api->init(heap,2*1024*1024,&host)==PS1_BLOB_BUSY);
     assert(api->requirements(heap)==PS1_BLOB_ARGUMENT);
@@ -192,6 +352,7 @@ int main(int argc,char **argv)
     }
     assert(writes==frozen_writes);
     printf("PS1 overlay selected ISO/cooked-CUE/raw1-CUE/raw2 PAL/NTSC ROM boot/frame/PCM/partial-read cold cleanup passed: boots=8 faults=%u video=%u samples=%u nonzero=%u green=%u reads=%u\n",body_faults,videos,samples,nonzero,green,reads);
+    card_tests(&v,&m,&av,&r,heap);
     for(unsigned i=0;i<4;i++) { free(raw[i]); }
     free(heap_raw);assert(!fclose(disk));
     return 0;
