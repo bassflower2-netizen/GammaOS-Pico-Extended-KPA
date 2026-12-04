@@ -52,7 +52,7 @@ jobs:
           test -x cores/pcsx-rearmed-pico/test_loader.sh
           test -x cores/pcsx-rearmed-pico/build_probe.sh
           bash -n cores/pcsx-rearmed-pico/test_loader.sh cores/pcsx-rearmed-pico/build_probe.sh
-          python3 -m py_compile cores/pcsx-rearmed-pico/build_blob.py cores/pcsx-rearmed-pico/prepare_r3000a.py cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_memory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_pad.py cores/pcsx-rearmed-pico/prepare_mdec.py cores/pcsx-rearmed-pico/prepare_cdrom.py cores/pcsx-rearmed-pico/prepare_counters.py cores/pcsx-rearmed-pico/prepare_bios.py cores/pcsx-rearmed-pico/prepare_interpreter.py cores/pcsx-rearmed-pico/prepare_spu_state.py
+          python3 -m py_compile cores/pcsx-rearmed-pico/blob_identity.py cores/pcsx-rearmed-pico/build_blob.py cores/pcsx-rearmed-pico/prepare_r3000a.py cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_memory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_pad.py cores/pcsx-rearmed-pico/prepare_mdec.py cores/pcsx-rearmed-pico/prepare_cdrom.py cores/pcsx-rearmed-pico/prepare_counters.py cores/pcsx-rearmed-pico/prepare_bios.py cores/pcsx-rearmed-pico/prepare_interpreter.py cores/pcsx-rearmed-pico/prepare_spu_state.py
       - name: Test loader and rejection paths on FAT16 and FAT32
         if: matrix.mode == 'host'
         run: bash cores/pcsx-rearmed-pico/test_loader.sh "$RUNNER_TEMP/ps1-loader"
@@ -98,6 +98,9 @@ jobs:
             ${{ runner.temp }}/ps1-probe/pcsx-flat-NOT-FOR-FLASHING.blob
             ${{ runner.temp }}/ps1-probe/pcsx-flat.map
             ${{ runner.temp }}/ps1-probe/flat-layout.json
+            ${{ runner.temp }}/ps1-probe/blob-build-id.json
+            ${{ runner.temp }}/ps1-probe/SHA256-source-and-notice.c
+            ${{ runner.temp }}/ps1-probe/SHA256-header-and-notice.h
             ${{ runner.temp }}/ps1-probe/flat-imports.txt
             ${{ runner.temp }}/ps1-probe/flat-exports.txt
             ${{ runner.temp }}/ps1-probe/providers.json

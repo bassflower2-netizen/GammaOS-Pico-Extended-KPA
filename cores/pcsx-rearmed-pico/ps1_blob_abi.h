@@ -3,13 +3,14 @@
 #define PICO_PS1_BLOB_ABI_H
 #include <stdint.h>
 #define PS1_BLOB_MAGIC 0x31585350u /* PSX1 */
-#define PS1_BLOB_VERSION 3u
+#define PS1_BLOB_VERSION 4u
 #define PS1_BLOB_VMA 0x4f000000u
 #define PS1_BLOB_SLOT_BYTES 0x01000000u
 #define PS1_BLOB_CARD_BYTES (128u * 1024u)
 #define PS1_BLOB_CARD_WORK_BYTES (2u * PS1_BLOB_CARD_BYTES)
 enum { PS1_BLOB_OK = 0, PS1_BLOB_ARGUMENT = -1, PS1_BLOB_BUSY = -2, PS1_BLOB_ENGINE = -3,
-    PS1_BLOB_DIRTY = -4, PS1_BLOB_IO = -5, PS1_BLOB_CARD_FORMAT = -6 };
+    PS1_BLOB_DIRTY = -4, PS1_BLOB_IO = -5, PS1_BLOB_CARD_FORMAT = -6,
+    PS1_BLOB_CHANGED = -7, PS1_BLOB_COLD = -8 };
 struct ps1_blob_host {
     uint32_t size; void *context;
     void (*fatal)(void *, int32_t); /* must not return */
@@ -17,7 +18,7 @@ struct ps1_blob_host {
     int32_t (*put)(void *volume, const char *, const char *, const void *, uint32_t);
     int32_t (*mkpath)(void *volume, const char *);
 };
-struct ps1_blob_requirements { uint32_t size, cpu, spu, gpu, font, heap_min, card_work; };
+struct ps1_blob_requirements { uint32_t size, cpu, spu, gpu, font, heap_min, card_work, snapshot_min, snapshot_work; };
 struct ps1_blob_memory {
     uint32_t size;
     void *cpu; uint32_t cpu_bytes;
@@ -39,7 +40,7 @@ struct ps1_blob_av {
     void (*video)(void *, const struct ps1_blob_frame *);
     void (*audio)(void *, const int16_t *, uint32_t);
 };
-/* Version 3 adds optional owned raw cards and checked synchronous persistence.
+/* Version 4 adds one leased trusted snapshot of the same still-open selected CD.
  * Region is explicit (0 NTSC, 1 PAL); no live clock/region switching occurs.
  * Reset and persistent machine states are not yet exposed by this boundary.
  * Caller retains distinct aligned arenas, FAT volume and callback contexts.
@@ -61,6 +62,18 @@ struct ps1_blob_exports {
      * acknowledges that revision only on success. Failure retains dirty data.
      * close(0) returns DIRTY until saved; close(1) explicitly discards changes. */
     int32_t (*card_save)(uint32_t slot);
+    /* Capture leases record capacity and required work span until drop/close. Work is 64-byte
+     * aligned. Only used bytes are published on success. Capture can flush AV.
+     * A second capture returns BUSY: drop first. No caller-supplied identity.
+     * Restore accepts only this captured record, checks its private SHA-256
+     * guard and the real coordinator's preflight, and makes cards dirty.
+     * No disk access, callbacks or guest execution during restore. Changed
+     * bytes return CHANGED without mutation; COLD means backend failure was
+     * cold-closed. ENGINE after mutation retains a failed lease: never resume.
+     * Not an external-file, reopened-media or cross-build save-state loader. */
+    int32_t (*snapshot_capture)(void *, uint32_t, void *, uint32_t, uint32_t *used);
+    int32_t (*snapshot_restore)(void);
+    int32_t (*snapshot_drop)(void);
 };
 typedef const struct ps1_blob_exports *(*ps1_blob_entry_fn)(void);
 const struct ps1_blob_exports *ps1_blob_entry(void);

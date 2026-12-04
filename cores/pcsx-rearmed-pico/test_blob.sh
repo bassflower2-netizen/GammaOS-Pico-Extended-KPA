@@ -9,16 +9,18 @@ if [[ "$mode" == host || "$mode" == arm-linux ]]; then
   src=${1:?upstream directory}; shift
   compiler=gcc; arch=(); run_prefix=()
   if [[ "$mode" == arm-linux ]]; then compiler=arm-linux-gnueabi-gcc; arch=(-marm -march=armv7-a -mfloat-abi=soft -static); run_prefix=(qemu-arm); fi
-  for unit in blob_entry blob_runtime; do
+  python3 cores/pcsx-rearmed-pico/blob_identity.py "$out" "$@"
+  for unit in blob_entry blob_runtime blob_hash; do
     "$compiler" "${arch[@]}" -std=gnu11 -O2 -g -Wall -Wextra -Werror -DDRC_DISABLE -I"$out" \
       -isystem "$src" -isystem "$src/include" -isystem "$src/libpcsxcore" \
       -c "cores/pcsx-rearmed-pico/$unit.c" -o "$out/host_$unit.o"
   done
   "$compiler" "${arch[@]}" -std=gnu11 -O2 -g -Wall -Wextra -Werror -DPS1_BLOB_LINKED -pthread \
-    cores/pcsx-rearmed-pico/blob_test.c "$@" "$out/host_blob_entry.o" "$out/host_blob_runtime.o" \
+    cores/pcsx-rearmed-pico/blob_test.c "$@" "$out/host_blob_entry.o" "$out/host_blob_runtime.o" "$out/host_blob_hash.o" \
     "$out/fat_ro.o" "$out/fat_exfat.o" "$out/fat_wr.o" -o "$out/ps1-blob-host-test"
   runner=("${run_prefix[@]}" "$out/ps1-blob-host-test")
 elif [[ "$mode" == flat ]]; then
+  compiler=arm-linux-gnueabi-gcc; arch=(-marm -march=armv7-a -mfloat-abi=soft -static); run_prefix=(qemu-arm)
   arm-linux-gnueabi-gcc -marm -march=armv7-a -mfloat-abi=soft -static -O2 -Wall -Wextra -Werror -fno-builtin \
     -DCORE_FILE_USER_TEST -DFAT_WR_LINUX_TEST -pthread cores/pcsx-rearmed-pico/blob_test.c \
     emu/ps1/ps1_core_loader.c emu/gba/core_file.c emu/gba/fat_ro.c emu/gba/fat_exfat.c emu/gba/fat_wr.c \
@@ -28,9 +30,15 @@ elif [[ "$mode" == flat ]]; then
   fi
   runner=(qemu-arm "$out/ps1-flat-test")
 else exit 2; fi
+"$compiler" "${arch[@]}" -O2 -Wall -Wextra -Werror cores/pcsx-rearmed-pico/blob_hash.c \
+  cores/pcsx-rearmed-pico/blob_hash_test.c -o "$out/ps1-hash-test"
+"${run_prefix[@]}" "$out/ps1-hash-test"
 for bits in 16 32; do
   python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
   args=("$out/blob-fat$bits.img")
   if [[ "$mode" == flat ]]; then args+=("$out/pcsx-flat-NOT-FOR-FLASHING.blob"); fi
   timeout 60 "${runner[@]}" "${args[@]}"
+  # A separate new crypto/state replay gate; retain the existing 60s cases.
+  python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
+  timeout 120 "${runner[@]}" "${args[@]}" snapshot
 done

@@ -19,11 +19,17 @@ static uintptr_t fail_write_lo;
 static unsigned card_read_faults,card_write_faults,partial_sectors,forwarded_puts,forwarded_paths;
 static const uint8_t *boot_ram;
 static const char body_marker[]="Original overlay CD second text block";
+struct output_trace {uint64_t video_hash,audio_hash;unsigned video_calls,audio_frames;};
+static struct output_trace trace;
+static uint64_t fold(uint64_t h,const void *data,unsigned bytes)
+{ const uint8_t *p=data;for(unsigned i=0;i<bytes;i++)h=(h^p[i])*1099511628211ull;return h; }
 static void reentry(void)
 {
     assert(api->close(1)==PS1_BLOB_BUSY);
     assert(api->open_cd(NULL,NULL,NULL,NULL,0,0)==PS1_BLOB_BUSY);
     assert(api->card_dirty()==PS1_BLOB_BUSY && api->card_save(0)==PS1_BLOB_BUSY);
+    assert(api->snapshot_capture(NULL,0,NULL,0,NULL)==PS1_BLOB_BUSY);
+    assert(api->snapshot_restore()==PS1_BLOB_BUSY && api->snapshot_drop()==PS1_BLOB_BUSY);
 }
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
 {
@@ -63,6 +69,11 @@ static int32_t log_out(void *ctx,int32_t fd,const void *p,uint32_t n)
 static void video(void *ctx,const struct ps1_blob_frame *f)
 {
     (void)ctx; reentry(); ++videos;
+    ++trace.video_calls;
+    const uint32_t meta[]={f->bgr24,f->x,f->y,f->w,f->h,f->output_w,f->output_h};
+    trace.video_hash=fold(trace.video_hash,meta,sizeof(meta));
+    if(f->pixels) for(unsigned y=0;y<f->h;y++)
+        trace.video_hash=fold(trace.video_hash,(const uint8_t *)f->pixels+y*f->stride_bytes,f->w*(f->bgr24?3:2));
     if(f->pixels && !f->bgr24) for(unsigned y=0;y<f->h;y++) for(unsigned x=0;x<f->w;x++) {
         assert((f->h-1)*f->stride_bytes+f->w*2<=f->available);
         const uint16_t *row=(const uint16_t *)((const uint8_t *)f->pixels+y*f->stride_bytes);
@@ -70,7 +81,7 @@ static void video(void *ctx,const struct ps1_blob_frame *f)
     }
 }
 static void audio(void *ctx,const int16_t *p,uint32_t n)
-{ (void)ctx; reentry(); samples+=n; for(unsigned i=0;i<n*2;i++)nonzero+=p[i]!=0; }
+{ (void)ctx; reentry(); samples+=n;trace.audio_frames+=n;trace.audio_hash=fold(trace.audio_hash,p,n*4);for(unsigned i=0;i<n*2;i++)nonzero+=p[i]!=0; }
 static void put32(uint8_t *p,uint32_t v) { for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(i*8)); }
 static uint8_t card_pattern(unsigned slot,unsigned byte,unsigned salt)
 { uint8_t p=(uint8_t)(byte*13u+7u);return (uint8_t)((slot ? (uint8_t)~p : p)^salt); }
@@ -154,7 +165,9 @@ static void fixture(fat_vol *v)
     WRITE(0x1c04,0x1000,0xa5090000u);WRITE(0x1c06,0x200,0xa5090000u);
     WRITE(0x1c08,0x000f,0xa5090000u);WRITE(0x1c0a,0x1fc0,0xa5090000u);WRITE(0x1c0e,0x200,0xa5090000u);
     WRITE(0x1daa,0xc000,0xa5090000u);WRITE(0x1d88,1,0xa5090000u);
-    EMIT(0x3411beefu);EMIT(0x1000ffffu);EMIT(0);
+    EMIT(0x3411beefu);EMIT(0x3c108001u);EMIT(0x36109000u);
+    /* A real evolving guest counter makes snapshot replay observable in RAM. */
+    EMIT(0x8e090000u);EMIT(0);EMIT(0x25290001u);EMIT(0xae090000u);EMIT(0x1000fffbu);EMIT(0);
 #undef EMIT
 #undef WRITE
     assert(!fat_wr_mkpath(v,"/roms/ps1")); assert(!fat_wr_put(v,"/roms/ps1","FLAT.EXE",data,sizeof(data)));
@@ -275,12 +288,81 @@ static void card_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct p
     printf("PS1 overlay two-card MIPS SIO PAL/NTSC create/load/dirty/save/reopen/read-failure/write-retry/discard passed: read_faults=%u write_faults=%u partial_sectors=%u forwarded_puts=%u forwarded_paths=%u\n",card_read_faults,card_write_faults,partial_sectors,forwarded_puts,forwarded_paths);
     free(expected);free(readback);free(raw);
 }
+static uint32_t word(const void *p)
+{ const uint8_t *b=p;return b[0]|(uint32_t)b[1]<<8|(uint32_t)b[2]<<16|(uint32_t)b[3]<<24; }
+static uint32_t fixture_crc(const void *p,unsigned n)
+{
+    uint32_t c=~0u;const uint8_t *b=p;
+    for(unsigned i=0;i<n;i++) {c^=b[i];for(unsigned j=0;j<8;j++)c=(c>>1)^((c&1)?0xedb88320u:0);}
+    return ~c;
+}
+static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av,
+    const struct ps1_blob_requirements *r)
+{
+    void *rr,*wr,*cr;uint8_t *record=arena(r->snapshot_min,&rr),*work=arena(r->snapshot_work,&wr);
+    uint8_t *copy=malloc(r->snapshot_min),*gold=malloc(r->cpu),*before=malloc(r->cpu);assert(copy&&gold&&before);
+    struct ps1_blob_memory cm=*m;cm.card_work=arena(r->card_work,&cr);cm.card_work_bytes=r->card_work;
+    uint32_t used=0xabcdef01u;
+    assert(api->snapshot_restore()==PS1_BLOB_ARGUMENT&&!api->snapshot_drop());
+    assert(!api->open_exe(v,"/roms/ps1/FLAT.EXE",m,av,0,0));
+    assert(api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used)==PS1_BLOB_ARGUMENT);
+    assert(used==0xabcdef01u&&!api->close(0));
+    for(unsigned pal=0;pal<2;pal++)for(unsigned cards=0;cards<2;cards++) {
+        cm.card_enabled=cm.card_create=cards ? 3 : 0;
+        const struct ps1_blob_memory *mem=cards ? &cm : m;
+        const char *path=pal ? "/roms/ps1/MODE2.BIN" : "/roms/ps1/BOOT.CUE";
+        assert(!api->open_cd(v,path,mem,av,pal,pal));
+        if(cards)assert(!api->card_save(0)&&!api->card_save(1));
+        for(unsigned i=0;i<3;i++)assert(!api->frame(0x4018,0x2020));
+        assert(word((uint8_t *)m->cpu+0x19000));
+        memcpy(before,m->cpu,r->cpu);used=0xabcdef01u;
+        assert(api->snapshot_capture(m->cpu,r->snapshot_min,work,r->snapshot_work,&used)==PS1_BLOB_ARGUMENT);
+        assert(api->snapshot_capture(record,r->snapshot_min,work+1,r->snapshot_work,&used)==PS1_BLOB_ARGUMENT);
+        assert(api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,(uint32_t *)work)==PS1_BLOB_ARGUMENT);
+        assert(used==0xabcdef01u&&!memcmp(before,m->cpu,r->cpu));
+        assert(!api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used));
+        assert(used>1024*1024&&used<=r->snapshot_min);memcpy(copy,record,used);memcpy(before,m->cpu,r->cpu);
+        assert(api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used)==PS1_BLOB_BUSY);
+        assert(api->requirements((void *)record)==PS1_BLOB_ARGUMENT&&api->requirements((void *)work)==PS1_BLOB_ARGUMENT);
+        /* Repair both container CRCs after editing guest RAM: CRC-valid bytes
+         * still lack the private capture's SHA-256 capability. */
+        unsigned at=word(record+112+16+4),n=word(record+112+16+8);assert(at+n<=used&&n>0x19000);
+        record[at+0x19000]^=0x40;put32(record+112+16+12,fixture_crc(record+at,n));
+        put32(record+24,0);put32(record+24,fixture_crc(record,256));
+        struct output_trace unchanged=trace;unsigned rd_before=reads,wr_before=writes;
+        assert(api->snapshot_restore()==PS1_BLOB_CHANGED);
+        assert(!memcmp(before,m->cpu,r->cpu)&&!memcmp(&unchanged,&trace,sizeof(trace))&&reads==rd_before&&writes==wr_before);
+        memcpy(record,copy,used);
+        trace=(struct output_trace){0};
+        for(unsigned i=0;i<5;i++)assert(!api->frame(0x4018,0x2020));
+        struct output_trace expected=trace;memcpy(gold,m->cpu,r->cpu);
+        assert(expected.video_calls&&expected.audio_frames&&expected.video_hash&&expected.audio_hash);
+        assert(memcmp(before,gold,0x200000));
+        unchanged=trace;rd_before=reads;wr_before=writes;
+        assert(!api->snapshot_restore());
+        assert(!memcmp(before,m->cpu,r->cpu)&&!memcmp(&unchanged,&trace,sizeof(trace))&&reads==rd_before&&writes==wr_before);
+        assert(api->card_dirty()==(cards?3:0));
+        trace=(struct output_trace){0};
+        for(unsigned i=0;i<5;i++)assert(!api->frame(0x4018,0x2020));
+        assert(!memcmp(gold,m->cpu,r->cpu));
+        if(memcmp(&expected,&trace,sizeof(trace)))fprintf(stderr,"snapshot AV mismatch PAL=%u cards=%u v=%u/%u a=%u/%u vh=%llu/%llu ah=%llu/%llu\n",pal,cards,expected.video_calls,trace.video_calls,expected.audio_frames,trace.audio_frames,(unsigned long long)expected.video_hash,(unsigned long long)trace.video_hash,(unsigned long long)expected.audio_hash,(unsigned long long)trace.audio_hash);
+        assert(!memcmp(&expected,&trace,sizeof(trace)));
+        assert(!api->snapshot_drop()&&api->snapshot_restore()==PS1_BLOB_ARGUMENT);
+        assert(!api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used));
+        if(cards) {assert(api->close(0)==PS1_BLOB_DIRTY);assert(!api->card_save(0)&&!api->card_save(1));}
+        assert(!api->close(0)&&api->snapshot_restore()==PS1_BLOB_ARGUMENT);
+        assert(!api->open_cd(v,path,m,av,pal,pal));
+        assert(api->snapshot_restore()==PS1_BLOB_ARGUMENT&&!api->close(0));
+        printf("PS1 overlay leased snapshot exact RAM/pixel/PCM replay, SHA-256 tamper rejection, no-I/O restore and session/drop/close invalidation passed: PAL=%u cards=%u bytes=%u\n",pal,cards,used);
+    }
+    free(copy);free(gold);free(before);free(rr);free(wr);free(cr);
+}
 int main(int argc,char **argv)
 {
 #ifdef PS1_BLOB_LINKED
-    assert(argc==2);
+    assert(argc==2||argc==3);int snapshot_only=argc==3; if(snapshot_only)assert(!strcmp(argv[2],"snapshot"));
 #else
-    assert(argc==3);
+    assert(argc==3||argc==4);int snapshot_only=argc==4; if(snapshot_only)assert(!strcmp(argv[3],"snapshot"));
 #endif
     FILE *disk=fopen(argv[1],"r+b");assert(disk);fat_vol v;assert(!fat_mount(&v,rd,disk));fat_set_writer(&v,wr);
     fixture(&v);
@@ -291,7 +373,7 @@ int main(int argc,char **argv)
     void *blob=malloc((size_t)bytes);assert(blob&&fread(blob,1,(size_t)bytes,f)==(size_t)bytes);assert(!fclose(f));
     assert(!fat_wr_mkpath(&v,"/cores"));
     /* Old ABI images cannot be admitted with missing card function slots. */
-    put32((uint8_t *)blob+4,2);
+    put32((uint8_t *)blob+4,3);
     assert(!fat_wr_put(&v,"/cores","pcsx-pico.blob",blob,(uint32_t)bytes));
     assert(ps1_core_check(&v)==CORE_FILE_HEADER);
     put32((uint8_t *)blob+4,PS1_BLOB_VERSION);
@@ -311,6 +393,11 @@ int main(int argc,char **argv)
     struct ps1_blob_memory m={.size=sizeof(m),.cpu_bytes=r.cpu,.spu_bytes=r.spu,.gpu_bytes=r.gpu,.font_bytes=r.font};
     m.cpu=arena(r.cpu,&raw[0]);m.spu=arena(r.spu,&raw[1]);m.gpu=arena(r.gpu,&raw[2]);m.font=arena(r.font,&raw[3]);
     const struct ps1_blob_av av={sizeof(av),NULL,video,audio};
+    if(snapshot_only) {
+        snapshot_tests(&v,&m,&av,&r);
+        for(unsigned i=0;i<4;i++) {free(raw[i]);}
+        free(heap_raw);assert(!fclose(disk));return 0;
+    }
     assert(api->frame(0,0)==PS1_BLOB_ARGUMENT);
     struct ps1_blob_memory bad=m;bad.gpu=m.cpu;
     assert(api->open_exe(&v,"/roms/ps1/FLAT.EXE",&bad,&av,0,0)==PS1_BLOB_ARGUMENT);
