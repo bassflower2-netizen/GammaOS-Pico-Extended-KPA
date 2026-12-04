@@ -51,7 +51,7 @@ jobs:
         run: |
           test -x cores/pcsx-rearmed-pico/test_loader.sh
           test -x cores/pcsx-rearmed-pico/build_probe.sh
-          bash -n cores/pcsx-rearmed-pico/test_loader.sh cores/pcsx-rearmed-pico/build_probe.sh
+          bash -n cores/pcsx-rearmed-pico/test_loader.sh cores/pcsx-rearmed-pico/build_probe.sh cores/pcsx-rearmed-pico/test_blob.sh cores/pcsx-rearmed-pico/test_session.sh
           python3 -m py_compile cores/pcsx-rearmed-pico/blob_identity.py cores/pcsx-rearmed-pico/build_blob.py cores/pcsx-rearmed-pico/prepare_r3000a.py cores/pcsx-rearmed-pico/verify_source.py cores/pcsx-rearmed-pico/check_inventory.py cores/pcsx-rearmed-pico/prepare_memory.py cores/pcsx-rearmed-pico/prepare_sio.py cores/pcsx-rearmed-pico/prepare_pad.py cores/pcsx-rearmed-pico/prepare_mdec.py cores/pcsx-rearmed-pico/prepare_cdrom.py cores/pcsx-rearmed-pico/prepare_counters.py cores/pcsx-rearmed-pico/prepare_bios.py cores/pcsx-rearmed-pico/prepare_interpreter.py cores/pcsx-rearmed-pico/prepare_spu_state.py
       - name: Test loader and rejection paths on FAT16 and FAT32
         if: matrix.mode == 'host'
@@ -212,6 +212,9 @@ jobs:
           test -s build-k85v1_64_kpa/emu/ps1/ps1_disc.o
           test -s build-k85v1_64_kpa/emu/ps1/ps1_iso.o
           test -s build-k85v1_64_kpa/emu/ps1/ps1_media.o
+          test -s build-k85v1_64_kpa/emu/ps1/ps1_core_loader.o
+          test -s build-k85v1_64_kpa/emu/ps1/ps1_session.o
+          test -s build-k85v1_64_kpa/emu/ps1/ps1_kpa_owner.o
           test -s build-k85v1_64_kpa/cores/geolith-pico/sd_save.o
           test -s build-k85v1_64_kpa/emu/neo/geo_kpa_owner.o
           test -s build-k85v1_64_kpa/emu/neo/geo_lk_host.o

@@ -66,13 +66,14 @@ int main(int argc, char **argv)
         assert(region == 0x1e000000u);
         assert(!ayaneo_neo_arena_reserve(&bytes) && !bytes);
         assert(ayaneo_rewind_region() == region);
-    } else if (!strcmp(argv[1], "reserved")) {
+    } else if (!strcmp(argv[1], "reserved") || !strcmp(argv[1], "shared")) {
         /* Cross the fixed menu windows, radio DMA hole and 32-bit ceiling.
          * The above-4-GiB island must never be selected. */
         block(0, 0x56000000u, 0x50000000u);
         block(1, 0xb0000000u, 0x60000000u);
         block(2, 0x120000000ull, 0x40000000u);
-        arena = ayaneo_neo_arena_reserve(&bytes);
+        arena = !strcmp(argv[1], "shared") ? ayaneo_extended_arena_reserve(&bytes)
+                                          : ayaneo_neo_arena_reserve(&bytes);
         assert(arena && bytes == 256u * 1024u * 1024u);
         uint64_t start = (uintptr_t)arena, end = start + bytes;
         assert(start >= 0x63600000u && end <= 0x100000000ull);
@@ -84,6 +85,7 @@ int main(int argc, char **argv)
         }
         unsigned int map_count = maps;
         assert(ayaneo_neo_arena_reserve(&bytes) == arena);
+        assert(ayaneo_extended_arena_reserve(&bytes) == arena);
         assert(bytes == 256u * 1024u * 1024u && maps == map_count);
         assert((uintptr_t)ayaneo_rewind_base() >= 0x63600000u);
         assert(ayaneo_rewind_region() > 0);
@@ -94,6 +96,6 @@ int main(int argc, char **argv)
         assert(ayaneo_rewind_map() == 0x1e000000u);
         assert(ayaneo_rewind_phys() == 0x70000000u);
     }
-    puts("Neo Geo boot arena isolation passed");
+    puts("Neo Geo/PS1 shared boot arena isolation passed");
     return 0;
 }

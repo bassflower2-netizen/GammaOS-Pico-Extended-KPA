@@ -22,7 +22,9 @@ if [[ "$mode" == host || "$mode" == arm-linux ]]; then
 elif [[ "$mode" == flat ]]; then
   compiler=arm-linux-gnueabi-gcc; arch=(-marm -march=armv7-a -mfloat-abi=soft -static); run_prefix=(qemu-arm)
   arm-linux-gnueabi-gcc -marm -march=armv7-a -mfloat-abi=soft -static -O2 -Wall -Wextra -Werror -fno-builtin \
-    -DCORE_FILE_USER_TEST -DFAT_WR_LINUX_TEST -pthread cores/pcsx-rearmed-pico/blob_test.c \
+    -DCORE_FILE_USER_TEST -DFAT_WR_LINUX_TEST -DKONKR_KPA -pthread \
+    -Icores/pcsx-rearmed-pico/test_headers -Iplatform/mt6785/include cores/pcsx-rearmed-pico/blob_test.c \
+    emu/ps1/ps1_session.c emu/ps1/ps1_kpa_owner.c emu/gba/emu_ownership.c \
     emu/ps1/ps1_core_loader.c emu/gba/core_file.c emu/gba/fat_ro.c emu/gba/fat_exfat.c emu/gba/fat_wr.c \
     -o "$out/ps1-flat-test"
   if arm-linux-gnueabi-nm --defined-only "$out/ps1-flat-test" | grep -Eq ' (psxInt|psxRegs|pcsx_pico_memory_open)$'; then
@@ -30,6 +32,7 @@ elif [[ "$mode" == flat ]]; then
   fi
   runner=(qemu-arm "$out/ps1-flat-test")
 else exit 2; fi
+bash cores/pcsx-rearmed-pico/test_session.sh "$out" "$mode"
 "$compiler" "${arch[@]}" -O2 -Wall -Wextra -Werror cores/pcsx-rearmed-pico/blob_hash.c \
   cores/pcsx-rearmed-pico/blob_hash_test.c -o "$out/ps1-hash-test"
 "${run_prefix[@]}" "$out/ps1-hash-test"
@@ -44,4 +47,10 @@ for bits in 16 32; do
   # Independent reset/reopen fault gate; keep all existing limits unchanged.
   python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
   timeout 90 "${runner[@]}" "${args[@]}" reset
+  if [[ "$mode" == flat ]]; then
+    # Actual KPA owner/session/common admission, real FAT loader and native
+    # image. Only the scheduler and already mapped physical arena are hosted.
+    python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
+    timeout 90 "${runner[@]}" "${args[@]}" owner
+  fi
 done

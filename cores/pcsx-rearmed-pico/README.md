@@ -1,18 +1,21 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked green fallback is
-[`ab99d5d12210302da9a35ec93de8fe1191f344f5`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/ab99d5d12210302da9a35ec93de8fe1191f344f5).
-[Extended run 47327871456](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47327871456)
+[`a3482692108d13fadbd0736b7139557485015a64`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/a3482692108d13fadbd0736b7139557485015a64).
+[Extended run 47337432176](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47337432176)
 completed successfully. Host and ARM-QEMU suites retained all 40 CD, 32 MDEC and
 32 SIO/card whole-machine continuations. The native job linked the actual
-544,256-byte ABI 4 PS1 overlay (905,056-byte span) with zero unresolved imports
+544,640-byte ABI 5 PS1 overlay (905,968-byte span) with zero unresolved imports
 and executed it through the real FAT firmware loader under ARM-QEMU. All eight
 PAL/NTSC card/no-card snapshot cases passed exact RAM/pixel/PCM replay, SHA-256
 tamper rejection, no-I/O restore and session/drop/close invalidation on FAT16/32.
-Selected media, two-card MIPS SIO persistence and SHA-256 known-answer tests
-also passed. Neo Geo's actual runtime, existing cores and KPA firmware/SD
-packaging passed; the [firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47327871456/artifacts/15839336939)
-contains 42,047,121 bytes. Preserve this point until the checked-reset overlay
+All four PAL/NTSC FAT16/32 checked-reset profiles also passed retained
+EXE/CUE/BIN timing, exact RAM/pixel/PCM, dirty-card refusal/reload, snapshot
+invalidation and failed-reopen recovery. Selected media, two-card MIPS SIO
+persistence and SHA-256 known-answer tests also passed. Neo Geo's actual runtime,
+existing cores and KPA firmware/SD packaging passed; the
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47337432176/artifacts/15843321621)
+contains 42,047,124 bytes. Preserve this point until the owned KPA arena/session
 integration's complete CI passes. Hardware tests remain pending.
 
 ## Production integration
@@ -57,7 +60,8 @@ GPU and SPU reject overlapping workspaces and cross-device callback reentry.
 Cold CPU/clock reset requires both devices closed; deadline restoration allows
 already restored devices but rejects their active output/transition callbacks.
 These are single-owner APIs requiring a parked, exclusively owned interpreter;
-KPA worker/common overlay admission is still a later integration stage.
+The KPA session below now supplies common overlay admission; its reusable worker
+and hardware output remain the next integration stage.
 
 The existing SPU binding uses a caller-owned 16-byte aligned workspace and a
 synchronous signed 16-bit stereo sink at 44100 Hz. All seven allocations in the
@@ -2335,6 +2339,55 @@ The new reset cases have an independent 90-second limit; existing 30/60/120-seco
 gates remain unchanged. Actual ABI 5 native execution and firmware results follow
 this push.
 
+## KPA shared arena, common admission and owned overlay session
+
+`EMU_CORE_PS1` extends the existing core IDs without renumbering them. The real
+KPA owner acquires that common admission before requesting the boot-reserved
+256 MiB arena. Neo Geo's existing reservation API remains an alias of the same
+mapping: no second reservation or live rewind allocation is taken. Boot requests
+the reservation when either compatible overlay is present, before the first
+rewind map. Old cards without either overlay keep their ordinary rewind memory;
+late/unavailable reservations still fail without stealing a ring.
+
+`ps1_session_begin_owned` checks the whole arena and shared image against the
+owner's live firmware/menu/worker/scratch and radio DMA ranges before any SD
+access or image write. Retained volume, callback/owner contexts, session metadata
+and live-range metadata must also survive loading. The actual firmware loader
+admits the ABI 5 image, then its runtime requirements partition disjoint aligned
+CPU, SPU, GPU, font, bounded private heap, two-card staging, snapshot and snapshot
+work buffers. All sizes are checked against the reserved arena with no fallback
+address or allocation. The partition helper does not modify the arena or publish
+partial output on failure.
+
+EXE/CD selection, PAL/NTSC, fractional timing and card enable/create masks are
+explicit. Session calls route frames, reset, dirty/save operations and the
+trusted same-open-media capsule through the real overlay. Reentry rejects through
+owner acquisition, filesystem/AV callbacks, startup, reset and teardown. Clean
+close releases admission exactly once; dirty cards retain the overlay and all
+buffers for save/retry or explicit discard. Failed launch cleanup or later
+unclassified execution/close failure keeps admission and parks frame execution
+until successful close. No automatic dirty-card discard is introduced.
+
+The loader, session and owner now build in KPA's real `emu/pico.mk`; the firmware
+workflow requires all three objects. The new host/ARM contract test injects API
+and reservation failures while linking the production owner, session and common
+admission. It checks every competing core, overflow/alias/live-range rejection,
+no-write partitioning, dirty-close retention, failed-cleanup retry and callback
+reentry. The existing real platform mapper regression now checks both reservation
+entry points and their identical non-overlapping mapping; Neo Geo's existing
+owner regression remains intact.
+
+An additional native-only FAT16/32 test loads the exact freestanding PS1 blob
+through the production KPA owner/session and FAT firmware loader. Only scheduler
+critical sections and the physical mapping provider are hosted. It requires
+pre-load competitor/arena rejection without image writes, failed-read and partial
+CD-boot cleanup, repeated PAL/NTSC EXE/CD/reset sessions, real card dirty/save
+retention, exact RAM/pixel/PCM capsule replay, no-I/O restore and final lease
+release. Its separate 90-second limit leaves all earlier 30/60/90/120-second gates
+unchanged. Local full host, LK-header syntax, owner/mapper and mode checks pass;
+actual ARM/native and complete KPA results follow the push. These APIs do not yet
+launch PS1 from the menus or drive the KPA panel/audio devices.
+
 ## Remaining integration and next executable step
 
 The EXE loader still requires `file_size == 2048 + text_size`, word-aligned text,
@@ -2349,12 +2402,12 @@ produced by the same backend; it is not external save-file validation, complete
 machine persistence or a cross-build state format. Native callbacks are not
 connected to the KPA hardware video/audio devices yet.
 
-Next: verify ABI 5 reset/reopen and failure recovery in the actual native blob
-and firmware CI, fixing the first concrete error if any. Add an explicit
-`EMU_CORE_PS1` admission ID and a KPA owner adapter that partitions the reserved
-boot arena using these runtime requirements, excludes live firmware/menu/stack
-ranges and retains ownership through cleanup. Then connect a reusable PS1 worker,
-hardware callbacks and both menu themes before SD packaging. External-file persistence still requires the separate media identity
+Next: verify the KPA owner/session in the actual native blob and firmware CI,
+fixing the first concrete error if any. Connect a reusable PS1 worker with its
+own stack slot and Kick/Done events; call `ps1_kpa_begin` and all session operations
+on that worker, including retrying a retained close before signaling Done. Add
+bounded PS1 16/24-bit display conversion and 44100-Hz stereo hardware callbacks,
+then scanner/input and both menu themes before SD packaging. External-file persistence still requires the separate media identity
 and rebind work below. Preserve the trusted coordinated load, its card-write/serial,
 CD and MDEC continuations and preflight/cold-failure checks while adding KPA
 ownership and worker services. Queued-sector/playback CD phases and further

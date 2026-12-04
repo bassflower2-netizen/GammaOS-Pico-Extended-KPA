@@ -1,0 +1,185 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later; owned executable overlay lifecycle. */
+#include "ps1_session.h"
+#include <string.h>
+
+static struct {
+    const struct ps1_blob_exports *api;
+    struct ps1_session_owner owner;
+    struct ps1_session_memory memory;
+    int busy, held, active, failed;
+} session;
+static int range(uintptr_t p, uint32_t n)
+{ return p && n && n <= (uintptr_t)-1 - p; }
+static int apart(uintptr_t p, uint32_t n, uintptr_t q, uint32_t m)
+{ return range(p,n) && range(q,m) && (p+n <= q || q+m <= p); }
+static int arena_ok(void *arena, uint32_t bytes, const struct ps1_session_range *live, uint32_t count)
+{
+    uintptr_t base=(uintptr_t)arena;
+    if ((base&63u) || !apart(base,bytes,PS1_BLOB_VMA,PS1_BLOB_SLOT_BYTES) ||
+        (count && !live) || count>64u) return 0;
+    for (uint32_t i=0;i<count;i++)
+        if (!apart(base,bytes,live[i].base,live[i].bytes) ||
+            !apart(PS1_BLOB_VMA,PS1_BLOB_SLOT_BYTES,live[i].base,live[i].bytes)) return 0;
+    return 1;
+}
+static int outside(void *arena, uint32_t bytes, const void *p, uint32_t n)
+{ return apart((uintptr_t)arena,bytes,(uintptr_t)p,n) &&
+    apart(PS1_BLOB_VMA,PS1_BLOB_SLOT_BYTES,(uintptr_t)p,n); }
+static int take(uintptr_t *p, uint32_t *left, uint32_t bytes, void **out)
+{
+    uint32_t pad=(uint32_t)(-(uintptr_t)*p)&63u;
+    if (!bytes || pad>*left || bytes>*left-pad) return -1;
+    *p+=pad; *out=(void *)*p; *p+=bytes; *left-=pad+bytes; return 0;
+}
+int ps1_session_partition(void *arena, uint32_t bytes, const struct ps1_blob_requirements *r,
+    const struct ps1_session_range *live, uint32_t count, struct ps1_session_memory *out)
+{
+    if (!r || !out || r->size!=sizeof(*r) || !arena_ok(arena,bytes,live,count) ||
+        !outside(arena,bytes,out,sizeof(*out)) || !r->heap_min ||
+        r->card_work!=PS1_BLOB_CARD_WORK_BYTES) return PS1_BLOB_ARGUMENT;
+    struct ps1_session_memory m; memset(&m,0,sizeof(m));
+    uintptr_t p=(uintptr_t)arena; uint32_t left=bytes;
+    m.machine.size=sizeof(m.machine);
+    m.machine.cpu_bytes=r->cpu; m.machine.spu_bytes=r->spu;
+    m.machine.gpu_bytes=r->gpu; m.machine.font_bytes=r->font;
+    m.heap_bytes=r->heap_min>PS1_SESSION_HEAP_MIN ? r->heap_min : PS1_SESSION_HEAP_MIN;
+    m.card_work_bytes=r->card_work; m.snapshot_bytes=r->snapshot_min;
+    m.snapshot_work_bytes=r->snapshot_work;
+    if (take(&p,&left,r->cpu,&m.machine.cpu) || take(&p,&left,r->spu,&m.machine.spu) ||
+        take(&p,&left,r->gpu,&m.machine.gpu) || take(&p,&left,r->font,&m.machine.font) ||
+        take(&p,&left,m.heap_bytes,&m.heap) || take(&p,&left,m.card_work_bytes,&m.card_work) ||
+        take(&p,&left,m.snapshot_bytes,&m.snapshot) ||
+        take(&p,&left,m.snapshot_work_bytes,&m.snapshot_work)) return PS1_BLOB_ARGUMENT;
+    *out=m; return 0;
+}
+static int selected_path(const char *p, uint32_t cd, char name[512])
+{
+    static const char prefix[]="/roms/ps1/";
+    if (!p || strncmp(p,prefix,sizeof(prefix)-1)) return 0;
+    uint32_t n=0;
+    while (n<512u && p[n]) {
+        unsigned char c=(unsigned char)p[n];
+        if (c<32 || c=='\\' || c==':' || (n>=sizeof(prefix)-1 && c=='/')) return 0;
+        name[n++]=(char)c;
+    }
+    if (n>=512u || n<=sizeof(prefix)+3u) return 0;
+    name[n]=0;
+    const char *ext=strrchr(name,'.');
+    return ext && (cd ? (fat_name_eq(ext,".iso") || fat_name_eq(ext,".bin") || fat_name_eq(ext,".cue"))
+                                  : fat_name_eq(ext,".exe"));
+}
+/* busy stays set through the owner's release callback. */
+static void release(void)
+{
+    session.owner.release(session.owner.context);
+    session.api=0; session.held=session.active=session.failed=0;
+    memset(&session.memory,0,sizeof(session.memory)); memset(&session.owner,0,sizeof(session.owner));
+}
+int ps1_session_begin_owned(const struct ps1_session_request *request, const struct ps1_session_owner *owner)
+{
+    if (session.busy || session.held) return PS1_BLOB_BUSY;
+    if (!request || !owner || !owner->acquire || !owner->release) return PS1_BLOB_ARGUMENT;
+    struct ps1_session_request q=*request; struct ps1_session_owner lease=*owner;
+    char name[512];
+    if (q.cd>1 || q.region>1 || q.fractional>1 || q.card_enabled>3 || (q.card_create&~q.card_enabled) ||
+        !selected_path(q.path,q.cd,name) || q.host.size!=sizeof(q.host) || !q.host.fatal ||
+        !q.host.put || !q.host.mkpath || q.av.size!=sizeof(q.av) || !q.av.video || !q.av.audio)
+        return PS1_BLOB_ARGUMENT;
+    void *arena=0; uint32_t bytes=0,count=0; const struct ps1_session_range *live=0;
+    session.busy=1;
+    if (lease.acquire(lease.context,&arena,&bytes,&live,&count)) { session.busy=0; return PS1_BLOB_BUSY; }
+    session.owner=lease; session.held=1;
+    int rc=PS1_BLOB_ARGUMENT;
+    /* Preflight before loading writes the overlay, and before init/open can
+     * mutate any arena. Volume/contexts and firmware-owned session metadata
+     * must survive both writes. The owner supplies complete code/stack ranges. */
+    if (!arena_ok(arena,bytes,live,count) || !outside(arena,bytes,&session,sizeof(session)) ||
+        (count && !outside(arena,bytes,live,count*sizeof(*live))) ||
+        !outside(arena,bytes,&q,sizeof(q)) || !outside(arena,bytes,name,sizeof(name)) ||
+        !outside(arena,bytes,q.volume,sizeof(*q.volume)) ||
+        (q.host.context && !outside(arena,bytes,q.host.context,1)) ||
+        (q.av.context && !outside(arena,bytes,q.av.context,1)) ||
+        (lease.context && !outside(arena,bytes,lease.context,1)) ||
+        (q.volume->ctx && !outside(arena,bytes,q.volume->ctx,1)) || !q.volume->mounted) goto done;
+    session.api=ps1_core_load(q.volume,&rc);
+    if (!session.api) { if (!rc) rc=CORE_FILE_REJECTED; goto done; }
+    struct ps1_blob_requirements requirements; memset(&requirements,0,sizeof(requirements));
+    requirements.size=sizeof(requirements);
+    rc=session.api->requirements(&requirements);
+    if (rc) goto done;
+    rc=ps1_session_partition(arena,bytes,&requirements,live,count,&session.memory);
+    if (rc) goto done;
+    struct ps1_blob_memory m=session.memory.machine;
+    if (q.card_enabled) {
+        m.card_work=session.memory.card_work; m.card_work_bytes=session.memory.card_work_bytes;
+        m.card_enabled=q.card_enabled; m.card_create=q.card_create;
+    }
+    rc=session.api->init(session.memory.heap,session.memory.heap_bytes,&q.host);
+    if (!rc) rc=(q.cd ? session.api->open_cd : session.api->open_exe)
+        (q.volume,name,&m,&q.av,q.region,q.fractional);
+    if (rc) {
+        /* Discard only the incomplete failed launch, never an active game.
+         * Failed cleanup retains all memory and the owner's admission. */
+        if (session.api->close(1)) { session.failed=1; rc=PS1_BLOB_ENGINE; session.busy=0; return rc; }
+    } else session.active=1;
+done:
+    if (rc) release();
+    session.busy=0; return rc;
+}
+int ps1_session_retained(void) { return session.held; }
+static int ready(void)
+{
+    if (session.busy) return PS1_BLOB_BUSY;
+    return session.active && !session.failed ? 0 : PS1_BLOB_ARGUMENT;
+}
+int ps1_session_frame(uint16_t a, uint16_t b)
+{
+    int rc=ready(); if (rc) return rc;
+    session.busy=1; rc=session.api->frame(a,b); if (rc) session.failed=1; session.busy=0; return rc;
+}
+int ps1_session_reset(void)
+{
+    int rc=ready(); if (rc) return rc;
+    session.busy=1; rc=session.api->reset(); if (rc && rc!=PS1_BLOB_DIRTY) session.failed=1;
+    session.busy=0; return rc;
+}
+int ps1_session_card_dirty(void)
+{
+    int rc=ready(); if (rc) return rc;
+    session.busy=1; rc=session.api->card_dirty(); session.busy=0; return rc;
+}
+int ps1_session_card_save(uint32_t slot)
+{
+    int rc=ready(); if (rc) return rc;
+    session.busy=1; rc=session.api->card_save(slot); session.busy=0; return rc;
+}
+int ps1_session_snapshot_capture(void)
+{
+    int rc=ready(); if (rc) return rc;
+    uint32_t used=0; session.busy=1;
+    rc=session.api->snapshot_capture(session.memory.snapshot,session.memory.snapshot_bytes,
+        session.memory.snapshot_work,session.memory.snapshot_work_bytes,&used);
+    session.busy=0; return rc;
+}
+int ps1_session_snapshot_restore(void)
+{
+    int rc=ready(); if (rc) return rc;
+    session.busy=1; rc=session.api->snapshot_restore();
+    if (rc==PS1_BLOB_ENGINE || rc==PS1_BLOB_COLD) session.failed=1;
+    session.busy=0; return rc;
+}
+int ps1_session_snapshot_drop(void)
+{
+    int rc=ready(); if (rc) return rc;
+    session.busy=1; rc=session.api->snapshot_drop(); session.busy=0; return rc;
+}
+int ps1_session_end(uint32_t discard)
+{
+    if (session.busy) return PS1_BLOB_BUSY;
+    if (discard>1) return PS1_BLOB_ARGUMENT;
+    if (!session.held) return 0;
+    session.busy=1; int rc=session.api ? session.api->close(discard) : 0;
+    if (!rc) release();
+    else if (rc!=PS1_BLOB_DIRTY && rc!=PS1_BLOB_BUSY) session.failed=1;
+    session.busy=0; return rc;
+}

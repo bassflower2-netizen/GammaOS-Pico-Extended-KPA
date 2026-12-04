@@ -97,7 +97,7 @@ static int             s_mapped;
 static int             s_tried;
 static unsigned int    s_l2_owned;    /* bit g: the GB g second level table is our static page */
 #ifdef KONKR_KPA
-/* Requested before the first map by the SD frontend when Geolith is present.
+/* Requested before the first map when Geolith or the PS1 overlay is present.
  * This allocation is removed from the rewind allocator for the whole boot. */
 #define NEO_ARENA_SIZE 0x10000000u
 static int s_neo_requested;
@@ -220,7 +220,7 @@ unsigned int ayaneo_rewind_map(void)
 		return 0;
 #ifdef KONKR_KPA
 	/* The first island is largest. Keep 128 MiB for rewind's header
-	 * and its existing 64 MiB minimum, then transfer a mapped 256 MiB prefix to Neo Geo.
+	 * and its existing 64 MiB minimum, then reserve a shared 256 MiB prefix for Neo/PS1.
 	 * All fixed frontend windows and radio DMA were excluded above. */
 	if (s_neo_requested && s_seg_size[0] >= NEO_ARENA_SIZE + 2u * REWIND_MIN) {
 		s_neo_base = s_seg_va[0];
@@ -242,7 +242,7 @@ unsigned int ayaneo_rewind_map(void)
 #ifdef KONKR_KPA
 /* Boot-time reservation only. A late request cannot steal a live rewind ring.
  * Mapping is idempotent and a failed reservation keeps the ordinary ring. */
-void *ayaneo_neo_arena_reserve(unsigned int *size)
+void *ayaneo_extended_arena_reserve(unsigned int *size)
 {
 	if (!s_tried) {
 		s_neo_requested = 1;
@@ -250,6 +250,11 @@ void *ayaneo_neo_arena_reserve(unsigned int *size)
 	}
 	if (size) *size = s_neo_base ? NEO_ARENA_SIZE : 0;
 	return s_neo_base;
+}
+/* Preserve the existing Neo frontend API and its exact allocation. */
+void *ayaneo_neo_arena_reserve(unsigned int *size)
+{
+	return ayaneo_extended_arena_reserve(size);
 }
 #endif
 

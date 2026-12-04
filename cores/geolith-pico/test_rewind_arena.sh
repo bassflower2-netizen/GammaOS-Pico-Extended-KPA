@@ -31,6 +31,6 @@ cp platform/mt6785/include/platform/pico_bt.h "$work/include/platform/"
     -ffunction-sections -fdata-sections -I"$work/include" \
     cores/geolith-pico/rewind_arena_test.c platform/common/pico/ayaneo_rewind.c \
     -Wl,--gc-sections -o "$work/arena-test"
-for scenario in ordinary reserved small late failed-map; do
+for scenario in ordinary reserved shared small late failed-map; do
     "$work/arena-test" "$scenario"
 done

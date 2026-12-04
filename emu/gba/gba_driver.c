@@ -3433,11 +3433,13 @@ static int emu_thread(void *arg)
 #ifdef KONKR_KPA
 	{
 		extern int geo_core_check(fat_vol *);
-		extern void *ayaneo_neo_arena_reserve(unsigned int *);
+		extern int ps1_core_check(fat_vol *);
+		extern void *ayaneo_extended_arena_reserve(unsigned int *);
 		/* Claim high DRAM before rewind publishes any allocation. Old cards
-		 * without the Geolith blob keep all available rewind memory. */
-		if (geo_core_check(&s_sd_vol) == CORE_FILE_OK)
-			(void)ayaneo_neo_arena_reserve(0);
+		 * without either overlay keep all available rewind memory. Both cores
+		 * share this one reservation under emu_core_acquire admission. */
+		if (geo_core_check(&s_sd_vol) == CORE_FILE_OK || ps1_core_check(&s_sd_vol) == CORE_FILE_OK)
+			(void)ayaneo_extended_arena_reserve(0);
 	}
 	{ extern unsigned int ayaneo_rewind_map(void); ayaneo_rewind_map(); }   /* islands mapped now, so oem rewindmap works from the menu */
 	{	/* the panel runs at twice the GBA rate from here (the LCM rests it at 59.7275 Hz) */

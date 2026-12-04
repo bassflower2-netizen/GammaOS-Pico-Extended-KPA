@@ -5,6 +5,8 @@
 #include "../../emu/gba/fat_wr.h"
 #ifndef PS1_BLOB_LINKED
 #include "../../emu/ps1/ps1_core_loader.h"
+#include "../../emu/ps1/ps1_kpa_owner.h"
+#include "../../emu/gba/emu_ownership.h"
 #include <sys/mman.h>
 #endif
 #include <assert.h>
@@ -22,10 +24,38 @@ static const uint8_t *boot_ram;
 static const char body_marker[]="Original overlay CD second text block";
 struct output_trace {uint64_t video_hash,audio_hash;unsigned video_calls,audio_frames;};
 static struct output_trace trace;
+#ifndef PS1_BLOB_LINKED
+static int owner_mode,owner_critical,owner_unavailable;
+static void *owner_arena;
+static unsigned owner_reservations;
+void enter_critical_section(void) { assert(owner_critical++==0); }
+void exit_critical_section(void) { assert(--owner_critical==0); }
+static void owner_excluded(void)
+{
+    for(int id=EMU_CORE_GBA;id<EMU_CORE_COUNT;id++) assert(!emu_core_acquire((enum emu_core_id)id));
+    emu_core_release(EMU_CORE_NEO); assert(!emu_core_acquire(EMU_CORE_GBA));
+}
+void *ayaneo_extended_arena_reserve(unsigned int *bytes)
+{
+    ++owner_reservations;owner_excluded();
+    assert(ps1_kpa_begin(NULL)==PS1_BLOB_BUSY && ps1_session_end(1)==PS1_BLOB_BUSY);
+    *bytes=owner_unavailable ? 0 : 256u*1024u*1024u;return owner_unavailable ? NULL : owner_arena;
+}
+#endif
 static uint64_t fold(uint64_t h,const void *data,unsigned bytes)
 { const uint8_t *p=data;for(unsigned i=0;i<bytes;i++)h=(h^p[i])*1099511628211ull;return h; }
 static void reentry(void)
 {
+#ifndef PS1_BLOB_LINKED
+    if(owner_mode) {
+        owner_excluded();assert(ps1_kpa_begin(NULL)==PS1_BLOB_BUSY);
+        assert(ps1_session_end(1)==PS1_BLOB_BUSY && ps1_session_frame(0,0)==PS1_BLOB_BUSY);
+        assert(ps1_session_reset()==PS1_BLOB_BUSY && ps1_session_card_dirty()==PS1_BLOB_BUSY);
+        assert(ps1_session_card_save(0)==PS1_BLOB_BUSY && ps1_session_snapshot_capture()==PS1_BLOB_BUSY);
+        assert(ps1_session_snapshot_restore()==PS1_BLOB_BUSY && ps1_session_snapshot_drop()==PS1_BLOB_BUSY);
+        return;
+    }
+#endif
     assert(api->close(1)==PS1_BLOB_BUSY);
     assert(api->open_cd(NULL,NULL,NULL,NULL,0,0)==PS1_BLOB_BUSY);
     assert(api->card_dirty()==PS1_BLOB_BUSY && api->card_save(0)==PS1_BLOB_BUSY);
@@ -36,7 +66,11 @@ static void reentry(void)
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
 {
     ++reads;
-    if(api)reentry();
+    if(api
+#ifndef PS1_BLOB_LINKED
+        ||owner_mode
+#endif
+    )reentry();
     if(fail_reads) {++reset_read_faults;return 0;}
     if(fail_card_lo && (uintptr_t)p>=fail_card_lo && (uintptr_t)p-fail_card_lo<PS1_BLOB_CARD_BYTES) {
         ++card_read_faults;return 0;
@@ -53,7 +87,13 @@ static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
 }
 static unsigned wr(void *ctx,uint32_t lba,uint32_t n,const void *p)
 {
-    ++writes;if(api)reentry();FILE *f=ctx;
+    ++writes;
+    if(api
+#ifndef PS1_BLOB_LINKED
+        ||owner_mode
+#endif
+    )reentry();
+    FILE *f=ctx;
     if(fseek(f,(long)lba*512,SEEK_SET))return 0;
     if(fail_write_lo && (uintptr_t)p>=fail_write_lo && (uintptr_t)p-fail_write_lo<PS1_BLOB_CARD_BYTES) {
         /* Accept one actual data sector, then report a short/failed transfer.
@@ -440,6 +480,79 @@ static void reset_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct 
     assert(reset_read_faults&&body_faults==2&&card_read_faults==2);
     free(boot);free(gold);free(cards);free(rr);free(wr);free(cr);
 }
+#ifndef PS1_BLOB_LINKED
+static void owner_released(void)
+{
+    assert(!ps1_session_retained() && !owner_critical);
+    for(int id=EMU_CORE_GBA;id<EMU_CORE_COUNT;id++) {
+        assert(emu_core_acquire((enum emu_core_id)id));emu_core_release((enum emu_core_id)id);
+    }
+}
+static void owner_tests(fat_vol *v)
+{
+    const uint32_t capacity=256u*1024u*1024u;
+    void *reserved=mmap((void *)(uintptr_t)0x70000000u,capacity,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    assert(reserved==(void *)(uintptr_t)0x70000000u);owner_arena=reserved;
+    uint8_t *canary=(uint8_t *)reserved+capacity-1;*canary=0x71;
+    struct ps1_session_request q={.volume=v,.path="/roms/ps1/FLAT.EXE",
+        .host={sizeof(q.host),NULL,fatal,log_out,host_put,host_mkpath},
+        .av={sizeof(q.av),NULL,video,audio}};
+    unsigned before_reads=reads,before_writes=writes;
+    for(int id=EMU_CORE_GBA;id<EMU_CORE_COUNT;id++) {
+        assert(emu_core_acquire((enum emu_core_id)id));assert(ps1_kpa_begin(&q)==PS1_BLOB_BUSY);
+        emu_core_release((enum emu_core_id)id);
+    }
+    assert(!owner_reservations && reads==before_reads && writes==before_writes);
+    owner_unavailable=1;assert(ps1_kpa_begin(&q)==PS1_BLOB_BUSY);owner_unavailable=0;owner_released();
+    uint8_t *slot=(void *)(uintptr_t)PS1_BLOB_VMA;slot[31]=0xa6;
+    const uintptr_t forbidden[]={PS1_BLOB_VMA,0x50000000u,0xbe000000u};
+    for(unsigned i=0;i<sizeof(forbidden)/sizeof(forbidden[0]);i++) {
+        owner_arena=(void *)forbidden[i];assert(ps1_kpa_begin(&q)==PS1_BLOB_ARGUMENT);owner_released();
+        assert(slot[31]==0xa6 && reads==before_reads && writes==before_writes);
+    }
+    owner_arena=reserved;q.av.context=reserved;
+    assert(ps1_kpa_begin(&q)==PS1_BLOB_ARGUMENT && slot[31]==0xa6 && reads==before_reads);
+    q.av.context=NULL;owner_released();
+    fail_reads=1;assert(ps1_kpa_begin(&q)>0);fail_reads=0;owner_released();
+    q.path="/roms/ps1/BOOT.ISO";q.cd=1;fail_body=1;boot_ram=(uint8_t *)reserved+0x10000;
+    assert(ps1_kpa_begin(&q)==PS1_BLOB_ENGINE && body_faults==1);fail_body=0;boot_ram=NULL;owner_released();
+    filled(reserved,0x200000,0);
+    uint8_t *gold=malloc(0x200000);assert(gold);
+    for(unsigned pal=0;pal<2;pal++) {
+        q.path="/roms/ps1/FLAT.EXE";q.cd=0;q.region=q.fractional=pal;
+        assert(!ps1_kpa_begin(&q));owner_excluded();
+        for(unsigned i=0;i<3;i++)assert(!ps1_session_frame(0x4018,0x2020));
+        assert(!ps1_session_reset() && !ps1_session_frame(0,0));
+        assert(!ps1_session_end(0));owner_released();filled(reserved,0x200000,0);
+        q.path=pal ? "/roms/ps1/MODE2.BIN" : "/roms/ps1/BOOT.CUE";q.cd=1;
+        q.card_enabled=q.card_create=3;
+        assert(!ps1_kpa_begin(&q) && ps1_session_card_dirty()==3);owner_excluded();
+        assert(ps1_session_end(0)==PS1_BLOB_DIRTY && ps1_session_retained());
+        for(unsigned i=0;i<3;i++)assert(!ps1_session_frame(0x4018,0x2020));
+        assert(!ps1_session_snapshot_capture() && ps1_session_reset()==PS1_BLOB_DIRTY);
+        assert(!ps1_session_snapshot_restore() && ps1_session_card_dirty()==3);
+        assert(!ps1_session_card_save(0) && !ps1_session_card_save(1) && !ps1_session_reset());
+        assert(ps1_session_snapshot_restore()==PS1_BLOB_ARGUMENT && !ps1_session_card_dirty());
+        for(unsigned i=0;i<3;i++)assert(!ps1_session_frame(0x4018,0x2020));
+        assert(!ps1_session_snapshot_capture());trace=(struct output_trace){0};
+        for(unsigned i=0;i<5;i++)assert(!ps1_session_frame(0x4018,0x2020));
+        struct output_trace expected=trace;memcpy(gold,reserved,0x200000);
+        assert(expected.video_calls && expected.audio_frames && expected.video_hash && expected.audio_hash);
+        before_reads=reads;before_writes=writes;assert(!ps1_session_snapshot_restore());
+        assert(reads==before_reads && writes==before_writes && ps1_session_card_dirty()==3);
+        trace=(struct output_trace){0};
+        for(unsigned i=0;i<5;i++)assert(!ps1_session_frame(0x4018,0x2020));
+        assert(!memcmp(&expected,&trace,sizeof(trace)) && !memcmp(gold,reserved,0x200000));
+        assert(!ps1_session_snapshot_drop() && ps1_session_end(0)==PS1_BLOB_DIRTY);owner_excluded();
+        assert(!ps1_session_card_save(0) && !ps1_session_card_save(1) && !ps1_session_end(0));
+        owner_released();filled(reserved,0x200000,0);assert(*canary==0x71);
+        q.card_enabled=q.card_create=0;
+        printf("PS1 actual flat KPA owner EXE/CD/reset/cards/dirty-retention/snapshot RAM-pixel-PCM replay/no-I-O restore passed: PAL=%u reservations=%u\n",pal,owner_reservations);
+    }
+    assert(videos && samples && green && nonzero && forwarded_puts && forwarded_paths && *canary==0x71);
+    free(gold);assert(!munmap(reserved,capacity));
+}
+#endif
 int main(int argc,char **argv)
 {
 #ifdef PS1_BLOB_LINKED
@@ -450,7 +563,12 @@ int main(int argc,char **argv)
     assert(argc==base_argc||argc==base_argc+1);
     int snapshot_only=argc>base_argc&&!strcmp(argv[base_argc],"snapshot");
     int reset_only=argc>base_argc&&!strcmp(argv[base_argc],"reset");
+#ifndef PS1_BLOB_LINKED
+    int owner_only=argc>base_argc&&!strcmp(argv[base_argc],"owner");
+    assert(argc==base_argc||snapshot_only||reset_only||owner_only);
+#else
     assert(argc==base_argc||snapshot_only||reset_only);
+#endif
     FILE *disk=fopen(argv[1],"r+b");assert(disk);fat_vol v;assert(!fat_mount(&v,rd,disk));fat_set_writer(&v,wr);
     fixture(&v);
 #ifdef PS1_BLOB_LINKED
@@ -467,7 +585,9 @@ int main(int argc,char **argv)
     assert(!fat_wr_put(&v,"/cores","pcsx-pico.blob",blob,(uint32_t)bytes));free(blob);
     assert(ps1_core_check(NULL)==CORE_FILE_NO_CARD);
     void *slot=mmap((void *)(uintptr_t)PS1_BLOB_VMA,PS1_BLOB_SLOT_BYTES,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
-    assert(slot==(void *)(uintptr_t)PS1_BLOB_VMA);int error=-1;
+    assert(slot==(void *)(uintptr_t)PS1_BLOB_VMA);
+    if(owner_only) {owner_mode=1;owner_tests(&v);assert(!fclose(disk));return 0;}
+    int error=-1;
     api=ps1_core_load(&v,&error);assert(api&&error==0);
 #endif
     assert(api->magic==PS1_BLOB_MAGIC&&api->version==PS1_BLOB_VERSION&&api->size==sizeof(*api)&&api->open_cd);

@@ -25,11 +25,14 @@ unsigned char *ayaneo_rewind_base(void);
 unsigned int   ayaneo_rewind_region(void);
 
 #ifdef KONKR_KPA
-/* Reserve the Neo Geo heap/state/video range before rewind's first map.
+/* Reserve the shared Neo Geo/PS1 range before rewind's first map.
  * Call on the frontend thread before any core starts. The reserved memory
  * stays out of rewind, its diagnostics and every other fixed arena.
  * A late or unavailable reservation returns NULL and size zero. */
 void *ayaneo_neo_arena_reserve(unsigned int *size);
+/* Same boot reservation shared by Neo Geo and PS1. Reserve before the first
+ * rewind map; use only while holding the common emulator admission lease. */
+void *ayaneo_extended_arena_reserve(unsigned int *size);
 #endif
 
 /* ring lifecycle */
