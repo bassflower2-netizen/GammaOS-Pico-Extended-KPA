@@ -101,4 +101,23 @@ replace("yabause/src/yabause.c", b"   BupRam = NULL;\r\n\r\n   CartDeInit();",
    SH1MpegRom = NULL;
 
    CartDeInit();""".replace(b"\n", b"\r\n"))
+replace("yabause/src/libretro/libretro.c", b"CDInterface *CDCoreList[] = {\n    &DummyCD,\n",
+        b"extern CDInterface SaturnFatCD;\nCDInterface *CDCoreList[] = {\n    &DummyCD,\n    &SaturnFatCD,\n")
+# A failed source read allocated a controller block before returning NULL.
+# Return that block without publishing a partial partition or leaking capacity.
+replace("yabause/src/cs2.c",
+        b"     if (!Cs2Area->cdi->ReadSectorFAD(rufsFAD, Cs2Area->workblock.data))\r\n        return NULL;",
+        b"""     if (!Cs2Area->cdi->ReadSectorFAD(rufsFAD, Cs2Area->workblock.data))
+     {
+        Cs2FreeBlock(rufspartition->block[rufspartition->numblocks]);
+        rufspartition->block[rufspartition->numblocks] = NULL;
+        rufspartition->blocknum[rufspartition->numblocks] = 0xFF;
+        return NULL;
+     }""".replace(b"\n", b"\r\n"))
+# The first real medium exposes this parser to untrusted IP fields. Preserve
+# the pinned layouts, but reserve each destination's NUL byte before sscanf.
+for field, width in [("itemnum", 10), ("cdinfo", 8), ("region", 10), ("peripheral", 16)]:
+    suffix = f'", cdip->{field});'.encode()
+    replace("yabause/src/cs2.c", b'"%s' + suffix,
+            f'"%{width}s'.encode() + suffix)
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

@@ -24,6 +24,12 @@ python3 cores/yabause-pico/prepare_source.py "$source_dir" "$work/source"
 includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work/source/yabause/src/libretro/libretro-common/include")
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
+objects=("$out/arena.o")
+for source in cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c emu/ps1/ps1_disc.c; do
+  object="$out/$(basename "${source%.c}").o"
+  "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"
+  objects+=("$object")
+done
 "$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c "${supportlibs[@]}" -o "$out/arena-test"
 timeout 30 "${runner[@]}" "$out/arena-test"
 shared='-shared -Wl,--no-undefined,-soname,yabause-native-NOT-FOR-FLASHING.so,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=memalign,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=strdup,--wrap=strndup'
@@ -31,7 +37,7 @@ make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
   platform=unix CC="$compiler" CXX="$compiler" CC_AS="$compiler" \
   HAVE_SSE=0 HAVE_THREADS=0 HAVE_MUSASHI=1 ENABLE_CHD=0 ENABLE_ZLIB=0 \
   FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 \
-  TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="$out/arena.o -lm"
+  TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} -lm -fsanitize=undefined ${supportlibs[*]}"
 "$nmtool" -D --undefined-only "$out/yabause-native-NOT-FOR-FLASHING.so" > "$out/imports.txt"
 python3 - "$out/imports.txt" <<'PY'
 from pathlib import Path
@@ -50,6 +56,10 @@ timeout 60 "${runner[@]}" "$out/saturn-native-test"
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-failure-test"
 timeout 120 "${runner[@]}" "$out/saturn-failure-test"
 timeout 30 "${runner[@]}" "$out/saturn-failure-test" ownership
+"$compiler" "${flags[@]}" -fsanitize=undefined "${includes[@]}" \
+  cores/yabause-pico/engine.c cores/yabause-pico/cd_test.c \
+  -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-cd-test"
+timeout 120 "${runner[@]}" "$out/saturn-cd-test"
 # Deliver corresponding source and notices with the native inventory. Upstream
 # yabauseut disc/boot binaries are not engine dependencies and are not packaged.
 python3 - "$source_dir" "$work/reproduce" <<'PY'
@@ -69,8 +79,14 @@ dest.mkdir(parents=True)
 for source in adapter.iterdir():
     if source.is_file() and source.suffix in {'.c','.h','.py','.sh','.json','.md'}:
         shutil.copy2(source, dest / source.name)
+for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gba/fat_exfat.h',
+             'emu/ps1/ps1_disc.c','emu/ps1/ps1_disc.h']:
+    source = Path(name)
+    dest = bundle / source
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, dest)
 PY
-tar -czf "$out/corresponding-source-NOT-FOR-FLASHING.tar.gz" -C "$work/reproduce" upstream cores
+tar -czf "$out/corresponding-source-NOT-FOR-FLASHING.tar.gz" -C "$work/reproduce" upstream cores emu
 if tar -tzf "$out/corresponding-source-NOT-FOR-FLASHING.tar.gz" | grep -Ei '\.(bin|rom|iso|cue|chd)$'; then
   echo 'Unexpected media in source artifact' >&2;exit 1
 fi

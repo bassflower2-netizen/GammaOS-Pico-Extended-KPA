@@ -17,8 +17,10 @@ fallback. Allocation metadata, alignment, overflow, zeroing, bounded realloc,
 old-data retention on failed realloc, free ownership and double-free checks are
 explicit. Individual frees do not recycle space; checked close releases the
 whole lifetime. The dynamic import inventory rejects unwrapped direct allocator
-symbols. Native OS/file/time services are still explicit imports; this is not
-yet a freestanding LK image or final overlay ABI.
+symbols. Native OS/file/time services remain explicit imports in the unused POSIX
+frontend and the current BIOS/time implementation. Selected cooked-CD data now
+uses the read-only FAT callback below. This is not yet a freestanding LK image
+or final overlay ABI.
 
 The native test executes original big-endian SH-2 instruction loops on master
 and slave through real high-WRAM mapping and the full machine scheduler. Each
@@ -50,8 +52,9 @@ The Extended workflow now requires Saturn host and ARM-Linux/QEMU execution
 before it builds the unchanged complete KPA firmware. Each Saturn native
 artifact is explicitly **NOT-FOR-FLASHING** and includes its binary, import
 inventory, hashes, pinned manifest, GPL notice and corresponding engine/adapter
-source with component notices. The source archive includes the original verified engine tree and complete
-adapter/build scripts, not upstream `yabauseut` disc/boot binaries. Extract it
+source with component notices. The source archive includes the original verified
+engine tree, complete adapter/build scripts and the exact six unchanged FAT/CD
+platform source/header files it reuses, not upstream `yabauseut` disc/boot binaries. Extract it
 and run `bash cores/yabause-pico/build_native.sh upstream /tmp/saturn host` to
 reapply the checked port fixes and rebuild without downloading source. The existing SD
 packager and console menus deliberately remain at their current supported
@@ -83,31 +86,69 @@ The host baseline passes 54 failure positions per region (108 combined), plus
 the deliberately quarantined ownership-fault case. Existing dual-CPU/render/
 audio and guarded-span tests remain intact. Both probes now stop on any UBSan
 error; the original checks/timeouts remain and a separate 120-second failure
-matrix is added. ARM/QEMU and complete firmware results follow this push.
+matrix is added. These gates passed host/ARM/QEMU and complete firmware at the
+40be13d fallback below; they remain required alongside the new media tests.
+
+## Read-only FAT CD controller integration
+
+`fat_cd.c` now registers `SaturnFatCD` in the actual pinned CD-core roster. The
+optional `engine_config.cd` selects a checked cooked Mode-1 `.iso` on FAT16/32.
+Canonical absolute paths, exact 2048-byte file geometry, bounded MSF/lead-out and
+the Saturn IP signature are checked before selection publishes. The engine
+copies that selection, while the caller keeps its volume/card and block callback
+context stable through checked close. A failed initialization releases this
+borrow; an allocation-ownership fault still quarantines it with the arena.
+No Linux filename is passed to the CD backend, and no writer is called.
+
+The bridge reuses the existing PS1-named, format-level `ps1_disc` codec unchanged:
+its cooked Mode-1 reconstruction provides sync, MSF, EDC and P/Q parity. It does
+not include a PS1 emulator or change any PS1 source. The Yabause callback supplies
+its actual 2448-byte frame, including 96 zeroed subchannel bytes. Both TOC forms,
+logical tray states and invalid FADs have explicit behavior. Bad source reads or
+changed IP signatures latch a fault: further frames/reads stop until checked
+close instead of silently falling back to DummyCD. The adapter's bootstrap-only
+`cd_read` routes through `Cs2ReadUnFilteredSector` and releases each temporary
+controller block. Its failed-read allocation is also returned by a checked
+upstream fix. Four formerly unbounded IP-token sscanf conversions now respect
+their actual destination widths.
+
+The native CD gate creates original, fragmented FAT16 and FAT32 media entirely
+in memory. For each PAL/NTSC profile it verifies both TOCs, 2448-byte guards,
+raw-sector reconstruction, every user-data byte, no retained CD blocks, copied
+selection metadata, argument/alias rejection, bounded long IP fields, partial
+I/O failure, fault parking and immediate retry. An original SH-2 loop is read
+from the ISO through real CS2, then bootstrapped into high WRAM and executed;
+new RGB565 and stereo PCM callbacks must arrive. A digest verifies that the whole
+card image stays unchanged. All 54 initialization allocation failures per
+profile also allow immediate CD/CS2/CPU/AV reuse: 216 additional media-backed
+cases, alongside the prior 108 no-disc cases. The new bridge and reused platform
+code are built with fatal UBSan and strict compiler warnings. Both native
+architectures run the same gate; no existing test or timeout is disabled.
+
+This stage still requires `bootstrap=1` and NULL `disc`/`bios` filenames. It
+validates physical CD plumbing with original data, not general game boot or
+compatibility. CUE/raw BIN/CDDA, external BIOS, hardware input, the executable LK
+overlay and a Saturn launcher entry are not part of this checked profile.
 
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`4b971402ec1c4ffb9d0894ecf3796164306a1a58`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/4b971402ec1c4ffb9d0894ecf3796164306a1a58),
-with [Extended run 47497203279](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47497203279)
-and [Neo run 47497203276](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47497203276).
-It passed Saturn host/ARM/QEMU, PS1 host/ARM/native, Neo, original cores, both
-menu packs and full KPA firmware. Its complete firmware artifact has 42,618,403
-bytes and SHA-256
-`ea4139918af1c47f67eac0f365925f19be1318542a212987f1b29d74ca3e6435`.
-Preserve it while the new failed-initialization gates finish fresh CI.
+[`40be13dadb61e8e7ac558cbb6138343db5ffde9b`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/40be13dadb61e8e7ac558cbb6138343db5ffde9b),
+with [Extended run 47527784652](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47527784652)
+and [Neo run 47527784655](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47527784655).
+The fresh logs passed Saturn host/ARM/QEMU cleanup, PS1 host/ARM/native, Neo,
+original cores, both menu packs and full KPA firmware. Its complete firmware
+artifact has 42,618,405 bytes and SHA-256
+`48be8f2c1697d817c53a5c399c4bff6c8ef63e35ac09505a15ae6a5b87771002`.
+Preserve it while the new FAT CD gates finish fresh CI. The earlier 4b971402
+ARM32 libubsan/libatomic repair and every original firmware gate are preserved.
 
-The initial Saturn ARM link failure at
-[run 47496732302](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47496732302)
-was repaired by explicitly retaining libatomic for ARM32 libubsan's
-__atomic_load_8 dependency. All sanitizer and warning checks remain active.
-
-Next: inspect actual host/ARM/QEMU failure-matrix and firmware logs and fix the
-first concrete failure. Then replace native file/time services with bounded
-caller-owned read-only FAT CD/BIOS inputs and LK callbacks; connect the checked
-executable overlay, common KPA admission and guarded persistent worker once
-those service/lifecycle boundaries are verified. Input/video/audio, scanner,
-both menu themes, reset and separate manual/automatic persistence follow.
+Next: inspect actual host/ARM/QEMU media and firmware logs and fix the first
+concrete failure. Extend this physical source to checked CUE/BIN geometry and
+CDDA with original fixtures, then supply bounded caller-owned BIOS and LK time
+services and verify a freestanding import allowlist. Only then connect the
+executable overlay, common KPA admission and guarded persistent worker, hardware
+input/AV, scanner, both menus, reset and separate manual/automatic persistence.
 Saturn is not yet a playable KPA menu system. Hardware tests, the consolidated
 download/recovery package and pausing the task follow all agreed software
 integration. No real ROM/BIOS or device flashing is added.
