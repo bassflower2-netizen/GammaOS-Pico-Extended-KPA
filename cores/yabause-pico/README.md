@@ -59,6 +59,16 @@ roster until a real checked LK loader/worker is ready.
 
 ## Checked fallback and next executable integration
 
+The first Saturn push,
+[`55bd43e`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/55bd43e93ecf6cb918fe6b973de001f40e281f11),
+passed its native host engine and all PS1/Neo jobs. Its ARM job in
+[run 47496732302](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47496732302)
+stopped at the allocator-test link: ARM32 `libubsan.so` requires
+`__atomic_load_8`. Both ARM probe executables now link their explicit
+`libatomic` provider with a scoped no-as-needed link state. UBSan, compiler
+warnings and every original test remain active; the full engine has to pass
+the new ARM/QEMU run before firmware can build.
+
 The previous fully green integration is
 [`d193f0287c23516f75334286e3a612fa1d41fcf8`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/d193f0287c23516f75334286e3a612fa1d41fcf8),
 with [Extended run 47481092020](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47481092020)

@@ -5,10 +5,16 @@ cd "$root"
 source_dir=$(realpath "${1:?upstream source}")
 out=$(realpath -m "${2:?output directory}")
 mode=${3:?host or arm-linux}
-compiler=${CC:-cc}; nmtool=nm; runner=()
+compiler=${CC:-cc}; nmtool=nm; runner=(); supportlibs=()
 case "$mode" in
   host) ;;
-  arm-linux) compiler=arm-linux-gnueabi-gcc;nmtool=arm-linux-gnueabi-nm;runner=(qemu-arm -L /usr/arm-linux-gnueabi) ;;
+  arm-linux)
+    compiler=arm-linux-gnueabi-gcc;nmtool=arm-linux-gnueabi-nm
+    runner=(qemu-arm -L /usr/arm-linux-gnueabi)
+    # ARM32 libubsan uses 64-bit atomics. Keep its explicit runtime provider
+    # even when the linker's default --as-needed sees it before libubsan.
+    supportlibs=(-Wl,--push-state,--no-as-needed -latomic -Wl,--pop-state)
+    ;;
   *) exit 2 ;;
 esac
 mkdir -p "$out"
@@ -18,7 +24,7 @@ python3 cores/yabause-pico/prepare_source.py "$source_dir" "$work/source"
 includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work/source/yabause/src/libretro/libretro-common/include")
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
-"$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c -o "$out/arena-test"
+"$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c "${supportlibs[@]}" -o "$out/arena-test"
 timeout 30 "${runner[@]}" "$out/arena-test"
 shared='-shared -Wl,--no-undefined,-soname,yabause-native-NOT-FOR-FLASHING.so,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=memalign,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=strdup,--wrap=strndup'
 make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
@@ -37,7 +43,7 @@ print('Saturn native imports retain explicit OS services; all direct heap calls 
 PY
 "$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined \
   cores/yabause-pico/engine.c cores/yabause-pico/native_test.c \
-  -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' -o "$out/saturn-native-test"
+  -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-native-test"
 timeout 60 "${runner[@]}" "$out/saturn-native-test"
 # Deliver corresponding source and notices with the native inventory. Upstream
 # yabauseut disc/boot binaries are not engine dependencies and are not packaged.
