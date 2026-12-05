@@ -11,6 +11,7 @@ on:
     branches: [extended/lynx]
     paths:
       - 'cores/geolith-pico/**'
+      - 'cores/yabause-pico/**'
       - 'emu/gba/fat_ro.*'
       - 'emu/gba/fat_wr.*'
       - 'emu/gba/fat_exfat.*'
@@ -20,6 +21,7 @@ on:
       - 'tools/ayaneo/gba/make_sdcard.sh'
       - 'emu/gba/menu_fastboot.c'
       - '.github/workflows/geolith-pico.yml'
+      - '.github/workflows/extended-kpa.yml'
 permissions:
   contents: read
 jobs:

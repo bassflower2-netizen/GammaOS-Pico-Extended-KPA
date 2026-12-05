@@ -6,6 +6,31 @@ NES, Famicom Disk System, SNES, Mega Drive / Genesis, Master System, Game Gear a
 straight from a microSD card.
 Take the card out and the console boots its stock Android as before.
 
+## Extended KPA integration branch
+
+`extended/lynx` preserves the original systems and adds the KPA Lynx, PC Engine /
+PCE CD and Neo Geo integration. Neo Geo has its reserved-memory worker,
+unarchived `/roms/neo` scanner, MVS/AES choices in both menu themes, and separate
+manual / automatic persistence. The [PS1 integration](cores/pcsx-rearmed-pico/README.md)
+now includes the native interpreter/devices, owned worker, both menus, checked
+manual slots and separate automatic CD suspend/resume with saved launch options
+and memory-card ordering.
+
+The next system, [Saturn](cores/yabause-pico/README.md), now has a pinned Yabause
+interpreter/software-renderer engine with caller-owned allocation and real
+dual-SH-2/video/audio execution gates on host and ARM-Linux/QEMU. These new gates
+are required before the complete KPA build. Saturn's native artifacts are not
+handheld images; its checked FAT media/BIOS service layer, LK overlay, worker,
+scanner/menus and persistence are still being ported. Physical game compatibility
+is untested. The consolidated download and recovery guide follow full software
+integration of all agreed systems; no real ROM/BIOS or device flashing is added.
+
+The checked green fallback before Saturn is
+[`d193f02`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/d193f0287c23516f75334286e3a612fa1d41fcf8),
+with [Extended build 47481092020](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47481092020)
+and [Neo Geo build 47481092147](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47481092147).
+The original project overview follows.
+
 ![A game library](documentation/screenshots/library.png)
 
 Supported consoles:

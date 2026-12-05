@@ -1,0 +1,76 @@
+"""Verify every tracked engine blob, copy a clean tree and apply port fixes."""
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import sys
+
+here = Path(__file__).resolve().parent
+manifest = json.loads((here / "upstream.json").read_text())
+source, destination = (Path(p).resolve() for p in sys.argv[1:])
+if destination.exists() or source == destination or source in destination.parents:
+    raise SystemExit("source and fresh build destination must be separate")
+for entry in manifest["files"]:
+    path = source / entry["path"]
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit(f"missing/nonregular pinned source: {entry['path']}")
+    data = path.read_bytes()
+    sha = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+    mode = "100755" if path.stat().st_mode & 0o111 else "100644"
+    if sha != entry["sha"] or mode != entry["mode"]:
+        raise SystemExit(f"pinned source/mode mismatch: {entry['path']}")
+for entry in manifest["files"]:
+    target = destination / entry["path"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source / entry["path"], target)
+
+
+def replace(path, old, new):
+    file = destination / path
+    text = file.read_bytes()
+    if text.count(old) != 1:
+        raise SystemExit(f"unexpected pinned patch boundary: {path}")
+    file.write_bytes(text.replace(old, new))
+
+
+# Embed the exact source pin without depending on build-directory Git state.
+replace("yabause/src/libretro/Makefile",
+        b'GIT_VERSION := " $(shell git rev-parse --short HEAD || echo unknown)"',
+        b'GIT_VERSION := 8926b0c')
+# Header-private helper must remain inline when embedded with strict warnings.
+replace("yabause/src/sh2core.h", b"static void SH2BreakNow(SH2_struct *context)",
+        b"static INLINE void SH2BreakNow(SH2_struct *context)")
+# Upstream leaves Titan initialized across VIDSoft close. A reused lifetime
+# arena then aliases those stale buffers with newly allocated devices.
+replace("yabause/src/vidsoft.c", b"void VIDSoftDeInit(void)\n{\n",
+        b"void VIDSoftDeInit(void)\n{\n   TitanDeInit();\n")
+replace("yabause/src/titan/titan.c", b"""int TitanDeInit()
+{
+   int i;
+
+   for(i = 0;i < 6;i++)
+      free(tt_context.vdp2framebuffer[i]);
+
+   for(i = 1;i < 4;i++)
+      free(tt_context.linescreen[i]);
+
+   return 0;
+}
+""", b"""int TitanDeInit()
+{
+   int i;
+   for(i = 0;i < 6;i++) {
+      free(tt_context.vdp2framebuffer[i]);
+      tt_context.vdp2framebuffer[i] = NULL;
+   }
+   for(i = 1;i < 4;i++) {
+      free(tt_context.linescreen[i]);
+      tt_context.linescreen[i] = NULL;
+   }
+   free(tt_context.backscreen);
+   tt_context.backscreen = NULL;
+   tt_context.inited = 0;
+   return 0;
+}
+""")
+print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

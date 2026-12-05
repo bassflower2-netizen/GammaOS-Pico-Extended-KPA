@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+source_dir=$(realpath "${1:?upstream source}")
+out=$(realpath -m "${2:?output directory}")
+mode=${3:?host or arm-linux}
+compiler=${CC:-cc}; nmtool=nm; runner=()
+case "$mode" in
+  host) ;;
+  arm-linux) compiler=arm-linux-gnueabi-gcc;nmtool=arm-linux-gnueabi-nm;runner=(qemu-arm -L /usr/arm-linux-gnueabi) ;;
+  *) exit 2 ;;
+esac
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+python3 cores/yabause-pico/prepare_source.py "$source_dir" "$work/source"
+includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work/source/yabause/src/libretro/libretro-common/include")
+flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror)
+"$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
+"$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c -o "$out/arena-test"
+timeout 30 "${runner[@]}" "$out/arena-test"
+shared='-shared -Wl,--no-undefined,-soname,yabause-native-NOT-FOR-FLASHING.so,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=memalign,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=strdup,--wrap=strndup'
+make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
+  platform=unix CC="$compiler" CXX="$compiler" CC_AS="$compiler" \
+  HAVE_SSE=0 HAVE_THREADS=0 HAVE_MUSASHI=1 ENABLE_CHD=0 ENABLE_ZLIB=0 \
+  FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 \
+  TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="$out/arena.o -lm"
+"$nmtool" -D --undefined-only "$out/yabause-native-NOT-FOR-FLASHING.so" > "$out/imports.txt"
+python3 - "$out/imports.txt" <<'PY'
+from pathlib import Path
+import sys
+names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
+forbidden = {'malloc','calloc','realloc','free','memalign','aligned_alloc','posix_memalign','strdup','strndup','__strdup','__libc_malloc','__libc_calloc','__libc_realloc','__libc_free'}
+assert not (names & forbidden), f'unwrapped engine allocator: {names & forbidden}'
+print('Saturn native imports retain explicit OS services; all direct heap calls use the owned arena')
+PY
+"$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined \
+  cores/yabause-pico/engine.c cores/yabause-pico/native_test.c \
+  -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' -o "$out/saturn-native-test"
+timeout 60 "${runner[@]}" "$out/saturn-native-test"
+# Deliver corresponding source and notices with the native inventory. Upstream
+# yabauseut disc/boot binaries are not engine dependencies and are not packaged.
+python3 - "$source_dir" "$work/reproduce" <<'PY'
+import json
+from pathlib import Path
+import shutil
+import sys
+original, bundle = map(Path, sys.argv[1:])
+adapter = Path('cores/yabause-pico')
+manifest = json.loads((adapter / 'upstream.json').read_text())
+for entry in manifest['files']:
+    dest = bundle / 'upstream' / entry['path']
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(original / entry['path'], dest)
+dest = bundle / adapter
+dest.mkdir(parents=True)
+for source in adapter.iterdir():
+    if source.is_file() and source.suffix in {'.c','.h','.py','.sh','.json','.md'}:
+        shutil.copy2(source, dest / source.name)
+PY
+tar -czf "$out/corresponding-source-NOT-FOR-FLASHING.tar.gz" -C "$work/reproduce" upstream cores
+if tar -tzf "$out/corresponding-source-NOT-FOR-FLASHING.tar.gz" | grep -Ei '\.(bin|rom|iso|cue|chd)$'; then
+  echo 'Unexpected media in source artifact' >&2;exit 1
+fi
+cp cores/yabause-pico/upstream.json "$out/upstream.json"
+cp "$work/source/yabause/COPYING" "$out/COPYING"
+(cd "$out" && sha256sum yabause-native-NOT-FOR-FLASHING.so corresponding-source-NOT-FOR-FLASHING.tar.gz) > "$out/SHA256SUMS"

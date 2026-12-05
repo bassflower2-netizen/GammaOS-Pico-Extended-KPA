@@ -17,6 +17,56 @@ on:
 permissions:
   contents: read
 jobs:
+  saturn:
+    name: Saturn owned interpreter, software VDP and SCSP (${{ matrix.mode }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [host, arm-linux]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: libretro/yabause
+          ref: 8926b0c6c347f8c5c755911ddb0ac695420ffbf8
+          path: yabause-upstream
+          persist-credentials: false
+      - name: Install Saturn native toolchains
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
+        run: |
+          set -eu
+          packages=(gcc make python3)
+          case "$PROBE_MODE" in
+            host) ;;
+            arm-linux) packages+=(gcc-arm-linux-gnueabi libc6-dev-armel-cross libubsan1-armel-cross qemu-user) ;;
+            *) exit 2 ;;
+          esac
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends "${packages[@]}"
+      - name: Verify Saturn port entry point and syntax
+        run: |
+          test -x cores/yabause-pico/build_native.sh
+          bash -n cores/yabause-pico/build_native.sh
+          python3 -m py_compile cores/yabause-pico/prepare_source.py
+      - name: Build and execute the real Saturn engine with an owned arena
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
+        run: bash cores/yabause-pico/build_native.sh yabause-upstream "$RUNNER_TEMP/saturn-native" "$PROBE_MODE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Saturn-native-${{ matrix.mode }}-NOT-FOR-FLASHING
+          path: |
+            ${{ runner.temp }}/saturn-native/yabause-native-NOT-FOR-FLASHING.so
+            ${{ runner.temp }}/saturn-native/saturn-native-test
+            ${{ runner.temp }}/saturn-native/imports.txt
+            ${{ runner.temp }}/saturn-native/SHA256SUMS
+            ${{ runner.temp }}/saturn-native/upstream.json
+            ${{ runner.temp }}/saturn-native/COPYING
+            ${{ runner.temp }}/saturn-native/corresponding-source-NOT-FOR-FLASHING.tar.gz
+          if-no-files-found: error
   ps1:
     name: PS1 CPU, GPU, SPU, HLE, SIO, MDEC, CD and ISO (${{ matrix.mode }})
     runs-on: ubuntu-22.04
@@ -114,7 +164,7 @@ jobs:
     with:
       package_core: true
   build:
-    needs: [geolith, ps1]
+    needs: [geolith, ps1, saturn]
     # Match the upstream core CI: GCC 10.3-2021.07 and newlib 3.3.
     runs-on: ubuntu-22.04
     timeout-minutes: 45

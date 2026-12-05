@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef PICO_SATURN_ENGINE_H
+#define PICO_SATURN_ENGINE_H
+#include <stddef.h>
+#include <stdint.h>
+#include "arena.h"
+#define SATURN_ENGINE_ARENA_MIN (64u*1024u*1024u)
+enum { SATURN_OK=0,SATURN_ARGUMENT=-1,SATURN_BUSY=-2,SATURN_ENGINE=-3 };
+struct saturn_engine_config {
+    uint32_t size,pal,bootstrap;
+    const char *disc,*bios;
+    void *context;
+    void (*video)(void *,const uint16_t *,unsigned,unsigned,size_t);
+    size_t (*audio)(void *,const int16_t *,size_t);
+};
+/* Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
+ * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
+ * caller's aligned lifetime arena. Context/callbacks remain borrowed through
+ * successful end. This stage accepts only bootstrap=1 and NULL disc/bios:
+ * the original no-BIOS CPU/device bring-up. Checked CD/BIOS inputs are next.
+ * Failed partial initialization retains admission and requires process restart
+ * in this stage; do not connect it to KPA until cleanup is fully integrated. */
+int saturn_engine_begin(void *,size_t,const struct saturn_engine_config *);
+int saturn_engine_retained(void);
+/* Bootstrap-only, before the first frame; big-endian SH-2 instructions in high
+ * WRAM, bounded to one MiB, aligned PC and separate CPU selection. */
+int saturn_engine_bootstrap(unsigned,const void *,size_t,uint32_t,uint32_t);
+int saturn_engine_read32(uint32_t,uint32_t *);
+int saturn_engine_frame(void);
+int saturn_engine_end(void);
+#endif

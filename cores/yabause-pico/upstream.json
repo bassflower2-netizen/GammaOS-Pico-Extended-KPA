@@ -1,0 +1,6139 @@
+{
+  "repository": "libretro/yabause",
+  "commit": "8926b0c6c347f8c5c755911ddb0ac695420ffbf8",
+  "tree": "ca7d3384fbbe7017fd963b0bdc67afd908a0e744",
+  "license": "GPL-2.0-or-later; bundled component notices retained in complete source artifact",
+  "files": [
+    {
+      "path": "yabause/AUTHORS",
+      "sha": "b17bc0986acfc45e87de26b0d127b10b4042ddd1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/CMakeLists.txt",
+      "sha": "eddc81be9bb92426b719ccb54bf1d027a67ded99",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/CMakeTests/FindFFmpeg.cmake",
+      "sha": "51d2eb7286d600529c7f859e8d211d4f99118d7c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/CMakeTests/FindGLEW.cmake",
+      "sha": "c0bd42969eb0369898b0aa02a91b0c8d6e972709",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/CMakeTests/FindSDL2.cmake",
+      "sha": "b412770f8d63a822c8340b494836781f8dda6912",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/COPYING",
+      "sha": "41aa952bd8379b691cf2d0c1b6718ceccf182597",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/ChangeLog",
+      "sha": "e5c945d9db966003e7b17628d3d6a0f50e78304d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/README",
+      "sha": "420ece33b7bf0759b8ce18ad3bba58a1dfa1584b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/doc/CMakeLists.txt",
+      "sha": "ebd9fec1f3f9bf47de0aafaeec790faedab9e691",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/doc/Doxyfile.in",
+      "sha": "2f1988b034fffaff8a5ac53e0b1fb54e90485684",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/CMakeLists.txt",
+      "sha": "c33f82f17d3ffcf403af56513b8114e86a35ef57",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_ar.yts",
+      "sha": "ca456bebd8ff6a74f4a2515e148ad5cf6d5f8611",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_da.yts",
+      "sha": "f417748512cb35a0351b7ec3d6e9e7fe9dba110e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_de.yts",
+      "sha": "8ebac72d9555fbb52d443f2542b191a19ae183d6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_el.yts",
+      "sha": "08527dbbd7cc698680c749a81bf44ad6c861096f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_en.csv",
+      "sha": "96b54eed8d89cfd5dd0850c49dfb5c7bc57fe4d8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_es.yts",
+      "sha": "5a78605c7f5a026147ded9b8107b29d81f92610a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_es_419.yts",
+      "sha": "8107af872ad4c64cfbc9512eeabcd7957e376b61",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_fr.yts",
+      "sha": "d24832e8e154d381d04cc71ed01398787ae18f8b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_it.yts",
+      "sha": "a66c553659f5281702f15e0ff61b67fe7255079d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_ja.yts",
+      "sha": "138c92b82c218dcb023389d6126ec809457829ad",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_ko.yts",
+      "sha": "6f7337541574ea62dd4e47f016a3d0a9b307b416",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_lt.yts",
+      "sha": "86a1cd84ecfe7c332122eafdd2e4cb2fc1626721",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_nl.yts",
+      "sha": "369a8192ba6cdd95a6cbe8236e688164f8053228",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_pl_PL.yts",
+      "sha": "65725abc1cfdfa64cc65b794654a05883284cf39",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_pt.yts",
+      "sha": "62810d63d8b47a254a8f2a9c2efc15fabe2eafb8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_pt_BR.yts",
+      "sha": "05c92d46f7e7ebdcdab2457e5c4268f48f608aee",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_ru.yts",
+      "sha": "0bfa9e84155ba9cc3c56e9765fc1f2ecec4a0ceb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_sv.yts",
+      "sha": "fa14f70e9617ee72381231d9bbd4c32091c7e9bb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_tr.yts",
+      "sha": "7845951581ec55326f473144185a599875a0f207",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_zh_CN.yts",
+      "sha": "7d64b68e109f443321487d2994a0b031098d3031",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/l10n/yabause_zh_TW.yts",
+      "sha": "53caf6f2e1af52f1da0fcadd93dde516e2bc6923",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/CMakeLists.txt",
+      "sha": "4bd7730d40aca8a562965e77e871824e477551eb",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/Makefile.dc",
+      "sha": "0cfc623756b16637deb4aa286caf8aa4dbd3b005",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/AndroidManifest.xml",
+      "sha": "fbd079be9558e18676fd61fe500ef524f022862f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/CMakeLists.txt",
+      "sha": "fc92f1e3f26bce48cc3eccd91f00ddffec00b873",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/android-windows.cmake",
+      "sha": "1b9e63defac613c74934331f836cec46503682c0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/arm64-v8a.cmake",
+      "sha": "37f3fd7b6819330326bd626af870cb5c450576fa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/armeabi.cmake",
+      "sha": "3833a70400b778c4697b118644c3955582ddaf25",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/build.gradle",
+      "sha": "23aedb02f63ddf223c8fbe2beb5220aa09212b82",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/gradle.properties.in",
+      "sha": "c88f2674910a56e649b1584814d2dff0be7a6901",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/gradle/wrapper/gradle-wrapper.jar",
+      "sha": "7f505772f77ee3acde97f255caab86d59f3287b7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/gradle/wrapper/gradle-wrapper.properties",
+      "sha": "92368d2971e58c06ffd71bbfeede11864ab12fb1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/gradlew",
+      "sha": "27309d92314c57d6e442529f1362bafc8376feae",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/android/gradlew.bat",
+      "sha": "f6d5974e72fdac64fbae9aeb32c28cb8b69a92d5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/jni/Android.mk.in",
+      "sha": "115224e6fd910dca416199d10489fd9b4b75d662",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/jni/Application.mk.in",
+      "sha": "9107c66e438bffebc469bf44cb625ae74d626efb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/jni/miniegl.h",
+      "sha": "a1a11b9f75782d5fa102f8800398befd24514af0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/jni/sndaudiotrack.c",
+      "sha": "3f3fb384b8772aa8cf03827dc4ed3cbfe9d7a5bf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/jni/sndaudiotrack.h",
+      "sha": "b912d5274914cbf15971f9e6f887b431f6b904fd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/jni/sndopensl.c",
+      "sha": "0df89190f4ee4344321cd14b565ae38389028116",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/jni/sndopensl.h",
+      "sha": "71a290b10aff752f1b79116df1c3d97bfb84231e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/jni/yui.c",
+      "sha": "fa84958b81f74d3539438e65d268d9c822334f33",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/drawable-hdpi/icon.png",
+      "sha": "8a878c20d75c8f338af612d1e569797460be2bba",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/drawable-ldpi/icon.png",
+      "sha": "f987e3f09037545a919607ca3c113bbcdbb5a25f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/drawable-mdpi/icon.png",
+      "sha": "697e446a9386f2167aa75a75f56fdeb3390ea7ad",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/drawable-xhdpi/banner.png",
+      "sha": "fd1c9cb1fd9a8d9ad37f37c337a7fc822f05c6a6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/layout-v11/save_item.xml",
+      "sha": "844ec1d1a72ee8a1da20024e270a8f44c5582621",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/layout/game_item.xml",
+      "sha": "f4ae2c3f94fd70815ccd1f2e6c8f381e05f4a91a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/layout/home.xml",
+      "sha": "b635e1df884b25149281962f080ff4736e8529fd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/layout/main.xml",
+      "sha": "f54edea3c50be298ce307ddec12b6d7bafbabed3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/layout/save_item.xml",
+      "sha": "7b3b23b3db397a8c29e6812327aef854df6a4754",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/layout/save_list.xml",
+      "sha": "d935db421351bfbabd90043485c41bac940ad3be",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/menu/save_list.xml",
+      "sha": "dc1021a7954d069358bbfa42044fdd1c462cc672",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/values/strings.xml",
+      "sha": "a9a427a080b731805f7d0a7db1ea7a39b066473f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/res/xml/preferences.xml",
+      "sha": "7114e467c5ad819473fc4185b07f2b491c944a0e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/Cartridge.java",
+      "sha": "21cea033b3f6eec8210933255b9c71fa9db096ef",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/GameInfo.java",
+      "sha": "4f0d41f456d1481b7e0909882701efdd4dc0a81b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/GameInfoManager.java",
+      "sha": "830289d40336ffa5053b9dfe7205dfc69ed984df",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/GameList.java",
+      "sha": "068bc39d1f120165f39a341b334913be886059ac",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/GameListAdapter.java",
+      "sha": "4df0070a644ae818a5fe90ac0038984c4d738d44",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/Home.java",
+      "sha": "5936498222ec562af69c2a66c23fef6364ee3040",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/PadEvent.java",
+      "sha": "3dc1883974de045b663914e2b204bc3ba20bb636",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/PadManager.java",
+      "sha": "c4526b6f67dedae84656cd2384a078220f0d62ca",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/PadManagerV16.java",
+      "sha": "73e41931f0bcc6e0239265eb2da412cc8ea4cb9e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/PadManagerV8.java",
+      "sha": "1fade4ab89ddc7140e1988c4bf24e395c5d25bdb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/SaveList.java",
+      "sha": "170c76fc548c656fe281250db7faa301dbf91093",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/SaveListAdapter.java",
+      "sha": "55bccd0390fbc04bdd6d899ba27b807cbdf0e5d5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/SaveListModeListener.java",
+      "sha": "1c4b5d502749b4e6532846be60f1bb7b35c648aa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/Yabause.java",
+      "sha": "5063f42e07103650c33c27fee7e58f9e5da1d70d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/YabauseAudio.java",
+      "sha": "5b68fb053b18a5fb5a4a891af95983a39914eed6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/YabausePad.java",
+      "sha": "ffe6ea059c602c9636f07804c2c978b5cf9d7608",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/YabauseSettings.java",
+      "sha": "28341a1d2ec6ea6b619ad5b890f8dacad70c7d65",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/YabauseStorage.java",
+      "sha": "9bff58c862e710acef0d4f311c496c1dfc6779af",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/src/org/yabause/android/YabauseView.java",
+      "sha": "e1a919f003e211d439f2809c8da66306e29bdfa5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/android/x86.cmake",
+      "sha": "da4e48996b8aee335da549c632a5fdea037a3932",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/aosdk/ao.h",
+      "sha": "3a791351f55da1b19c433ac4a041c4ec95764c28",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/aosdk/corlett.c",
+      "sha": "8eb4e2adeb394ed67cfa31a1db2e89571c0dedb1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/aosdk/corlett.h",
+      "sha": "1aca0e5b0015d1f6f6888c78d28e81f4df9d0ecc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/aosdk/eng_ssf.c",
+      "sha": "8bc2a1562bff6a9fe5960b99b0c9f138a80fa181",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/aosdk/license.txt",
+      "sha": "a9492bc9e693dd541b9d6550abf4f2081e7eb993",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/aosdk/ssf.c",
+      "sha": "45efec6d763a84248ef5fac9591b97d509eb369a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/aosdk/ssf.h",
+      "sha": "4dce44bd7ff7b4ca7fef071f728062f221c21368",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/bios.c",
+      "sha": "637a271835b09311f6251bcf99d695e6db5526ab",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/bios.h",
+      "sha": "448a12fc95b04b9f9674c7ba60f3e6ea974a3799",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/c68k/CMakeLists.txt",
+      "sha": "5287a0fc92a70bad7e2c256fd6b26b61e61d2b7f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/c68k/c68k.c",
+      "sha": "f8962ac65e01d1f389ece45176bb6f4b2c6fb737",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/c68k/c68k.h",
+      "sha": "a8297f44941831dd3a943f82587f30218aef1654",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/c68k/c68kexec.c",
+      "sha": "e7494c10c4a904163649b30159ff57311af565d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/c68k/c68kmac.inc",
+      "sha": "c8fcef79aaf25ab7587d47b6c8b3cb8aa45043d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/c68k/gen68k.c",
+      "sha": "9f81549e951be4a6b859323c0f77959c6504a893",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/c68k/gen68k.h",
+      "sha": "e8b71d83dbe156ef62e61ac7d5e64f524a269da2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/c68k/gen68k.inc",
+      "sha": "cde1639736c551519c89f72ebd631a27037f1a78",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cd-freebsd.c",
+      "sha": "9e451b20a0fcee94292f8c893475aa47b72550e6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cd-libretro.c",
+      "sha": "9cc041f87a4317c96334f184b4385f71eaabd501",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cd-linux.c",
+      "sha": "546948d89715ecfc34ebb59ff26d6b5930fe04a9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cd-macosx.c",
+      "sha": "9df8faca95035c58c0377818fed6db6156cd09ea",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cd-netbsd.c",
+      "sha": "98a871eb9f66e7f6441674ac2e4f756d23d6c198",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cd-windows.c",
+      "sha": "d14da04431b5a26a33b1cef2edf54043355907da",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cd_drive.c",
+      "sha": "06a97e32156b90e42821205d90485d48083d7776",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cd_drive.h",
+      "sha": "f4c0c1d874392fb0e3e1f1f37b859a65e05ebde6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cdbase.c",
+      "sha": "d56d5dd1941b553c0ede111a83fcf8e50dbecb45",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cdbase.h",
+      "sha": "3b2587467f22df8551cb1dbb09fc7d05a8f447ee",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cheat.c",
+      "sha": "65f620ea6251b01f952a861174510a10b3681aaf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cheat.h",
+      "sha": "586c4218d8e5d403b851145da1fae2e7ec31f681",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/CMake-Info.plist",
+      "sha": "c045bd04b9de0b20531ef35038fb5042e02357f3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/CMakeLists.txt",
+      "sha": "5fc1bca06353d3c318683174f9b418ccf4a9d1d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/English.lproj/InfoPlist.strings",
+      "sha": "b92732c79e00cf2fad5ceceb61bbc7a9a9739d2c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/English.lproj/MainMenu.xib",
+      "sha": "6fb8141ebaa139490e01b66ef45ea3e29490b083",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/PerCocoa.h",
+      "sha": "568f4442b2ff300ed005b9f38f7f00b8993ac589",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/PerCocoa.m",
+      "sha": "a1d067a88602eaabd78a58627a0b3e1d8c614cae",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/Yabause-Info.plist",
+      "sha": "60130e58d14d649264d56c9ee9a036dde9be8c15",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/Yabause.icns",
+      "sha": "ee74849a60970f5a263208ceee36427519dfb661",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/Yabause.xcodeproj/project.pbxproj",
+      "sha": "df57f6199d685b50277349f87ce43ad9525ebde4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/YabauseButtonFormatter.h",
+      "sha": "e283c5b424f6ec0c9ad86f72b3319accb8f30804",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/YabauseButtonFormatter.m",
+      "sha": "258846b893d17778166792f149d7165a8636a7ac",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/YabauseController.h",
+      "sha": "02bebff99ea367b9e1c36c59d2e428672e092305",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/YabauseController.m",
+      "sha": "eaaafd26526d3c695f35cdc98ec646326726c8b4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/YabauseGLView.h",
+      "sha": "ba223509e0332147a749c526b04983bd12994e16",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/YabauseGLView.m",
+      "sha": "942b460d33f0e2aa7e948db7209ae60551e593c8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/YabausePrefsController.h",
+      "sha": "59e623244fed7244a7084e6f36ee6caf6e0dd385",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/YabausePrefsController.m",
+      "sha": "8b6706278edc9bb94eff4810977a833f9d96cc29",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/main.m",
+      "sha": "a018882015924145b5450a061ef828f54c2acf9d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/resources/controller.png",
+      "sha": "f64e6396cafce3ab3ed4b54814b07818410f7830",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/vidgcd.c",
+      "sha": "3086b25d239722a6c660ae7d78a3c6e221c98853",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cocoa/vidgcd.h",
+      "sha": "99ada32a99d0b54f85c261ea53f8a56493eaa7d9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/coffelf.c",
+      "sha": "0a5bd3baef7aa41783b8394666945deb5b98963a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/coffelf.h",
+      "sha": "8085982ba934ac4de1109de96b074e3dd76da7b8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/config.h.in",
+      "sha": "292d99719f9309e043ff104d666f1d4473297ba5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/core.h",
+      "sha": "87c4ca76fa45da16b43fc6907913bfcc12485794",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cs0.c",
+      "sha": "a357b5d31c187037ad443b560d34f1e419cde289",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cs0.h",
+      "sha": "1568ce2c3e204efacb3d787f70d1f16952c57fbc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cs1.c",
+      "sha": "b17afa661e03e189c22ffbb578f167546bb5c479",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cs1.h",
+      "sha": "07caa3ae7e1f5be8ef0920ac97e777f645924425",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cs2.c",
+      "sha": "accaa2da12aa5f3557720c05ec0475f8eaa25fc8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/cs2.h",
+      "sha": "a621d50c5a49aa8dbd36f08473c80c574aca9be5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/debug.c",
+      "sha": "7d6dea0299b979bfb35dd0590509a69cdcf4fc8a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/debug.h",
+      "sha": "f5441bbc70acace71b3494dfca7b3e56bb117d8e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/CMakeLists.txt",
+      "sha": "e76d009e4c23d65fcbb9cd71d203cbad15439f77",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/cd.s",
+      "sha": "817d1e93d66b33c02be25fb477ec647f7f4c30ce",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/dreamcast.cmake",
+      "sha": "0c39a1b97f0926247184c8e1ed16e4a4443d7bae",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/localtime.c",
+      "sha": "e13d56a03162cad5d9b01e7c8ec3ee61cc3266d8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/localtime.h",
+      "sha": "fb894aad4424eaa1cb8e863b69275df61bd33160",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/perdc.c",
+      "sha": "7df48bf006069f6c3b7f67a254a6eb28a75741f1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/perdc.h",
+      "sha": "2dcbe64f413f26b72c6cb3b9277487c9f2e1d025",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/sh2rec/sh2exec.s",
+      "sha": "f2ff5f9aaa5d7643c19431e4543bfd9574d0b842",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/sh2rec/sh2rec.c",
+      "sha": "2295da27edeea584d506ed24f1b6e25a41488721",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/sh2rec/sh2rec.h",
+      "sha": "cd5a87ac2f5a064dc5e2a27e95504c0c33dadae7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/sh2rec/sh2rec_htab.c",
+      "sha": "1a0e58b0912b8ff2e60730f283b10fc18dbe35af",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/sh2rec/sh2rec_htab.h",
+      "sha": "11b096f1b195d9824726be07475ce940c9b4cfb0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/sh2rec/sh2rec_mem.c",
+      "sha": "8d8c09d47fcf36d2b02d3a33d5c2280fa0970aff",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/sh2rec/sh2rec_mem.h",
+      "sha": "7fb679eb121d518dbe0246b675289d641845e055",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/viddc.c",
+      "sha": "107d12e3d5ad5ac07cdbe656983ac669a364dfc5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/viddc.h",
+      "sha": "e824200944f53d95e06f59142c5ee0960d00a167",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dreamcast/yui.c",
+      "sha": "f6c539bab64e9b41ebd4fa9f502450223e49bd9f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/dx.h",
+      "sha": "c52e0b454038f60c1b19efce787d2a9a3897f718",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/error.c",
+      "sha": "f23d701835ddbbb5d01a517da14517d2a322af02",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/error.h",
+      "sha": "168040d56ad2c6a469b8554125e021b2807dfb05",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/fakeddk.h",
+      "sha": "6be15f1c207a71d44e85847f528af895d0671598",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/font.h",
+      "sha": "7ce4910aa6efb5801287c88c8f5e7d375eab17f6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gameinfo.c",
+      "sha": "68541b64e256f595ee9f05569a45c1e6ed7a87da",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gameinfo.h",
+      "sha": "3b7d55d13d9d0348ab56e5701dffac4ce04ebc3d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gameshw/dsplist.txt",
+      "sha": "b1b5eea8084013d4230e96fce10858a10219f430",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gdb/client.c",
+      "sha": "e26c4d81cae19b83107427fe1241acaed4f01d6c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gdb/client.h",
+      "sha": "096eacc045ab43007de340ae8937dc3221d9e9ea",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gdb/packet.c",
+      "sha": "1c60542a5180a945c0bfd3f68338217e2dc92913",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gdb/packet.h",
+      "sha": "c956276e7780aa796642756a7777a2200b008c0e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gdb/stub.c",
+      "sha": "2b862e18a20b3587f48abaa1212411c91d1afde7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gdb/stub.h",
+      "sha": "3b67b7efb3ad0f3117bb7683b1b0ecc43aadd44b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/glext.h",
+      "sha": "af58da28e802b87067917b37a96754e8ae261964",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gllibs/glew/glew.c",
+      "sha": "6c745da8ac934da3f1b53802c1274db83a9d3c83",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gllibs/include/GL/glew.h",
+      "sha": "9afa5c6759f6e4e47aedcbfb9e7ec177eae6024f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gllibs/include/GL/glxew.h",
+      "sha": "ca6cf8f1b1928f30797a4ac1cdc3895dc94d6d4c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gllibs/include/GL/wglew.h",
+      "sha": "650b34c2574532e8564813cfeac353f8b5535070",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gllibs/include/GLES3/gl3.h",
+      "sha": "b8213a08e71ad5add96d54a740b3297e66801698",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gllibs/include/GLES3/gl31.h",
+      "sha": "321aa6428ce97277adbbf882356dcafe374f4fb3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gllibs/include/GLES3/gl3platform.h",
+      "sha": "b1e869dd111a8978e2ce6ad1aa0130b5635b6c36",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/CMakeLists.txt",
+      "sha": "c0d2e4354d85014c9d87732fd836e0c67722b881",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/doc/yabause.1",
+      "sha": "3e7d55e0dcd1535f66fbcb51aecf8793dc6676ed",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/gtk-compat.c",
+      "sha": "3fa155c3a70ed8cc0676c0be1484d54615fa5c8c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/gtk-compat.h",
+      "sha": "f18a74c15655ae2fae0a80c6f50f3083cba8de18",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/gtkglwidget.c",
+      "sha": "85cdc2db028246b168a785c6ee89e2391e92b8cf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/gtkglwidget.h",
+      "sha": "481b1844fa8f5fb9fa5b1348a1548ad5bddd8264",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/main.c",
+      "sha": "51593090d07c415cc9dda0458037780aa5dc63de",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/menu.c",
+      "sha": "8ecd9cffbf576d6dfde49eb0a69d9021ccd593fe",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/pergtk.c",
+      "sha": "9e7f0a1d1d43cbb8437219b61277caa2ec00c096",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/pergtk.h",
+      "sha": "0d441196f9dc01a8a202d675d7143b1c43c4b8cb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/settings.c",
+      "sha": "d07056e58801c4c2a6a57904de59869f7482b7de",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/settings.h",
+      "sha": "a36f146045150812388e39f18738e5ec2a040b33",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yabause.desktop.in",
+      "sha": "2da69a2a6f4338bf73ef4ad9ef6ff80204f111da",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yabause.png",
+      "sha": "bfa6208a0c49c92d1a7bbec6fc3be334dcba8a9c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuicheckbutton.c",
+      "sha": "93d6673df12eca238f3cc9cf8b0498f9dedcc4fa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuicheckbutton.h",
+      "sha": "3a468bcb412985f8f48157b310f1ed3ca7851c9d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuifileentry.c",
+      "sha": "11385d7b94f4e09baf790d8500bcf936ae0d4ba5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuifileentry.h",
+      "sha": "f223d8851fa41e61a7b1d1bb58232b4ec279eea2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiinputentry.c",
+      "sha": "c51c2030037a13049b87d47ffcab77973c14d3a5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiinputentry.h",
+      "sha": "99d391b9f269e04bf422a0d5654b2e36bf283d1c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuim68k.c",
+      "sha": "1d92d1af8e6b79999502a19400870fc8db77a5dd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuim68k.h",
+      "sha": "6b1fae90301aa01d2151a01bcab073422efca004",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuimem.c",
+      "sha": "96c73af44ce301b2a203409abdd03c3bf61ef473",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuimem.h",
+      "sha": "c597070b43c3660833d9308a526d6957998a14e6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuipage.c",
+      "sha": "2259ed956c00041b64af35201a73323c6af30579",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuipage.h",
+      "sha": "8bd767e7d693ddc4cf56331d2ec39b184cb653ca",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuirange.c",
+      "sha": "dc8efeba7d9f170511882bbd44d8a959837f9453",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuirange.h",
+      "sha": "f973c87e4b53d43839ec0952892b3b4f07608496",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiresolution.c",
+      "sha": "41a7afa6c531daee285bac9d978324d113cd4bad",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiresolution.h",
+      "sha": "ae9088e3e81de85cbee255947c1cfff1580052ef",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiscreenshot.c",
+      "sha": "5f53f1ea240f9e01529976476e6739c87661f553",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiscreenshot.h",
+      "sha": "8a820f727d694e763ba447b5996237ead8f2d56f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiscsp.c",
+      "sha": "fd74c9f30abfcaecd9d258d51c312df7cbad444c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiscsp.h",
+      "sha": "1c2cb82f540460fd739da79126dcf29ab8db3817",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiscudsp.c",
+      "sha": "3a8f311a50e0782c312bd80e70d2e087849803f7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiscudsp.h",
+      "sha": "7cdc28526444139b8a7acff445f25cf0e43ddc37",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuish.c",
+      "sha": "db3544dfe1093a7fd92f83c03b139b9f5de0d2a9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuish.h",
+      "sha": "60b8fe72bde87ab6ee6e76b3f0ee20c88c0a5f88",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuitransfer.c",
+      "sha": "05ebf88d7bfd3567bec57530443f23cf77f84665",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuitransfer.h",
+      "sha": "e6af1f1759a9ab49fd0876b2d993eedd54f0d5c6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuivdp1.c",
+      "sha": "e2f960f550aef6cbb03d212636143fb8bfd17bfd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuivdp1.h",
+      "sha": "0ecc246595c2b55b262e4ca6027db4a985c5e59b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuivdp2.c",
+      "sha": "46bdc82c54341ce606c1d6a00a753902f99a364c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuivdp2.h",
+      "sha": "710d7f40688315cc5c08067de02f03f45adb890b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiviewer.c",
+      "sha": "e8ac5a07ea2b3b9ecaa1262cf7c1fbe772c22fbb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiviewer.h",
+      "sha": "35b2e92f30155ba9c72f050da71b315c543c5274",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiwindow.c",
+      "sha": "694484f599ed71b401ef2e3834379761763208da",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/gtk/yuiwindow.h",
+      "sha": "c0aa0da36452a1b2f1fd36c951ac7018d38f72c9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/japmodem.c",
+      "sha": "83d087cff9b94e8852ce99b13a4cf4fc86d3ce30",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/japmodem.h",
+      "sha": "b84a17449ea1026370ada3198179853142409b95",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/junzip.c",
+      "sha": "2afd0f31d722b1917ff1ccb2ca16dbff7a66f281",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/junzip.h",
+      "sha": "013c393c48c17e6008134d723165e85dc71bc8c8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/CMakeLists.txt",
+      "sha": "725a2b5ea5a6a0f981614e31bd6cc4dc6cc2db82",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/LICENSE.txt",
+      "sha": "1c36e5b593498866a8ea21aa968c180acac3b967",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/README.md",
+      "sha": "940920a53624e4c44b0f8fb154f4c88abda80e73",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/.gitignore",
+      "sha": "6e9ffce1d1f28d2cb507483178f4504ff0ed265d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/.travis.yml",
+      "sha": "40ddbe7d648fef88c2c406072267d854d3903ff5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/AUTHORS",
+      "sha": "8fe9092fc00f8fc64605ececb89590c7da33461d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/CMakeLists.txt",
+      "sha": "cc206ae5c3fc2a418f9c9dad9275f2067cee192e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/COPYING.FDL",
+      "sha": "4a0fe1c8deeb9861435d0aafa0c2096a6d624d2b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/COPYING.GPL",
+      "sha": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/COPYING.LGPL",
+      "sha": "5ab7695ab8cabe0c5c8a814bb0ab1e8066578fbb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/COPYING.Xiph",
+      "sha": "d8295f0ed7dfa373a4024ce111c636ed3466c6c9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/README",
+      "sha": "ed2de3b806cfd56dc9bb6fec0118a97f9eb874a3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/FLAC/Makefile.am",
+      "sha": "82aca28db6c6107d61d0df5cc2352cf31af4e5ea",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/FLAC/all.h",
+      "sha": "741d945c445b5457f50999dfc1c04437a4c0a50f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/FLAC/assert.h",
+      "sha": "55b34777b7bba0fa16be2c111cf2412500a36aed",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/FLAC/callback.h",
+      "sha": "38e23002b4bb4c2d257ebc59a699c6b0ccd544e3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/FLAC/export.h",
+      "sha": "d52f0bbb54923b34a265b6e0c4f0ab2a4b3495bf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/FLAC/format.h",
+      "sha": "769ab8afc0a7aefb04a9cf5b24d4380bf2011f30",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/FLAC/metadata.h",
+      "sha": "4c67b87f640757dfa42d34143e7d8e0c134440dd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/FLAC/ordinals.h",
+      "sha": "75b830d65513dd39eb18e48c962b8b60184351f2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/FLAC/stream_decoder.h",
+      "sha": "57215c5edaf2568b1971ec18dfa915389f0a6511",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/Makefile.am",
+      "sha": "ce567b89f94fc7eaf31b96bddae36e9e89e9f206",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/Makefile.am",
+      "sha": "079c16906079ba31d72bf8536f66bb0a634eac0b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/alloc.h",
+      "sha": "914de9ba6b02b191871993ec0bef5bd975a74477",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/compat.h",
+      "sha": "f30416554eaae0fa90611d5cc95e0671c9968bc1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/endswap.h",
+      "sha": "9088a747487352e17003cd388cf9fd501dc535fc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/getopt.h",
+      "sha": "66aced0f4ea842e362b27fc02fb04439125ab686",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/grabbag.h",
+      "sha": "92ec998b5d4c02d62520c2ad7d5765b59fa4f851",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/grabbag/Makefile.am",
+      "sha": "22baa1574707a62a7af008768be1e8528057d855",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/grabbag/cuesheet.h",
+      "sha": "b465ae6ac1f751b459b208a8e28e63352727b30f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/grabbag/file.h",
+      "sha": "b3f41484e12a37e89fb6a727dd3603badde34a35",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/grabbag/picture.h",
+      "sha": "ea308f1e8e2bdcc179dc34dbb86c639bf68b1c98",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/grabbag/replaygain.h",
+      "sha": "faa32720bc91ab465717a9e20bc6275f41218bf0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/grabbag/seektable.h",
+      "sha": "ac294a3e7a38ddecb6ad350316ab4a7aa37c06dd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/macros.h",
+      "sha": "20b3ea56b266924260c7649dbc26e2f7ee4f1439",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/msvc2005_int.h",
+      "sha": "f789fb11fce8e83e4c889a8d44c709936fa04bc5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/private.h",
+      "sha": "03083d3f404ff1380363a56f0487b5ddebf52fc6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/replaygain_analysis.h",
+      "sha": "f06a9b29f69506ddfffdecc030f99a48bb0ba2bf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/replaygain_synthesis.h",
+      "sha": "5f4c3ffbd112cd33fa3b152b096ce6e79dca1c48",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/safe_str.h",
+      "sha": "eb974c517e977926e1bc4368a51e6377cb318b6b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/utf8.h",
+      "sha": "7d6650d60d9bdaaf147369a38ee56a3928e05dce",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/win_utf8_io.h",
+      "sha": "6031b898b64851eeb8e1e94cefe96debb1696a1e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/include/share/windows_unicode_filenames.h",
+      "sha": "526b30d53097522efd0c3ffc38017ec32f2d21db",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/libFLAC.vcxproj",
+      "sha": "2b07258dc258c989305657124fb3a8c4381cb764",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/libFLAC.vcxproj.filters",
+      "sha": "916822d650a1eb6cef144c560d1b95a3a0680099",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/CMakeLists.txt",
+      "sha": "6d4860dd549e59ca194b9f1a1f93d8063dbd09c8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/Makefile.am",
+      "sha": "f0f32f04a591335801dcc0f536e57dc0be819333",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/Makefile.lite",
+      "sha": "aa3e175976b53a0e097ebb8211c771f0ff6acbff",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/bitmath.c",
+      "sha": "32e31a7990f677cda605918ebee1ed5f6d54eaa9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/bitreader.c",
+      "sha": "935208a53da46753efb42f2a08c8a424b0fc1144",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/bitwriter.c",
+      "sha": "6e86585b7d28ca48feaab7dd97915b7768f224ba",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/cpu.c",
+      "sha": "64da9cbcb1cccbfe6bf3c120b80ebdd8b3682b87",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/crc.c",
+      "sha": "faa3496508bacf44940fafe0dfd72d7077422dd6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/fixed.c",
+      "sha": "98f42a2f91c7174c19cd34c17ab1013a71eeafa2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/fixed_intrin_sse2.c",
+      "sha": "47258e94ec2788bf35cd914c87d1438cf8f60b1e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/fixed_intrin_ssse3.c",
+      "sha": "2a61e833b4a078e7513aa2c03931c87533921147",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/flac.pc.in",
+      "sha": "56e8594e86d578768e60ee59789d88c5c909d3b0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/float.c",
+      "sha": "a49a083fb1a9c18388efc7f87db95388833e309a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/format.c",
+      "sha": "a62219fa1c13b19d2c7270003bae9a86b6cc7d36",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/ia32/CMakeLists.txt",
+      "sha": "88dc69c87e3292f102d0ecb3bf319cefb9a61ebb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/ia32/Makefile.am",
+      "sha": "5b4880bfb74194ebd2670a885673a0233ef0b8b2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/ia32/cpu_asm.nasm",
+      "sha": "dc031d52cd4f686be27bb585cfca43926debb47f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/ia32/fixed_asm.nasm",
+      "sha": "847772487b2aafbb1e278149815c5d992f178fe0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/ia32/lpc_asm-unrolled.nasm",
+      "sha": "02c0363ca431c0d67708cc6601898a2597322079",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/ia32/lpc_asm.nasm",
+      "sha": "272fb7bd0063a3dfec15a55b5ca606f2131e7253",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/ia32/nasm.h",
+      "sha": "7850cd217b4114decd77ce67c42329a0fbecedd1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/Makefile.am",
+      "sha": "99e98a448a8722b8f876fa563190a31678ecb3ac",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/Makefile.am",
+      "sha": "49bcda7ea5bbefcbca236fabf70a8df8cb2c884c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/all.h",
+      "sha": "7715962062533d67bad8c371e04a3557986652d6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/bitmath.h",
+      "sha": "12a3fb90ef4296d44bc7a08b35d491be0e9f8468",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/bitreader.h",
+      "sha": "585a5db2697125486999b5cd32ad893b613a3cb7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/bitwriter.h",
+      "sha": "672f282ad584a3c00a466d5e9982fadf7700ccbf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/cpu.h",
+      "sha": "fc31350e49c24104002c8b67f6f27db1f9691ce9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/crc.h",
+      "sha": "5fc7e5eec6cab418a5ad6d007483cda0ebe97e81",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/fixed.h",
+      "sha": "9edf0abdcb85bf0eb8bf77469678eabd1744abda",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/float.h",
+      "sha": "cb32da402e094cae5c0fc4700b6113f38e489b9f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/format.h",
+      "sha": "8f28017cf5fbafc96cc240c0e9da390ca5b138eb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/lpc.h",
+      "sha": "64dfd1f8cc00081b06febb29e1db4ddef8eba01d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/macros.h",
+      "sha": "02eada455fc576b2917cef061fbd93e1055388fb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/md5.h",
+      "sha": "f9d79c3e35c2a177d691e8d572df3998f4cf9ec4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/memory.h",
+      "sha": "a6d3faff562cc2a01815bd587f74822920a1dd6f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/metadata.h",
+      "sha": "161947fd7f4f956c86ae5192d22214128ab2db7b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/ogg_decoder_aspect.h",
+      "sha": "0a8534d413df158ca41ca392b32ce93e74593900",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/ogg_encoder_aspect.h",
+      "sha": "f3c95f96c706617437bc09c36a0cf3629c1cff77",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/ogg_helper.h",
+      "sha": "4c1000c8f8928089c2c4c0db1ce78f067f2cd6c6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/ogg_mapping.h",
+      "sha": "6eb609e08da1a87eae4eb6d159502ec50de09437",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/stream_encoder.h",
+      "sha": "ade648bf200a85facce0281c8a7fddbb0772b459",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/stream_encoder_framing.h",
+      "sha": "8df104946a0376dcaf818f0b1d4f28ad0f3026f1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/private/window.h",
+      "sha": "bfed7740ba583f00de2411edc163bab7576516dc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/protected/Makefile.am",
+      "sha": "d9c64761518c70700fd07faaed66c6e1a82aeca7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/protected/all.h",
+      "sha": "9468bd3bae990ab10c3e525cdc4a09dc4edd27d3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/protected/stream_decoder.h",
+      "sha": "f7e20021ebc96a91ab86b139848c32d5af2a197b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/include/protected/stream_encoder.h",
+      "sha": "c290904e72b6e6d3232fd38b080788b9609ca183",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/libFLAC.m4",
+      "sha": "9bf2bf36608782ffb57df50173849e10240d029e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/libFLAC_dynamic.vcproj",
+      "sha": "dd921cfd8b52b4e339e342acf036e8d70c7c0dfe",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/libFLAC_dynamic.vcxproj",
+      "sha": "d4b250e7ba47a38c482047bce153f3b2e8cf0f57",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/libFLAC_dynamic.vcxproj.filters",
+      "sha": "1b216e231c5fa08237ffda503d85d327dddfe043",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/libFLAC_static.vcproj",
+      "sha": "d70212645b1ade43de5a51ee440b3640a0a5c6f4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/libFLAC_static.vcxproj",
+      "sha": "e1ba5ccc00d9a590575b2f4fc314fb21ba71d9a5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/libFLAC_static.vcxproj.filters",
+      "sha": "204fc819f0070504d5842d5e1cb10e4a7fad23bb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/lpc.c",
+      "sha": "0673895d17c6c6b7117641fcb59fc851dd02d50e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/lpc_intrin_avx2.c",
+      "sha": "8a0a94b49c3e10e64ac360897c5bbec80e7e8176",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/lpc_intrin_sse.c",
+      "sha": "8c7902f9d5bcac1ce2152d64ee013897997321aa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/lpc_intrin_sse2.c",
+      "sha": "b6ea3d85742b84856211504bc923ece1f03d2183",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/lpc_intrin_sse41.c",
+      "sha": "4ef3d3e4e601e0bcfcd695a3d85bf3338c08c95d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/lpc_intrin_vsx.c",
+      "sha": "48c82182a973b30bd31cf3a53fb2116bcd68a668",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/md5.c",
+      "sha": "09933d7ec5e1ef101dea2d42e1a86a7468243d20",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/memory.c",
+      "sha": "4d320a43748d16f56aad0e402ec92d2a43f219cf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/metadata_iterators.c",
+      "sha": "352a6c7aa62c7e4d239fc6996f6da140407fe4fa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/metadata_object.c",
+      "sha": "de8e5139f154c21d3b3d8707859efc37ddd38a9a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/stream_decoder.c",
+      "sha": "db1f3202bb16647daf8f6ed072f5d84b24569cdf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/window.c",
+      "sha": "7698328613c34ec12612d308247fc143bad69b24",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/flac-1.3.3/src/windows_unicode_filenames.c",
+      "sha": "78550087620561b86425a3e224971994449f93cf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/CMakeLists.txt",
+      "sha": "b9061c62bbde9452aadbea8583e7bafe0d051dbf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/LICENSE",
+      "sha": "5f57051693886e063b523267829fee2abbd419ce",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/7zTypes.h",
+      "sha": "65b3af63c751fc3dc12f4a26fef6b6e8ef6c87e8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/Alloc.h",
+      "sha": "648237646f29cc545eb7ed728aaa5f845e1ab761",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/Bra.h",
+      "sha": "855e37a6b5018e07b5e049b014401069d2158747",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/Compiler.h",
+      "sha": "0cc409d8a864edda99e4d12eeca4fb0710e7ee93",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/CpuArch.h",
+      "sha": "bd429388024d7408d36e3b41fba84240f9982676",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/Delta.h",
+      "sha": "2fa54ad67b38ef9d02c0ebe3611ba9e55d370097",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/LzFind.h",
+      "sha": "42c13be157c17c552a4fabca2defafa5230e955b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/LzHash.h",
+      "sha": "e7c942303ddb5a3baafa2f67e5a41c5030ba7672",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/Lzma86.h",
+      "sha": "bebed5cb76a88e8a70bf3bf3a615f3f71144aacc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/LzmaDec.h",
+      "sha": "1f0927ab132a1677f4df6842e828745b3bf4080f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/LzmaEnc.h",
+      "sha": "9194ee576d54f80c6fc1a520134a95025839bbfe",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/LzmaLib.h",
+      "sha": "88fa87d350c9df675e67c9381234880ffa79d0dc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/Precomp.h",
+      "sha": "e8ff8b40e81ae1e2aa9b2bde34e8ada9ea37e012",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/include/Sort.h",
+      "sha": "2e2963a23da522ad1c9ca4f2018e9a497f500743",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/lzma-history.txt",
+      "sha": "48ee74813ddb89fb693b45978c4398de2da0f4b7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/lzma.txt",
+      "sha": "a65988fe06959e431e55d8c4440df3338e778de5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/lzma.vcxproj",
+      "sha": "a4210356884e9e8ad8c3a2c194a46eeb5a95ded4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/lzma.vcxproj.filters",
+      "sha": "8725b394c25aeb13b2845690229ba71caf64ef75",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/Alloc.c",
+      "sha": "bcede4b8563911fa92498cfc8dfbc15f0c31cf4f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/Bra86.c",
+      "sha": "93ed4d762b33ccb953fbe012b881bcf5bbd3a79b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/BraIA64.c",
+      "sha": "d1dbc62c55bebd5ff5d4d53b51f28aabecab6179",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/CpuArch.c",
+      "sha": "02e482e088a56ca5e4a71ed3949eb50a1c2f50b4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/Delta.c",
+      "sha": "e3edd21edbb9f6db73f1e2a5f4069ea5ad47bae2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/LzFind.c",
+      "sha": "df55e86c14628a65877c1d2ee6ef0bc5083bacc8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/Lzma86Dec.c",
+      "sha": "21031745cef1ba6b6b0065f78b798faa290aef14",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/Lzma86Enc.c",
+      "sha": "2617bab8e21ef48e20b2a2b4aed8d05fb75d85d4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/LzmaDec.c",
+      "sha": "ba3e1dd50ef52940fb49d45a4d4992c1113410de",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/LzmaEnc.c",
+      "sha": "46a0db000f9886cb768349fe9739d71657a0927b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/lzma-19.00/src/Sort.c",
+      "sha": "e1097e3806829d4ca27a9e0ccf457af08f5d976e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/CMakeLists.txt",
+      "sha": "5cb8da6623fa471942dbe40f2c34cb5dd007b7eb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/ChangeLog",
+      "sha": "30199a65a03daa6cdd55391a041d70fef5f19002",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/FAQ",
+      "sha": "99b7cf92e45497fc8f608777f962dce2148d108b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/INDEX",
+      "sha": "2ba0641204861d7ebb63524c961e6e004113356c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/Makefile",
+      "sha": "6bba86c73fca2abda416baa1a7cf883b3494fb29",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/Makefile.in",
+      "sha": "5a77949ff068571e915b8e69e2012b9b31ad39dd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/README",
+      "sha": "51106de4753292ad59de03de9e634e6814eeb7a2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/adler32.c",
+      "sha": "d0be4380a39c9c5bf439b1552c43585b5aafad0a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/compress.c",
+      "sha": "e2db404abf888bd2c85844985b5ae9784b955c63",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/configure",
+      "sha": "e974d1fd799fbca5025393bcdfdcb8478067528d",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/crc32.c",
+      "sha": "9580440c0e6b673c43e57daab03274ebdca8f77e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/crc32.h",
+      "sha": "9e0c7781025148380d130d6f7b6e590117ad3a8c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/deflate.c",
+      "sha": "1ec761448de926724c359256bbff0e8d9e851415",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/deflate.h",
+      "sha": "23ecdd312bc06eb41a40dce73358e62dea8772d2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/doc/algorithm.txt",
+      "sha": "c97f495020b4293ee09994143ed6cd9d1bd0a2bf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/doc/rfc1950.txt",
+      "sha": "ce6428a0f2eed45691ce209b1daf36807c29b3e7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/doc/rfc1951.txt",
+      "sha": "403c8c722ff24ca034973876fa819d37715b9b6a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/doc/rfc1952.txt",
+      "sha": "a8e51b4567fd49035fd3b570ba7c57f9a48b01b1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/doc/txtvsbin.txt",
+      "sha": "3d0f0634f72e6483c54857b0dbd72c219e46671e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/gzclose.c",
+      "sha": "caeb99a3177f477d622870255a00ac2b72f10cad",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/gzguts.h",
+      "sha": "990a4d2514933709883a7d949ed52146675fe2c1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/gzlib.c",
+      "sha": "4105e6aff92594fb9cfa557aa8349cea5a5d4a2b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/gzread.c",
+      "sha": "956b91ea7d9e2a7cd554f7d6561142509b655244",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/gzwrite.c",
+      "sha": "c7b5651d70b994e20222a734c620f68e11e0dc84",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/infback.c",
+      "sha": "59679ecbfc5d778ca85d9ced87565f69bcb4635c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/inffast.c",
+      "sha": "0dbd1dbc09f2f69425405863bfe1080e3ca2b3f5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/inffast.h",
+      "sha": "e5c1aa4ca8cd5244423680865609c71ab68f9ab6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/inffixed.h",
+      "sha": "d6283277694802ce7938f537f12990d6eead4924",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/inflate.c",
+      "sha": "ac333e8c2edae90ec1145d06d9852002dd5d0617",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/inflate.h",
+      "sha": "a46cce6b6d05ef994d2a386257cf09068f0aa298",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/inftrees.c",
+      "sha": "2ea08fc13ea8ec50fad1f7574fa287aa6362abc4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/inftrees.h",
+      "sha": "baa53a0b1a199ce6ea4c3f99d0306502ab4fab2c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/make_vms.com",
+      "sha": "65e9d0cbc8e1ddfc828ddc26ecb74c7b507faf20",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/treebuild.xml",
+      "sha": "fd75525f99595de4ad5589070e43fa8969b37b1f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/trees.c",
+      "sha": "50cf4b4571cfec347ce5891b76fcb6675fcb580d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/trees.h",
+      "sha": "d35639d82a27807e49ea35c334f8bbcf64720f82",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/uncompr.c",
+      "sha": "f03a1a865e347d10ac16f6a70b2bc2fdc5235f9c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zconf.h",
+      "sha": "5e1d68a004e9744cb35f9d5a2fe94fd4dbcb7f76",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zconf.h.cmakein",
+      "sha": "a7f24cce60ff7a2a5f98a8df59965a8eb433309e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zconf.h.in",
+      "sha": "5e1d68a004e9744cb35f9d5a2fe94fd4dbcb7f76",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zlib.3",
+      "sha": "bda4eb0737090cdd305057540892cb6a212d9dc9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zlib.3.pdf",
+      "sha": "6fa519c5bdf5df33b2f17549e1df142c619c916c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zlib.h",
+      "sha": "f09cdaf1e0543de911d8220befdb51fa8632a9e6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zlib.map",
+      "sha": "40fa9db2bce3514fc4abe46eca4ea77931173e9e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zlib.pc.cmakein",
+      "sha": "a5e642938c69851ea57d0a4e1dcd94ea1381edfa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zlib.pc.in",
+      "sha": "7e5acf9c77e7749e710a8960de27d8eff7d94786",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zlib2ansi",
+      "sha": "15e3e165f37decb7c403a892438650de80f3b928",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zutil.c",
+      "sha": "a76c6b0c7e557f8c29cfcf58a5ef9ef79c5e4e8a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/deps/zlib-1.2.11/zutil.h",
+      "sha": "b079ea6a80f5abd23a6b2451d6eaee50ceda969b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/include/libchdr/bitstream.h",
+      "sha": "d376373b7634150a6c3b381c9e588e11e7297311",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/include/libchdr/cdrom.h",
+      "sha": "816e6a5c4fe9ea597159a95c7f92a46f84b8e690",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/include/libchdr/chd.h",
+      "sha": "4abf56ba1889cec2a64f0aef664f416e25217fb1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/include/libchdr/chdconfig.h",
+      "sha": "752038b48df2df49ee2b0a14c37c134e896d754d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/include/libchdr/coretypes.h",
+      "sha": "fbe2d7d63c82a322149b5136c5941b0a5ffa3db9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/include/libchdr/flac.h",
+      "sha": "6cf011f6f87602ca5aaf685a8891e144330513d7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/include/libchdr/huffman.h",
+      "sha": "6c9f511368c51fce78c8e7d92c1bb7651951017c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/src/libchdr_bitstream.c",
+      "sha": "c82a67ddc5f9d496fd60e16a492493cea4d060f1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/src/libchdr_cdrom.c",
+      "sha": "58be0155ecd53012ca1ea0b71bbd0d773eca3bc4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/src/libchdr_chd.c",
+      "sha": "3cd795ef568b6ba96f25b256f332f0dcc8e765b8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/src/libchdr_flac.c",
+      "sha": "4bea7d498d397907ba64716d24501a818d781b27",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/src/libchdr_huffman.c",
+      "sha": "6a50f1344cf3e62ab80ceae002fd4490d89620cb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libchdr/src/link.T",
+      "sha": "ea37716b79f05db73ab8b71c82198dbdcc36ca4e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/Makefile",
+      "sha": "05585d14366ee9c6b9efa542f7dc45f350963688",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/Makefile.common",
+      "sha": "4f34901a2b7a3e83a3a94ac808b2c381411178f1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/Tupfile",
+      "sha": "555c1ed94f907aa253d79b09fba9b43669cc3f2b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/gas-preprocessor.pl",
+      "sha": "d25fc48d41db398edd7bcb24190e43ee61eb2e4e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/jni/Android.mk",
+      "sha": "18cc2a69442f724c8cf04713b2c5234862c6db82",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/jni/Application.mk",
+      "sha": "a252a72d7297e265149536effac99e4cbb1bbd7a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/.gitignore",
+      "sha": "4e88cc3908896eaa4965883c9254402181558869",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/Makefile.test",
+      "sha": "4e1deede9c80e1dde775b0dad91f877ce61da18d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/audio_mix.c",
+      "sha": "28a7271bc3b597321f03e16054b2ef25e2e8fdd1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/audio_mixer.c",
+      "sha": "5c3780439854216a1ffb26b6e35d56f2ab8517c3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/conversion/float_to_s16.c",
+      "sha": "770981d9c1cb5293f6c2cebb1ab5254e60c01e28",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/conversion/float_to_s16_neon.S",
+      "sha": "951084ff165d670612d74a2ca1df611cc340eae1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/conversion/float_to_s16_neon.c",
+      "sha": "85f4a96529361c341d4fe91cd0610a46d6454259",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/conversion/s16_to_float.c",
+      "sha": "03a836dea669b4be9f9c11b99b052b1086fbc25a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/conversion/s16_to_float_neon.S",
+      "sha": "60602140c2c7493c41555e428fa857fc24f1da08",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/conversion/s16_to_float_neon.c",
+      "sha": "0972de951a58d32750bc6805721e2cafb742a106",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filter.c",
+      "sha": "544a9fbe2ad1047d42c00cde726d57bd2d330f40",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/BassBoost.dsp",
+      "sha": "e903e24f32184499aef21f9ea366679994956821",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/ChipTuneEnhance.dsp",
+      "sha": "41b2775f518aa9554c82fc990e1301ee4563ab57",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Chorus.dsp",
+      "sha": "f48b3c3897afb2acec1628cc7597aaf3c140ddbf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Crystalizer.dsp",
+      "sha": "f8fceb5f96f6bd762349e96e902f51ca23ed36b3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/EQ.dsp",
+      "sha": "5a69a68de974932fa9ba83e076146865781320c4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Echo.dsp",
+      "sha": "b92bdcc15ed6e24e8f228abd60ad14be646af8a8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/EchoReverb.dsp",
+      "sha": "502effe1643e3ed95af03852249d158f6247007a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/HighShelfDampen.dsp",
+      "sha": "e5a36283c75a5d8414092f6b9d3aeb513925b11b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/IIR.dsp",
+      "sha": "ecad4cfc5ba9e4e2ab28f9d09fbf718fcf770922",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/LowPassCPS.dsp",
+      "sha": "ae42e15cfd4af711b83835985ac5c17e18f35e2f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Makefile",
+      "sha": "34392e173c7fd0a480a594c7df5944ac8bd39953",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Mono.dsp",
+      "sha": "bef96cfe02bdfe9fd5e92ae99bcd2da1320d33b5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Panning.dsp",
+      "sha": "5b38f62beaa4b852d87edca04f5a0621cdcdb7b1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Phaser.dsp",
+      "sha": "effd48f65d14e6a7b7ffda713d636dc2afdf43c4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Reverb.dsp",
+      "sha": "d4af139b022c1331a106fd5a19460197b78597d5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Tremolo.dsp",
+      "sha": "90abdd7386082c9256a4621aad51b977e8a22863",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/Vibrato.dsp",
+      "sha": "0ad42a44f0838d9f7dc2c5d3622bdc4c5ee007df",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/WahWah.dsp",
+      "sha": "41adb2f2776d96b48ffa14c9bb7334c2abe03dbb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/chorus.c",
+      "sha": "bbae0d055225cbe1f85583c966c0144cd4d466b9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/configure",
+      "sha": "9e1e55d68b6be2437b0d3159d9e6a16fb3204cf4",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/crystalizer.c",
+      "sha": "0bd6c504914b8de53329ff452aeb31d80faaae73",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/echo.c",
+      "sha": "d0f27eb8fe27d94294271cfde8902bee17cf9e00",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/eq.c",
+      "sha": "e5cddd5c3f7b2d324b8729023ba2ab24a919797e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/fft/fft.c",
+      "sha": "3d63d3272c8aebec2acfb9e65eac6754be437b74",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/fft/fft.h",
+      "sha": "50c191da6f89e9adcf95ab8257f3bc3c676a3771",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/iir.c",
+      "sha": "956f01651e1f997914549d27e7de5d146bd25c7c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/link.T",
+      "sha": "bd9ad7918cf3022e5c78c424b7c92bf0411afd0a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/panning.c",
+      "sha": "e89b9ce1d33ef7d98440d34d17908aa7ace6cb23",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/phaser.c",
+      "sha": "e470e30c43dfd01fff6c21e81f03ce8016648690",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/reverb.c",
+      "sha": "ae58b2ad1f141755724dc577dd239a50a31cf673",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/tremolo.c",
+      "sha": "bf07ca30eed0c78d996a53b2d3f35cfe35b51045",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/vibrato.c",
+      "sha": "673554c873fce15ac778799f1be5750112e60fa0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/dsp_filters/wahwah.c",
+      "sha": "3d85b50c6c2b1634bfc2969ecc303b306990501d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/resampler/audio_resampler.c",
+      "sha": "884d961fb7bc7279697a4db5820eb83e0d470aba",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/resampler/drivers/nearest_resampler.c",
+      "sha": "578f589f2e259525f478e9490b0ad6179ff09ae3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/resampler/drivers/sinc_resampler.c",
+      "sha": "92819b7024d72754c8957a47aa3b38bf0cea6f9a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/audio/resampler/drivers/sinc_resampler_neon.S",
+      "sha": "c9587fd3ae5d2bb67df001f9e9135f6cccc29c10",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/cdrom/cdrom.c",
+      "sha": "339277b705c9736417b7d71c10248dec3333459a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/compat/compat_fnmatch.c",
+      "sha": "8e46ce8a3cb3ad285dc0999225c39b83da2518f0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/compat/compat_getopt.c",
+      "sha": "742cb920c93315f67f248d49aab857d0189e0017",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/compat/compat_ifaddrs.c",
+      "sha": "4a270b69dfae8cfb722479a3912b7c3986f75fb2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/compat/compat_posix_string.c",
+      "sha": "6a2f07ee4b3e404b6a3846faaf27750deec56f4f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/compat/compat_snprintf.c",
+      "sha": "d7320cc94902fa91863fa6c53099c5ca31fa930b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/compat/compat_strcasestr.c",
+      "sha": "4129dab29ad327cdd935e8439748ef40d9d9049a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/compat/compat_strl.c",
+      "sha": "317231072143a28d200c7e7f96bdedd4ca8a2122",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/compat/compat_vscprintf.c",
+      "sha": "50e9e8d7ed37d4efa88fcd0af79a58b450043ddb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/compat/fopen_utf8.c",
+      "sha": "85abb59ef9e2ebbd6288c22291866e2312de7359",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/crt/include/string.h",
+      "sha": "25fbfc4926d6d720904f66e1a26c9ce56c17ba7c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/crt/string.c",
+      "sha": "4114de11d925ab59e40c97bad1a91d7c7a6fe19e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/dynamic/dylib.c",
+      "sha": "e967ac6cfad01e3e2411ed166611232e705a2d0f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/encodings/encoding_base64.c",
+      "sha": "7f30cf9e984e2e377a89426293a0b06dc0518059",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/encodings/encoding_crc32.c",
+      "sha": "8b1f76e78791ee6a10fad2bfc263dd5d1218cd38",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/encodings/encoding_utf.c",
+      "sha": "2760824d25df53ca4f445f7839694cd49a529070",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/features/features_cpu.c",
+      "sha": "9bb11a29a314025453a8ef8969040c22cd14d3af",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/archive_file.c",
+      "sha": "519bde6a9e82d77a803f11b8ab1c74ba95801cc3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/archive_file_7z.c",
+      "sha": "013bf4262a500b9ed07a751e78c5a8365416df2c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/archive_file_zlib.c",
+      "sha": "86332655b283d1c64dca70cbed3542a33e796d22",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/config_file.c",
+      "sha": "a47276028b5d5c82de917154232cc5ba50c38d1f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/config_file_userdata.c",
+      "sha": "e0459f3df7478c61631f83d41b6d2f9c1ba2cb55",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/file_path.c",
+      "sha": "21bfe96193ad483471546e48a5946e07dca4e545",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/file_path_io.c",
+      "sha": "d8f8187c8b9d21bd226df7af17fd10f2eb7c2dc0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/nbio/nbio_intf.c",
+      "sha": "e945a3408243f66995b4fdb84240319ed25b6c6d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/nbio/nbio_linux.c",
+      "sha": "b0ae46d32b7c66a2c1ae648eda9bad574e244eb1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/nbio/nbio_orbis.c",
+      "sha": "7f0676310e0259f2275f4b6242d891616604b0c4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/nbio/nbio_stdio.c",
+      "sha": "038bb353453a1fab1bf48976b415709fa9096788",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/nbio/nbio_unixmmap.c",
+      "sha": "7a9856e72c5ae00204f5dbe553f6af1162df0f53",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/nbio/nbio_windowsmmap.c",
+      "sha": "82b1c342df87c3c13279851f0c76c65d7b5f5c96",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/file/retro_dirent.c",
+      "sha": "51f89c2e6647eab6331fc09aa1b6560296925670",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/bmp/rbmp.c",
+      "sha": "1d3f489a1e0f22d1384e3e5823ac5d1b7a6b6510",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/bmp/rbmp_encode.c",
+      "sha": "83d2001bd86b3353ce7a364a79636358997b689a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/cdfs/cdfs.c",
+      "sha": "f826dcd482d974189898963003f76e4ed59c9d77",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/image_texture.c",
+      "sha": "bfd7e78dd5aaf7e1a41fc6af4793f6dffc52461e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/image_transfer.c",
+      "sha": "0e9a9fd63fc42fa7b2cdcc525b9e014422259c5d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/jpeg/rjpeg.c",
+      "sha": "535888e8e4a12e12bde04aa55e5d4b6e2a69f8fe",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/json/jsonsax.c",
+      "sha": "649f41337044d7a23b6c64dbe36eb36c43e4c234",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/json/jsonsax_full.c",
+      "sha": "6ec0aa298d3c3346700bc98f4426c17aca2f1013",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/json/rjson.c",
+      "sha": "ef16fb9b36b4f79d0ecd5e185a32910807aaccc9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/libchdr/libchdr_bitstream.c",
+      "sha": "1a6cf73ba2669995fcbb8e073033bb1284faf0fb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/libchdr/libchdr_cdrom.c",
+      "sha": "f6876e0b7ccb875e07ff00dddf1fc6d9a8046fe7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/libchdr/libchdr_chd.c",
+      "sha": "603163c6ce412035b6b030c21f58297d4e1af2f8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/libchdr/libchdr_flac.c",
+      "sha": "dd09dc013f107d7f0d84e5b5c1cb83cf5b0e07a5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/libchdr/libchdr_flac_codec.c",
+      "sha": "3a6e669268791b20394bf7124f08714d6fce4210",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/libchdr/libchdr_huffman.c",
+      "sha": "910a6f1f06c8632079afe4a21b2a4b3e15609d9f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/libchdr/libchdr_lzma.c",
+      "sha": "660a2f2e71511e7fa8f5667beb0685ba3bf1f729",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/libchdr/libchdr_zlib.c",
+      "sha": "3623baa253c68068fca53e6de457a9cf6c37b1f4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/logiqx_dat/logiqx_dat.c",
+      "sha": "97e350b82850d5d350c0aa70b945f78bcca0e8f7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/m3u/m3u_file.c",
+      "sha": "00a3c734ccdf9bfb0726a91bc7b69966da9e0f72",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/png/rpng.c",
+      "sha": "a829d1770f84a21ae972bbfcbf5d573d09432370",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/png/rpng_encode.c",
+      "sha": "ced535cd23f052298506cb8dfc56334ac8b03d66",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/png/rpng_internal.h",
+      "sha": "9e5d78f80172c61aed78de0c08dcde35b2ed8360",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/tga/rtga.c",
+      "sha": "b1999c1157b05ff400867586463284fa2fbe15b3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/wav/rwav.c",
+      "sha": "b9ed71befddb4607a62acda53c1bfc3844d754c6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/xml/rxml.c",
+      "sha": "73daddb7f445bb470921e8ff126ac696b28656ff",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/xml/test/Makefile",
+      "sha": "021f3c0ebd462a2b9695ff544d2a683d9a36dc5b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/formats/xml/test/rxml_test.c",
+      "sha": "2bd39c2f722f01ac9a8e566aca6ddc869ba5f453",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/gfx/gl_capabilities.c",
+      "sha": "f7e4838000a413652605fcff5e0f8c4b4cb74350",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/gfx/scaler/pixconv.c",
+      "sha": "cb66c334ee67bf2a5c9cdeb37355f57b56351f94",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/gfx/scaler/scaler.c",
+      "sha": "7c3c54e0e86fc93778d65fabe075723e5b23ff90",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/gfx/scaler/scaler_filter.c",
+      "sha": "a614290d2266c1827b09a199c9ec5abe69c3bd1c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/gfx/scaler/scaler_int.c",
+      "sha": "3c659e16b0d3830c6fa21a81b1795015e41e2f09",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/glsm/glsm.c",
+      "sha": "8b08c575a6028472fa8c658a5d971e123cab5f0c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/glsym/README.md",
+      "sha": "5130194fcb64ac0bb38dee52d74f865c6079d385",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/glsym/glgen.py",
+      "sha": "8d82357fcaa36b0e1ec1e892181c474f23de1ea3",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/glsym/glsym_es2.c",
+      "sha": "b9c0706480730252220ccfcfb10bfb6bfc16f112",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/glsym/glsym_es3.c",
+      "sha": "86d46d9e71d3614740df30b066caeb133326fdc8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/glsym/glsym_gl.c",
+      "sha": "a5ce04e8e0a66f4d8f603d417d1325df50e79194",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/glsym/rglgen.c",
+      "sha": "d1c4119db65cba8ebabd2c46411ae270ac3238d6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/glsym/rglgen.py",
+      "sha": "ee43be2c8809b274e94951e607a9583a006022ab",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/glsym/xglgen.py",
+      "sha": "215ffff3bc59861ec09b75a73f12b5d849c5ae8a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/hash/lrc_hash.c",
+      "sha": "98ce13282366dba31d68aa8af0eef9052c7290d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/array/rbuf.h",
+      "sha": "deb045fbbb93e6462b9335465b324e46a4e4fe95",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/array/rhmap.h",
+      "sha": "20558f784ffaace45d7033a716ae9d89669f84cd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/audio/audio_mix.h",
+      "sha": "6a2adac1711916d2f34c7140f731225cd7982403",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/audio/audio_mixer.h",
+      "sha": "6b07bbe1e565ae940dd918b1a69a9941c936ef80",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/audio/audio_resampler.h",
+      "sha": "d728bf58d9eb956a2d443ec101b027e699b09580",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/audio/conversion/float_to_s16.h",
+      "sha": "42b9571e4f6ad60bf70345c442b370c232220409",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/audio/conversion/s16_to_float.h",
+      "sha": "188296e0764fcad0fca103d34d5d0c230c1a590e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/audio/dsp_filter.h",
+      "sha": "172c29a7535d385e8966bf502160e397b6a78604",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/boolean.h",
+      "sha": "9d0d7c129ea8de341881f0fac28cd39e5f14a5f5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/cdrom/cdrom.h",
+      "sha": "063d9aca490e1317e7f300f588710db91df2e71f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/clamping.h",
+      "sha": "d836d9899059648e2e42662bb0dc07b0a44c5747",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/apple_compat.h",
+      "sha": "bf98a5913887852ccb0ad83f106e0df6dc202fd9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/fnmatch.h",
+      "sha": "9787878448399f7ee2037178b258fb2021258f26",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/fopen_utf8.h",
+      "sha": "97d4404e2733d9748a85e5f6c9f5e905b39f6969",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/getopt.h",
+      "sha": "48603f0d22e1235341bd29cfb22a789d36ed17a8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/ifaddrs.h",
+      "sha": "2dc68487e7763d23ca61bc8786811a01e91a817a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/intrinsics.h",
+      "sha": "ac490274e827ec42144493843221655739f2c463",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/msvc.h",
+      "sha": "a4c93a59ab21cdc72bd9ba717905eeaf8b9a2cfe",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/msvc/stdint.h",
+      "sha": "7c91a6851b4b0fa9376e9fff545b0df25f9a435e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/posix_string.h",
+      "sha": "47964b2a0f43886b511e532c2f9c26168d6b02d0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/strcasestr.h",
+      "sha": "227e253e7bd1d74965432b8c042ed7981ba608b0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/strl.h",
+      "sha": "5e7a892fcb3c707cbdd7532b7457e28acba3c192",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/zconf.h",
+      "sha": "007b644e5515084560894bd90967cf77ef7868c4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/zconf.h.in",
+      "sha": "007b644e5515084560894bd90967cf77ef7868c4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/zlib.h",
+      "sha": "69840843f88d70c35b3e315471de63b204bf62ff",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/zlib/zconf.h",
+      "sha": "007b644e5515084560894bd90967cf77ef7868c4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/zlib/zconf.h.in",
+      "sha": "007b644e5515084560894bd90967cf77ef7868c4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/zlib/zlib.h",
+      "sha": "800bdf56c199a27ac946862d8ad8211035d0bd90",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/zlib/zutil.h",
+      "sha": "bc67f5a8fb1922793365a06599337ee4bd5cac63",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/compat/zutil.h",
+      "sha": "bce9a48612681c3516ff356c241ba4eddc1ef757",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/defines/cocoa_defines.h",
+      "sha": "51f7179792eceabf885c82e66c07b75636c4c0f5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/defines/d3d_defines.h",
+      "sha": "a090f4ca8d6ac969f54b038d154a7c9567eb90b6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/defines/gx_defines.h",
+      "sha": "2b6b90478821c80295c22fe60697b3c51f030999",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/defines/ps3_defines.h",
+      "sha": "6724691e436306dc7cfef767ddd2b06c232419cd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/defines/psp_defines.h",
+      "sha": "5f7b7cf08d45bc1ff837fe0528cb74b3d4edc415",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/dynamic/dylib.h",
+      "sha": "45e4c6b6deac40ab061a4a4119bf96dc83d606f7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/encodings/base64.h",
+      "sha": "11658d763fdb56ddef03eb6daa2027813091a61a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/encodings/crc32.h",
+      "sha": "5236c919466ef0f6a2c3607ac1206d446c6b0fa6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/encodings/utf.h",
+      "sha": "bea4e145d9550e167f890e023dd02abcade8d2f8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/encodings/win32.h",
+      "sha": "8104af0c67bb15df5ceec10bb5725cef8970ec2e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/fastcpy.h",
+      "sha": "7ecd460f7c7bef1014012b034620092716480efe",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/features/features_cpu.h",
+      "sha": "7ce92091c189e590a4a2221aae148f9950beede5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/file/archive_file.h",
+      "sha": "7a0a9f70655f8533ba679ef4d9c438903f8a8360",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/file/config_file.h",
+      "sha": "f3e16981989d2122aebdc436bbb4c88cfa955030",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/file/config_file_userdata.h",
+      "sha": "0490da2481d33a90b1fdeef1678b6c386ae8587a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/file/file_path.h",
+      "sha": "d559ccf389e127dd2cec1b9b3c35be84c4996faf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/file/nbio.h",
+      "sha": "cd9f13b968771aea6f14c072b550f663df0c3825",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/filters.h",
+      "sha": "be186acf90bdda1dbe6329582a450a213a133b49",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/cdfs.h",
+      "sha": "9fba88ce892e736b9d1f9e0af9158c87bae11f8b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/image.h",
+      "sha": "70e5842204fcd6ce58639477af134fd6bbdeb562",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/jsonsax.h",
+      "sha": "de1bdc1eeb3cb470590cea3f50d6f7d832c227d7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/jsonsax_full.h",
+      "sha": "b89798e3c634ef2cd4fab49441331c0ba0edc550",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/logiqx_dat.h",
+      "sha": "fc7b64a71ffc35cf8fdd3a1ae3c04d5b1490dbf9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/m3u_file.h",
+      "sha": "83a1625c1a2a1e83242e23f3c8bd855e669ac86f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/rbmp.h",
+      "sha": "6e20df005d3eb8e6ad593f27bf91082420b25945",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/rjpeg.h",
+      "sha": "18d3568bd6b7dafd27376e5c11a78a71d6dac781",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/rjson.h",
+      "sha": "1a5839753977bdf8909cdf104954e8a73326dadf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/rpng.h",
+      "sha": "d855658b3ac00f5880e378c7b1c3bc2ba49f7186",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/rtga.h",
+      "sha": "330e47133f1a2e345726348dfaf0b35b94c162de",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/rwav.h",
+      "sha": "e5379da0afd52c74d481230d89197df5a3d96948",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/formats/rxml.h",
+      "sha": "e3f1c9a5f9e4b3d8d17f541f3d1b3242c9de509c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/gl_capabilities.h",
+      "sha": "fc6c17ce46bb60ef8b60e36c51fd7d00121b22a8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/math/matrix_3x3.h",
+      "sha": "2e0bcf546514080f79ab58f99a547d37a1fc237d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/math/matrix_4x4.h",
+      "sha": "5b9a4cdb79ed3ea624e16f510580aff0e80a87b3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/math/vector_2.h",
+      "sha": "6efbf2818e32f710b04889fb5bf4056c4761aefb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/math/vector_3.h",
+      "sha": "c4c9bd2acf44dd0dc90c56dab323828cf0b962a2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/math/vector_4.h",
+      "sha": "000f279b6ed40e8faa008bcedd39fdd6618a269c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/scaler/filter.h",
+      "sha": "99fd2107690a300b00fc37179475b9574bf44b4c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/scaler/pixconv.h",
+      "sha": "60d6e4692ca769ffe6fbb8cd7b8893755800f482",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/scaler/scaler.h",
+      "sha": "287d84d40ccd3eca6181a404b896a96f5735b21b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/scaler/scaler_int.h",
+      "sha": "ad9e2fb761e6b2fe8701598a8a92ad5f8e49a6eb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/gfx/video_frame.h",
+      "sha": "05ba3f7b497a08181e127a52067d57d78577ebd8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsm/glsm.h",
+      "sha": "b95e217733e80031fbb4647889e293f1a8c6820e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsm/glsmsym.h",
+      "sha": "3c9d3bd9a63fd7b4af264813e7688a32002b542a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsym/glsym.h",
+      "sha": "b004036c36f3f23466945a2b8517d340f37b2f34",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsym/glsym_es2.h",
+      "sha": "666d84dd29835801c820cb73dc4088d545ebfd49",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsym/glsym_es3.h",
+      "sha": "9ffd1506446bf3383fdababbea5570ff20da0cf7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsym/glsym_gl.h",
+      "sha": "a4e76a2761b6deafe41e344c5ff32943fe6ac507",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsym/rglgen.h",
+      "sha": "503223f13577da539d09f0e8754cd5e0b887cdc8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsym/rglgen_headers.h",
+      "sha": "7b44bef8fbd39ccb49350e2f0ceea8a164ba508d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsym/rglgen_private_headers.h",
+      "sha": "2b5e520cf7b82fa6de86b54144e8f99aedfa43b1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsym/switch/nx_gl.h",
+      "sha": "f4f37c07d93d86d6dbe2cfdee3aee0475ec88ee5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/glsym/switch/nx_glsym.h",
+      "sha": "ce112234c8acc530d8a9fadb1bac4d46b5e97eb6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/libco.h",
+      "sha": "177721a3a893aff74bad6057a39cfb22053bc4e1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/libretro.h",
+      "sha": "4bd3f2f0c7f209aca49937fb5ab7deba5f406fc7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/libretro_d3d.h",
+      "sha": "78f36a5a012211dff7ed6c8102b5b6529342fbbd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/libretro_dspfilter.h",
+      "sha": "27dd3c7de7f89d7a3f3bdcabd26ff0d87357fb36",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/libretro_gskit_ps2.h",
+      "sha": "033bb1f68175faae3a62f4c86160dc0218d7105d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/libretro_vulkan.h",
+      "sha": "d766d68e3917e1db7c4960e791a0d9a6dce4002e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/lists/dir_list.h",
+      "sha": "4c489781139c5301d0904d51768ece46daf9a03d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/lists/file_list.h",
+      "sha": "1b16572d55a268a709b8fbc8c19ec038bd0d06a7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/lists/linked_list.h",
+      "sha": "fc93ba5f77f7a760dceba8cd25fb2d355127ed49",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/lists/nested_list.h",
+      "sha": "be6ca6807d1511a66c4c3d1b37ab94465a839095",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/lists/string_list.h",
+      "sha": "82767713b8e943394970b4c2067b98c517dd8a77",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/lrc_hash.h",
+      "sha": "581c6d7ccaae354752df137e1d6df894202db5db",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/math/complex.h",
+      "sha": "c7f34d468a7d41c7e6f0a229a23180843e08ca5a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/math/float_minmax.h",
+      "sha": "bfd2daec3ab4d15e87154aa3e6a13f950f9ab279",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/math/fxp.h",
+      "sha": "895f1dcb187ef56977d9ccd2018e04b7e5fc9700",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/media/media_detect_cd.h",
+      "sha": "6d8194fc2ef35b5fc8e9f0addafa1dc4f4570639",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/memalign.h",
+      "sha": "59ffbd7439b6768f419e0da64dae7e8afc2c2565",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/memmap.h",
+      "sha": "88978777c6fe1a8702ead2852ffe285331a8b86e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/net/net_compat.h",
+      "sha": "7387596eb807aa9211866df14342086000402483",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/net/net_http.h",
+      "sha": "4b376653c36faad9802be5ba88be890f068b19a6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/net/net_http_parse.h",
+      "sha": "ce261a9783cd9e1b2b68b200525980fe25c9bae9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/net/net_ifinfo.h",
+      "sha": "3bf5412ffb465d51b7d0c5a3483935348e9c8458",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/net/net_natt.h",
+      "sha": "8634dc3e733aeb2e6381f656c4ec552723931a12",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/net/net_socket.h",
+      "sha": "2bf0b33378ac2d111f5efc34bd43c03b456cfa11",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/net/net_socket_ssl.h",
+      "sha": "57e2627ed6f350ccc4baee2774f850fab2d9a1a2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/playlists/label_sanitization.h",
+      "sha": "514e936d137f7d89fac3935a72f1533ac64811b3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/queues/fifo_queue.h",
+      "sha": "7a27b0434e44323f05c7d5cadcc4dc4fc6012d05",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/queues/generic_queue.h",
+      "sha": "698d7b65ace0dfdbfcaf06a4ce45e8365fcfe558",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/queues/message_queue.h",
+      "sha": "d79c064604b58a29bf0c949ff1cd81892f3d1553",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/queues/task_queue.h",
+      "sha": "c91d4a73caa42d11add541ec94caeb8174a16409",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_assert.h",
+      "sha": "79dbb32e062a574ff62978d01e7c1e45922a5b1f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_common.h",
+      "sha": "a715a28c40df94fd9bd3b38145efedf6eef2eb49",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_common_api.h",
+      "sha": "0f68b7d98ec981925ed6601f55dca4bbba9f3daa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_dirent.h",
+      "sha": "d4af7e27d05996ffc674756e5840832083fd8e23",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_endianness.h",
+      "sha": "aefffef802a9dccf5616e9b8ba3306a1313240ca",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_environment.h",
+      "sha": "1389eb5c03c00c07df2f0063b9d2cdb4968248cd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_inline.h",
+      "sha": "b27d6dd6d48d44db3eca2d449352dd7d831da72e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_math.h",
+      "sha": "d1cb86294d32803d1febd65bd7fceb8f78e44c49",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_miscellaneous.h",
+      "sha": "bd71c916c191086b5c3293b374d9cb680464a321",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_stat.h",
+      "sha": "a6d53abfb722c32596b28c215bd478d93d050487",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/retro_timers.h",
+      "sha": "e5f74d02db3b9464bde1a040ca52be59bc2ca9aa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/rthreads/async_job.h",
+      "sha": "aa081d76b85f928d188d7abede00c5d6bd3682bb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/rthreads/rthreads.h",
+      "sha": "e4460a1742d27582af1680ad95a589daaf9792cb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/rthreads/tpool.h",
+      "sha": "6f60f375877efaeae49953ad16c212fac86b510e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/streams/chd_stream.h",
+      "sha": "83c97acd7c573932d9f31a973b2566f95659760b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/streams/file_stream.h",
+      "sha": "5276f87a2d8a93dd68d9395cbb28677f31a4174b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/streams/file_stream_transforms.h",
+      "sha": "327e2184cba900bd893ed7c1367dcd5a3ea60e0d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/streams/interface_stream.h",
+      "sha": "2070cc0724cbca8c7f8ec5c4a8e47911827b9501",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/streams/memory_stream.h",
+      "sha": "2c6f3fcd68800b3da21fcc41eec78afe1186ef38",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/streams/rzip_stream.h",
+      "sha": "0dcc7f259459424dee510fdb674a04d8e6c6c48f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/streams/stdin_stream.h",
+      "sha": "4dd35460e740b063d4a51b85949da448d785b0e5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/streams/trans_stream.h",
+      "sha": "79c0570734e053845ca1cf62ed63c34bbde6c164",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/string/stdstring.h",
+      "sha": "2b6ad2e50eb580cb435bbb14f34ed003f1885fa9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/time/rtime.h",
+      "sha": "7629c1eab367e5592ae9ba72e3b710220cdb04f2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/utils/md5.h",
+      "sha": "caf160bce1c96a149d67aec534875d3cce925564",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/vfs/vfs.h",
+      "sha": "5366f3340c5932998e992fe78120c7fa683abb6e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/vfs/vfs_implementation.h",
+      "sha": "c7d6bb0330423a3d11ed050f14a68eeee25c7ef3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/vfs/vfs_implementation_cdrom.h",
+      "sha": "f809963f4f5b0415d865493b44b60094b5308c56",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/include/vulkan/vulkan_symbol_wrapper.h",
+      "sha": "4b1ded0d4e034690a9cd857332bbe7c58ab66d1b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/aarch64.c",
+      "sha": "eef31a3f6eaca5a44e9f6d816e07fd4bbb06fe5a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/amd64.c",
+      "sha": "124c3197616cb69c52de0c098971993c962b1019",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/armeabi.c",
+      "sha": "3f0ea1a30c55f04a4600a54dd4e714de66655788",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/fiber.c",
+      "sha": "9e630894fa17d9c1398f0c4e478ce631d20092ff",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/genode.cpp",
+      "sha": "2f2bdac52a6d0fbd90aede76342535dfac106362",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/libco.c",
+      "sha": "44a65d528f9f1e67184df2d5f5e6823d76ceda5f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/ppc.c",
+      "sha": "391f7218e8825a505dfa9ccb3dbc3569f9750de1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/ps2.c",
+      "sha": "65a9c098649c12d0111296d59af9760589bbe0d5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/psp1.c",
+      "sha": "75a71c22e79d7bb8f169426a7b5212949f2b802b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/psp2.c",
+      "sha": "d45568992d0044904cf6e26998c1830f4e7ac142",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/scefiber.c",
+      "sha": "11f521d607e180703c22ba5122a0155d533f2c62",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/sjlj.c",
+      "sha": "bb6513675b8de196e2aeeb501f170319c52de452",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/ucontext.c",
+      "sha": "3e21816023bba55672538f95e38da1ed8f68bf08",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/libco/x86.c",
+      "sha": "1a1d01d0d8b32521fe2f85fae134be53209a004f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/lists/dir_list.c",
+      "sha": "22cbb02cd1fb2cfd396e3513135338de13287d41",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/lists/file_list.c",
+      "sha": "6a8a12da473890d7ec71c243e6bec9a92f70cda8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/lists/linked_list.c",
+      "sha": "fce754d5ebd149e90b317083b2ea59bbecb5d970",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/lists/nested_list.c",
+      "sha": "a57858cfa92618d798480c8d10d03ea3944b4bc8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/lists/string_list.c",
+      "sha": "0df12d7a18950bced5353a7e53538619c90a14d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/lists/vector_list.c",
+      "sha": "063c57126feb62eff336607d2ddc5214560b99bd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/media/media_detect_cd.c",
+      "sha": "6985fc7268535d6d5deb16d1fdfd946af3395c37",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/memmap/memalign.c",
+      "sha": "14eaeffdbd5a12f58098c2ea394f88b710d282c5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/memmap/memmap.c",
+      "sha": "e84e0875d5353b3e336ed9bbec52c310c0bfc758",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/net/net_compat.c",
+      "sha": "8b9e183e46d71bf86e87f7ebddd0044cf73e149c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/net/net_http.c",
+      "sha": "261708e85be0ed38908a4ff8a3c5dd725b8c7ae0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/net/net_http_parse.c",
+      "sha": "491786359519a07b579d97f851599e34457061da",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/net/net_ifinfo.c",
+      "sha": "8b475892a3dc8ba3267a77d5f35aa3ee89606707",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/net/net_natt.c",
+      "sha": "a345af98dcd8be282a4abf8029dbd325eff6c70a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/net/net_socket.c",
+      "sha": "04b01ade4c262ad4faa22e887d198dd33c4ad75c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/net/net_socket_ssl_bear.c",
+      "sha": "05d8b574531c0cc94d649acc9a8263a276ee6b9e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/net/net_socket_ssl_mbed.c",
+      "sha": "89f751d6679c3345aa8b1f77cf0c9eaaf4043676",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/playlists/label_sanitization.c",
+      "sha": "43595175b3a2c233340f9e4cbb43db7d0bde28c0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/queues/fifo_queue.c",
+      "sha": "7e3849f4cef4de20670538e50d85c78f31674c80",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/queues/generic_queue.c",
+      "sha": "f8e5c3d39fc2e0a9ca66f4a10a088cda0c8633af",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/queues/message_queue.c",
+      "sha": "13bf45be9b4e615591aa9c40d9727937287a019d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/queues/task_queue.c",
+      "sha": "9bf680c7c2d5d8a6c60928e2d1932fee2dbeaccc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/rthreads/ctr_pthread.h",
+      "sha": "d5351407750e49ef2e41e1172a19a8c34a56683f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/rthreads/gx_pthread.h",
+      "sha": "86b287d59334cfab531d0006ce4197d8cdc9e824",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/rthreads/psp_pthread.h",
+      "sha": "a1571863fd174c421405719914291893fb1353e9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/rthreads/rthreads.c",
+      "sha": "39426515325ffde53d94ce7299292c73647fec44",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/rthreads/tpool.c",
+      "sha": "1e091a970b3d88586240d706bfa815b444093100",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/rthreads/wiiu_pthread.h",
+      "sha": "fa9ec81701d13e7ac273c572239e203d2be435e1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/rthreads/xenon_sdl_threads.c",
+      "sha": "186f9ecbd6f39c6c546025004ff425e6d414d18b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/compat/fnmatch/Makefile",
+      "sha": "66d741ad9c5bbda3357180437fe09d4d2d573402",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/compat/fnmatch/compat_fnmatch_test.c",
+      "sha": "42c33667c0a6323d116a00f3eff26198db59f303",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/compat/snprintf/Makefile",
+      "sha": "9a8294a10fd55902aa0c96d37b8116f448ff025c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/compat/snprintf/snprintf_test.c",
+      "sha": "f8558c3827207abe97e3b25041ac85a88e987ec9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/compat/strl/Makefile",
+      "sha": "7b4c59f560ea6381c66b725aee2e125f1303cbdf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/compat/strl/strl_test.c",
+      "sha": "72ef5322362a7298f90cfc917f1015dce1ecc98c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/README.md",
+      "sha": "7406f30cda7f963ad1c4431ef30b1c9f34efb3a4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_categories/conversion_scripts/core_option_regex.py",
+      "sha": "93916da466ca2fc041c639a495a4f3808fd7131b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_categories/conversion_scripts/v1_to_v2_converter.py",
+      "sha": "c32f76077e760bd8260326f0c8eb7701f3e8384e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_categories/libretro_core_options.h",
+      "sha": "f20c8977e301642ef699f3a98d734deeb8b58268",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_categories/libretro_core_options_intl.h",
+      "sha": "0eaf762fb700ebfa4b69417501df917fab5334e2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_default/libretro_core_options.h",
+      "sha": "872e9e3f49dfbc438f05678c8b895f4c3185c03b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_default/libretro_core_options_intl.h",
+      "sha": "52887882b5bfce452c2f5cf921a9858c72d0e488",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_hide_option/libretro_core_options.h",
+      "sha": "fda894121717f7a4870ca8bfe7980f29cddb51cc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_hide_option/libretro_core_options_intl.h",
+      "sha": "52887882b5bfce452c2f5cf921a9858c72d0e488",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_translation/libretro_core_options.h",
+      "sha": "01680b484ae94b63581c4b7236acabcc398dcebc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/core_options/example_translation/libretro_core_options_intl.h",
+      "sha": "521c8f4798958c9b5a3cea6e4d29bd5d3899dcd6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/file/config_file/Makefile",
+      "sha": "d4a605f650af0e7e1cb6daa7aefd3c1012f1496a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/file/config_file/config_file_test.c",
+      "sha": "869940676de5d007b45a431e74f1cf3baa7f8e3a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/file/nbio/Makefile",
+      "sha": "c0a9021562301f193aeda85b976b46877dccba93",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/file/nbio/nbio_test.c",
+      "sha": "dbb3cf3f61817d74741b0f6d61d3adfb1dab108f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/formats/png/Makefile",
+      "sha": "1a4bbba687777d1b7e1a39f11d150ecc87d47fce",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/formats/png/rpng_test.c",
+      "sha": "066a7998d71e1e0a49e071338d53dd4463063b7d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/formats/xml/Makefile",
+      "sha": "f311f5db822f8bb8f548aaf7adfbfe85f3e404fe",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/formats/xml/rxml_test.c",
+      "sha": "ed1ec8be4919fff733cf697b33c200c71e065cd1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/net/Makefile",
+      "sha": "6c523d5e66585dab3dd85a1b0c6a2ff8f1971b91",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/net/http_test",
+      "sha": "bcdeb816d86a04d0910bba779811856fe6fed752",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/net/net_http_parse_test.c",
+      "sha": "014b89fe8898397b16e5bf43a521483bcd40dcab",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/net/net_http_test.c",
+      "sha": "48e0354aa65cc4f1c8bfed388e556fd68392b181",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/net/net_ifinfo",
+      "sha": "0b8dc0ee7c6019694ea568a8f4330ef3b1c41f30",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/net/net_ifinfo_test.c",
+      "sha": "3705209f02bed03cbb994a63527b83ec3a7d2a5e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/net/udp-test.c",
+      "sha": "3366cf55cca070e43093380b7431845ce6530395",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/streams/rzip/Makefile",
+      "sha": "2d5d1804f6985b612978da2dcba8fbf1c134ed12",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/streams/rzip/rzip.c",
+      "sha": "66eb3a4b5c46509cc358c3a557df26c9681f54f0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/utils/Makefile",
+      "sha": "f69bc92fd6738f44ed11ae1bac9e0a1e51e773a9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/utils/crc32.c",
+      "sha": "786fed710f789cd62fcc634e97130d819dee79d7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/utils/md5_test.c",
+      "sha": "3081f57935aab2b5bb0cd1173173430e890ff488",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/samples/utils/sha1_main.c",
+      "sha": "58745fac9a81cdafd3ea3d58563e4bab2f7d44bf",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/chd_stream.c",
+      "sha": "6d934eac50c66d551361e28916231b003bcac602",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/file_stream.c",
+      "sha": "2ac5dbb83f2829f11d634c6f325a29356a3274be",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/file_stream_transforms.c",
+      "sha": "cc6965f7b1691c0525270cb7db8b4acc75e6e45a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/interface_stream.c",
+      "sha": "3852801cb743832a3b6464d0f65ef472a20ab469",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/memory_stream.c",
+      "sha": "2aa1c8081b5aa8344e0defac729b2153722f90eb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/rzip_stream.c",
+      "sha": "0dccdb664357bc4ed4d7b61c4fd6b52bace878a0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/stdin_stream.c",
+      "sha": "80f6e9abd5ac15613c9d4c3f904f3f67640fa5b4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/trans_stream.c",
+      "sha": "59ebb52d868fd75a306263a15b16082d102ec63b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/trans_stream_pipe.c",
+      "sha": "76f8b16f1ec6b2a20a8d56c5d30f6e33c46aa309",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/streams/trans_stream_zlib.c",
+      "sha": "e5d1a4af7872ca89035d988f06aaf72f8c8299d0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/string/stdstring.c",
+      "sha": "d637988076c468024601a8bc3131c9560a4fa514",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/test/hash/test_hash.c",
+      "sha": "60654867567009e57ca87a7e674f63ad0e18f5ce",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/test/lists/test_linked_list.c",
+      "sha": "5a3b1d4c392b455bb102df4643e0ee13364282df",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/test/queues/test_generic_queue.c",
+      "sha": "3fe5f0c938fc1005fb3ecd95986382456d54de04",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/test/string/test_stdstring.c",
+      "sha": "cba443bcd6709ce680072ec059ca2446061e66ae",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/test/utils/test_utils.c",
+      "sha": "cddc90a6696806a6dac9949550a388d87bba0762",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/time/rtime.c",
+      "sha": "d66c228fbca2294ca3d7adbc234a45627dbc3209",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/utils/debugbreak/debugbreak.c",
+      "sha": "230812082776fbd3be585c06f04eb986ddf33a55",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/utils/djb2.c",
+      "sha": "d70f2c81b49ced7c9436454d91b903443ed2b4e4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/utils/md5.c",
+      "sha": "5deb03ce5bc72a079279fdab80c2a1478ebc183d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/utils/sha1.c",
+      "sha": "3c743cb85710d17213cabc9632985385abf9aaa4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/vfs/vfs_implementation.c",
+      "sha": "7a24a95e86d1f06d96cd86021db3f7e97ff59e2c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/vfs/vfs_implementation_cdrom.c",
+      "sha": "093cd9cc02e706f6e497df9e964a9e10462047aa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/vfs/vfs_implementation_uwp.cpp",
+      "sha": "3f844c842fe156d6e72ef42c7d9facef9f5647c0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro-common/vulkan/vulkan_symbol_wrapper.c",
+      "sha": "7fe13ea8b9989227393c117ea5ea3a86d7d34613",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro.c",
+      "sha": "a5c771fb61879be6fb909c496decbf7230cf1e6d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro_core_options.h",
+      "sha": "d62b525883be02c91b29467010ac7452d3638fc7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/libretro_core_options_intl.h",
+      "sha": "bdd3927cdea69faeeda8bfe2aa658c1ab416803b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/link.T",
+      "sha": "b0c262db9ef3ff0d4510b79b211251b486a08b5d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/libretro/yabause_griffin.c",
+      "sha": "343c35d9cfa57034a186e9901561e07990bccca7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/logo.bmp",
+      "sha": "5fc521042ab20d3fe214a9764f852ae721813205",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/logo.ico",
+      "sha": "1318f64648df50f785d4bef25f9950846ae7ef01",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/logo.png",
+      "sha": "bfa6208a0c49c92d1a7bbec6fc3be334dcba8a9c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/logo.svg",
+      "sha": "68062d74e2be9c2c9c33dcedd4b0514f3947db24",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/m68kc68k.c",
+      "sha": "9774b4975a0cf9c50dec77f13e957836b1585a9f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/m68kc68k.h",
+      "sha": "a1797159184f008f0c821efd8e5a9011aa895183",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/m68kcore.c",
+      "sha": "3bcfbd376469d201580cd2fe4310664f8ac97d19",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/m68kcore.h",
+      "sha": "9bb7bb336a45641895e625e0c8f2e0e43de06cf8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/m68kd.c",
+      "sha": "bf3b538d16dcd62f838def6ec672151213bca3e7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/m68kd.h",
+      "sha": "16383e901ebabbef152e2d282a2beeb61d44f61b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/m68kmusashi.c",
+      "sha": "be8eb5b8008ad879daf1cc3fdeecf31ae2b56e87",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/m68kmusashi.h",
+      "sha": "5a5cc87aa89743b65304169bebb5f58096ae2e21",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/m68kq68.c",
+      "sha": "c5d12f3fe2ec7a99f21679191eebb2001d87d8eb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/macjoy.c",
+      "sha": "0d202a50aeaeb9ed90a58349f816023272587952",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/macjoy.h",
+      "sha": "837296185a99a627ba0c0d4d13bdbafa1f3fb39f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/memory.c",
+      "sha": "438a1060ae277b8e14e89b59fc01d70b85d17b5d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/memory.h",
+      "sha": "1f6ad23b171b8565709f4f23dbe3c23452f6083d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/movie.c",
+      "sha": "5d896c5af04095965044560308729d2d5caf3fb8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/movie.h",
+      "sha": "336ae03ac8b5bb9a3dd9c999a015efa15a9154b0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/mpeg_card.c",
+      "sha": "47b785251156903a97006c54c88ef7de6b86d794",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/mpeg_card.h",
+      "sha": "93085c1b8cc6fcfc76b31f9f38ed7b853c258bd2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/CMakeLists.txt",
+      "sha": "d1df1b2b92b0a32ef4b7ebdfc38209745ac123bc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68k.h",
+      "sha": "e2f0b273f64eca7efb10de857f77a4cd20b3b0b1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68k_in.c",
+      "sha": "5533fb490b3f53960cccafbee230f2c0adcfea16",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kconf.h",
+      "sha": "fe95d0d54587f764f8179dd54bf47e0c13221c3a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kcpu.c",
+      "sha": "a05db7306226840276837eaf5966f707fdc2638f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kcpu.h",
+      "sha": "0617292fce7dbef5a4ef185ce9d9f883eaca6f2e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kdasm.c",
+      "sha": "146da471aaca5b3f50a08cbc39a69946a10aa85a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kmake.c",
+      "sha": "4fdc41707109accd7fc62814e03b1b4728969276",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kopac.c",
+      "sha": "3bdacfdc81aacd69b27b4410125f70338470318f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kopdm.c",
+      "sha": "7b15722edcbb577dd72db147f92bbb874b5dc71c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kopnz.c",
+      "sha": "03c8d69829c9cde6a49e8376f630e2a5d486f6ef",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kops.c",
+      "sha": "5072240a82b4c7215981955bc45a46d345eef7f1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/m68kops.h",
+      "sha": "8524d2fe6216bbd0edf5ce33e58713720caf29b9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/musashi/readme.txt",
+      "sha": "adf993398f6b4c9a70005aaf0bc667e68055284c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/netlink.c",
+      "sha": "1c54eeb6aad32dd9426bf133b67ea9a1057446c2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/netlink.h",
+      "sha": "102e2ef57aba331cc516812b81e38b333ebbc4d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/osdcore.c",
+      "sha": "8306a4ffb527b4bc6c9d71fe3d89a851908b127c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/osdcore.h",
+      "sha": "ad519244f31f6a074fa3b1f49ee0ccc8ea886a6a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/perdx.c",
+      "sha": "5ec4762a33b72d4dbee20ca00a4b4d777ba99907",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/perdx.h",
+      "sha": "2cdde9054168f3ca2108c071e44632c70f26157d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/peripheral.c",
+      "sha": "6c3b058cee58bf7e4729646a706f041ca66f589f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/peripheral.h",
+      "sha": "a607fa49d35034f7a0e9633c499b262c035956f8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/perlinuxjoy.c",
+      "sha": "abe4b06247e6ab22607ce7252212b3d5ff661d67",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/perlinuxjoy.h",
+      "sha": "282eacbab4fd664feff8d288af50560fa848465d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/permacjoy.c",
+      "sha": "bcf980baa2e858c49b03a4816a1a831c9f7e9ef8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/permacjoy.h",
+      "sha": "91e11591fd3c15137045ab295c25759847305d23",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/persdljoy.c",
+      "sha": "258d0efb1e5cd187d79e50a71bb983d423f9c8e9",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/persdljoy.h",
+      "sha": "0a4aecc3361489ca942f61f230ee10d50cbe197e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/CMakeLists.txt",
+      "sha": "493ecac7f1c8aa8f3eec4134e1cea9db57ec191c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/License.txt",
+      "sha": "cf64d0c0c462726b0e488353f0c2beb9c0bc4cc6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/AArch32Assembler.h",
+      "sha": "004ef37f32d171f08d5e46f039bba8f6da7fa8d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/AArch64Assembler.h",
+      "sha": "51ab57a41aca30c3282059a47c77f6ef1a8b80d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/ArrayStack.h",
+      "sha": "331137efeb5485898276f0f3fc31dfa2e73b9ec2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/BitManip.h",
+      "sha": "339188b0ffc1f7bf9c456d2cb30aa1fa1f71ef0f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/CoffDefs.h",
+      "sha": "e879150e75e7f19c60f9e63b2f1e7f223940aaa9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/CoffObjectFile.h",
+      "sha": "17d4b0af9f3a5d1f9c24616eea1943fad72d3e4c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter.h",
+      "sha": "eea854d942edfb70bcc2150faaea0253faab6f23",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_CodeGen.h",
+      "sha": "9acaa6909020e451930a8123b05dbc3707755f2c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_CodeGenFactory.h",
+      "sha": "a50d356d76f052c49d6b6c32cc818c454d461be9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_CodeGen_AArch32.h",
+      "sha": "a3c586cd612cc0b4a9d2fa2bb442be4dc11460b3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_CodeGen_AArch64.h",
+      "sha": "757ee5fb792f3c41d709a66a3c2ac77a03c92884",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_CodeGen_x86.h",
+      "sha": "08a68f774c56e38a2ae4992976afdcf31a39ba59",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_CodeGen_x86_32.h",
+      "sha": "015427c1582cac5bc8330109f10608bdce1b1d86",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_CodeGen_x86_64.h",
+      "sha": "34c347ef61242bcd6f4d6e93fd363e1f7df4bda5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_Statement.h",
+      "sha": "20b694b85ba723756d48d01852245e620a284b7e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_Symbol.h",
+      "sha": "0c029b9ec6d62ab6c80e8d1f9241b05adb065cad",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_SymbolRef.h",
+      "sha": "07d14865bf14191841a53e11ef80e1501028dbee",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Jitter_SymbolTable.h",
+      "sha": "51978cc5b3c04cfd2f8cbeb1e082853bf24fee35",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/MachoDefs.h",
+      "sha": "23cc48b605e75ac82674db6f52e3398a5c271a1a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/MachoObjectFile.h",
+      "sha": "c1a99d04974cf1d7203ef0f9890bbe666f20e03e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/MemStream.h",
+      "sha": "2c3a86c890b70d12f323cd7c8098462fb488d3f9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/MemoryFunction.h",
+      "sha": "a15a08c9259ce4c86d98e59b86d7c566a9645a58",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/ObjectFile.h",
+      "sha": "a71f4482194a322eb264af59595a4d14c81ed2fe",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/PtrMacro.h",
+      "sha": "ae6263b247c6afd9837fa794ae9a2e5200848904",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Stream.h",
+      "sha": "869c3e1571f8c4f998207485df4e75f033ffffb9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/Types.h",
+      "sha": "52afc375bf4a76f73b55560342420edc1a4c69ee",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/X86Assembler.h",
+      "sha": "cc2d91a03e1aad74fea018698751e3d9b43625ff",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/alloca_def.h",
+      "sha": "4488c0526fd65b643786057d638e49c2b78d675b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/offsetof_def.h",
+      "sha": "fd2d4f5a9b29142d2169b9464e5bc889b1e4b6c8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/include/placeholder_def.h",
+      "sha": "120c898b8b8b784b292f5ac1d3be5c54f665b931",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/AArch32Assembler.cpp",
+      "sha": "e7d36fe98f85b988ddf32ac4191d8e17f16baf13",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/AArch64Assembler.cpp",
+      "sha": "c1b5af56b90b702a3512e318a715d0c61fb868de",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/CoffObjectFile.cpp",
+      "sha": "0f25db74e7a5d383ea727f1661449df1a8255b6a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter.cpp",
+      "sha": "fd372732c938020c1c3d83106e197f960d9d93f0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen.cpp",
+      "sha": "ed7e0cdfd8fd431d1101cdcec5657ddcc78312b9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGenFactory.cpp",
+      "sha": "c3c1d6d620adf3b4cdf74d92732503a78df64d2d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_AArch32.cpp",
+      "sha": "d66381c17fb4a4f6f9c7cc5e005e122b9393b76b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_AArch32_64.cpp",
+      "sha": "5a8befe6a5c0ac5039589ba5dad909c9007c3c77",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_AArch32_Div.h",
+      "sha": "1b4ed5b056fe28e5027af4263c3d2c6585db61d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_AArch32_Fpu.cpp",
+      "sha": "8f3ee6a8a4ad6af180f7f827dbfc0a2ef8f21d26",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_AArch32_Md.cpp",
+      "sha": "154e87a52c75f80cac12bfc23c058c56f89883fd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_AArch64.cpp",
+      "sha": "32a6d19a9f9db65d2b5da47b647fd5f8eab35e45",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_AArch64_64.cpp",
+      "sha": "9b0dd8471c80fba9b10f519d764c01a03d24eaa8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_AArch64_Fpu.cpp",
+      "sha": "5e3e0c23ae06a36259f295f0b4a21a3cd4d5ed5c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_AArch64_Md.cpp",
+      "sha": "b402241b9b9e4520f0e659bad5588a648f36fe1b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_x86.cpp",
+      "sha": "a141508f99d91fb7341ad28ff9ae9c5c72978566",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_x86_32.cpp",
+      "sha": "ed7e7e0377b3676650b47b0f5195aec8f4e37f2c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_x86_64.cpp",
+      "sha": "8c57a663b825002a1d5bf137c784d8e18eaefca4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_x86_Alu.h",
+      "sha": "3e897cba5e6ec49bb9d9bc18d5f2e7d2d433dafd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_x86_Div.h",
+      "sha": "a27b79ce3d773e611da20fceeea5b798263f9b4b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_x86_Fpu.cpp",
+      "sha": "5c24de589e4497e24b0041892b50d1f36056922c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_x86_Md.cpp",
+      "sha": "d75cb6c864f2f5d0edaa3fc0ae50361f2b27faae",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_x86_Mul.h",
+      "sha": "60541db38c7f8b6130a33ab8236cd6b4717ebc46",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_CodeGen_x86_Shift.h",
+      "sha": "aa3d8fdfa53bb62927b64131ffc037591df78652",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_Optimize.cpp",
+      "sha": "45deebb771f37a3c30145b8339a27cb1135df38f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_RegAlloc.cpp",
+      "sha": "0dd62cfcf8c59bd94982c691f7d346d8d2c00010",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_Statement.cpp",
+      "sha": "d5474bbe6440fb4f1e48958094cc39ff002eb8c8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Jitter_SymbolTable.cpp",
+      "sha": "5f7fffcd1ed903e0f149dfa3fc75806e4e34cf61",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/MachoObjectFile.cpp",
+      "sha": "dccf9244ddb6a6386929f626869100b8c800cb0d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/MemStream.cpp",
+      "sha": "dbbbdcff5e7904efd5c09682dec4bcc1a0372d26",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/MemoryFunction.cpp",
+      "sha": "a6ae2fe27fc8973afda95380c4144807aa215858",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/ObjectFile.cpp",
+      "sha": "f828b77f572e1f081d7dcf06b3225e6726fc4f24",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/Stream.cpp",
+      "sha": "e7f56d83110c5a72c7c19c87d77851e9b0b6dd34",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/X86Assembler.cpp",
+      "sha": "bb3372f1fb947c9316b40d489e841bb3aeeb7da9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/X86Assembler_Fpu.cpp",
+      "sha": "50003d63909c49f216663f4f1ecdee3aa4d6bff6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/play/src/X86Assembler_Sse.cpp",
+      "sha": "888b79ad9d0a84ef19b09f1dcfb6b56f2651f7ca",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/profile.c",
+      "sha": "5b5ae6f43dcec98f829de4168f153bdb3cc771c6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/profile.h",
+      "sha": "c89529f39ceece21b6e7591026ea34ae0846d5c1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-const.h",
+      "sha": "9de141f17585367179d623dca5996fa0dcd21f0b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-core.c",
+      "sha": "b3dc4a8bd7e041f3c42a3e483bfaf29f7ba60666",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-disasm.c",
+      "sha": "9aab2ffcf4727b46d9054c72154df1d0b14dc929",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-internal.h",
+      "sha": "48db390df79d3d957c2aa48e51ebf439e599b368",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-jit-psp.S",
+      "sha": "b6a72043202725942be649168f92e7f83daae334",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-jit-psp.h",
+      "sha": "be580cddbefa429ddf7c9eda8e4bed64e4bcf8c4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-jit-x86.S",
+      "sha": "d6331dbf20db8fd1174653a2c745fc1a108a72d9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-jit-x86.h",
+      "sha": "1fef4589c21ad6199cadfe78dccdd878eb1441e0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-jit.c",
+      "sha": "a1c2348e3b7eb5d1f5c49cf0c8fe7b3710931137",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68-jit.h",
+      "sha": "e57885bf3f48e18c99e480c83878aef3169d9263",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68.c",
+      "sha": "53125b8160d2cd34076088b435baeaad302ebaa0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/q68/q68.h",
+      "sha": "fa4af2c254ef56123777c560372f459d91c42846",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/Arguments.cpp",
+      "sha": "af0811eb936f5a8fa5d626c30f2ca079f223f46a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/Arguments.h",
+      "sha": "a07709d727ba7222f1c52ba60a7b4dcf720ba634",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/CMakeLists.txt",
+      "sha": "e299ec2d98c01230cc1ff37ac60ec48375b28675",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/CommonDialogs.cpp",
+      "sha": "7cc3610c3637f5c65857f0c65741dbc1d9e7544e",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/CommonDialogs.h",
+      "sha": "a249ea3ae3f9b467fcffcdbc0279c78395d0b10f",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/PerQt.c",
+      "sha": "94ae78f63a0a70e525e05b9faba6cfaea145bd7f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/PerQt.h",
+      "sha": "670503a8fd18459301ca1aac1a830c5860e9e7d3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/QtYabause.cpp",
+      "sha": "f528c890b0e91c94b1b73dc79630198171f06a1c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/QtYabause.h",
+      "sha": "99f79edd4b826a0e5990e9dcb33d6bc707e8edfe",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/Settings.cpp",
+      "sha": "2737e86156f0f1983c692b3a51c6f55492c0dd78",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/Settings.h",
+      "sha": "ae1ab5071e719ee67ff9890b31ed088b93e92159",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/VolatileSettings.cpp",
+      "sha": "0f542dcbd046d8dce09ddcb8f6296f050e0b2209",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/VolatileSettings.h",
+      "sha": "db472c15b6abb3c315edc3bfa8e736bd1ec454db",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/YabauseGL.cpp",
+      "sha": "3d3cb75d5dbc0bea46fbd02eeb19809c6598368a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/YabauseGL.h",
+      "sha": "7b3f52f1591af96e695c3df46f7bb00ec1c4f65f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/YabauseGLProxy.cpp",
+      "sha": "12706f1ff7d92c44584abd04e23ca18b8413bedd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/YabauseGLProxy.h",
+      "sha": "2e1bf7af098af2370081e1479d025c488e37a07e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/YabauseSoftGL.cpp",
+      "sha": "afaa59ed79b4e0d291e55d29331c9893e62b0487",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/YabauseSoftGL.h",
+      "sha": "a1673e7fd6f4a16e092f9a4e5c20b8efbdaf3162",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/YabauseThread.cpp",
+      "sha": "29070762af3e24771af167c0fe643aa2fe28a459",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/YabauseThread.h",
+      "sha": "75bf8aaa9cf19a3ef93a4f47cccd82d8000854a6",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/doc/yabause.1",
+      "sha": "53329c039f509ab369e19e0cf06a7a6b681212c6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/main.cpp",
+      "sha": "b8729a7e3744c3ed64294d8ee6b57ca9b1831d57",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/mkspecs/win32-osx-g++/qmake.conf",
+      "sha": "9e0472c39e73529bc76bf7df72af34f4726628a7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/mkspecs/win32-osx-g++/qplatformdefs.h",
+      "sha": "b01b8a62b4cb7e5c1b4f4ffd18243b65ea2e40db",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/mkspecs/win32-x11-g++/qmake.conf",
+      "sha": "07d9c3a44494cafc530922c1a5d06e752ab0a182",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/mkspecs/win32-x11-g++/qplatformdefs.h",
+      "sha": "b01b8a62b4cb7e5c1b4f4ffd18243b65ea2e40db",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/3dcontroller.png",
+      "sha": "b367fc4580b6dffa3ccbf99ae0f79d7364b83fe6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/about.png",
+      "sha": "daeb5b8083fce6448e09978733b91b689d4b911d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/backup_ram.png",
+      "sha": "61ea4349997f432d55c40ffcf18c7d8f06d0fbec",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/button_cancel.png",
+      "sha": "c42b66e5a957df2c1aecc35412ad630413e27c4f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/button_ok.png",
+      "sha": "75768851b3346c6bce2939b29eb592d54b76bd87",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/cd.png",
+      "sha": "bc7f8fee007d6a583a187c3e7fc8ef1b9fe2581f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/cheat_search.png",
+      "sha": "4b08c6992e2e1fdd6835792b78adb6756d2b37c9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/cheats.png",
+      "sha": "5416548f665d2275e95a306ff41ca9822455fb9a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/debug_cpu.png",
+      "sha": "db4010f172dcb3aedd7050c397f8f56483f5fa03",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/fps.png",
+      "sha": "9f0ec5705cbe19e1066b933392adf1a0a199c56c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/frame_skipping.png",
+      "sha": "5a1e9004936a11a3983171fccca41fffe6c5af98",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/fullscreen.png",
+      "sha": "998a23126e3379fa31a64213aab069c75cbb27ab",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/iso.png",
+      "sha": "1e09c209e847e62b719926df2e0d0551a08b3ce8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/layer.png",
+      "sha": "46f8d9dd103e2c55072173808056de8bf36a601a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/load_state.png",
+      "sha": "12971106f302d16eb44a45e4954e7abe4ab28b07",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/log.png",
+      "sha": "c8291ffdf0b78546cd69c3164260e64d3b3ff9e0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/mute.png",
+      "sha": "02cb4d5b70879866346a3278ba708c6c5d111979",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/no_fullscreen.png",
+      "sha": "99df1dcf7346e9e007963cf26fdd0b1f45774586",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/open_file.png",
+      "sha": "e2aa01e4c6e1059115eb4c5287d7b56a7f8441c8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/pause.png",
+      "sha": "f79fe695eb0f8a1c0cecf12dcc35d9ef9a475f36",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/play.png",
+      "sha": "32815c4c807924b21a591a5b6bfce040564cd22c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/quit.png",
+      "sha": "28c54fd979709f655658897cadddc2018615c324",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/reset.png",
+      "sha": "d5bc083559fad170fefa44e45cab9aafcf79305d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/save_state.png",
+      "sha": "05c2a9940dbf3973e5f9d9b66155ffc1f192ec0d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/screenshot.png",
+      "sha": "debb7f4c918ff54bc38d9532a3f116530afa1014",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/settings.png",
+      "sha": "7897dda31b83aecb76c4d4cb429b09f93d1c29dc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/sound.png",
+      "sha": "80fbdec9def2839770909bfd40394e193eb88716",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/transfert.png",
+      "sha": "b60139b58ee196d440a54ce8393d192a5e063ef4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/actions/video.png",
+      "sha": "59ff14298da3e867696d92b14ae1312e0ef9e3b7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/controller.png",
+      "sha": "f64e6396cafce3ab3ed4b54814b07818410f7830",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/doublemissionstick.png",
+      "sha": "03f81bae43f8d57b9d283a5d1f80f55c0e08bb55",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/made.png",
+      "sha": "92153b12e2169d2593f79dfa7b44c8b487ba3eb5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/missionstick.png",
+      "sha": "c660fa9388c1fc2ec2ca0a4d0664a3d218f24703",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/mouse.png",
+      "sha": "21d4208f53671098e78b5903a163893a7bbb57fb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/twinsticks.png",
+      "sha": "5ec93128d2c89ce6f1239fe5c992260fc9747839",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/wheel.png",
+      "sha": "6c7af6ecabb9fa1cb410918eb9039dab9bfc7b46",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/yabause.icns",
+      "sha": "a03911992851cc616b1e2f2c7bcf98407739f43a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/yabause.png",
+      "sha": "bfa6208a0c49c92d1a7bbec6fc3be334dcba8a9c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/resources/icons/yabause.rc",
+      "sha": "84aa5a1aa4503b4452828bb010207a66423678e5",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/resources/resources.qrc",
+      "sha": "8f8a842851e34cea66ae8de1fdb4049b109d283a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/translations/yabause_fr.ts",
+      "sha": "32cb5eed0cd58b2aed88f1a2aa06bd7d0032171a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/translations/yabause_pt.ts",
+      "sha": "f964961eee28eef2c05de5f5b442919b8238933c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UI3DControlPadSetting.cpp",
+      "sha": "5f37a2b8acea7ad5fd5ad5c88b4220cc9d08ace5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UI3DControlPadSetting.h",
+      "sha": "4c993f9079ad3f2ce91d18455fee571cd45e067d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UI3DControlPadSetting.ui",
+      "sha": "e7da87ad22b29e2db5e529cd0aa2ce0c7d78877b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIAbout.cpp",
+      "sha": "3ae144debc2f441206ac7f34fa758c5c18968726",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIAbout.h",
+      "sha": "f32281bdd01019feea306f7ece0e63d0926deac9",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIAbout.ui",
+      "sha": "513d2c71a5672663d7718de95b42e03ee2e9e3fb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIBackupRam.cpp",
+      "sha": "8e5ef7fe0ecfea9c3cd61d95a77fa1523e266011",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIBackupRam.h",
+      "sha": "45b2d9543df95192d9d04d36a2516396134e1a27",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIBackupRam.ui",
+      "sha": "4532e9eb7cf9582ad9ba9df88949653c3b8adbca",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheatAR.cpp",
+      "sha": "ce60ecf8872517cfdc285b3c97035907b4b210ed",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheatAR.h",
+      "sha": "52a71c43dbe7375c596592edf7579d58fd848121",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheatAR.ui",
+      "sha": "a48b3f496e21799477cce17906c9db059ea5cc98",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheatRaw.cpp",
+      "sha": "3f78486bf4db50b2c8d6aab004e80afa6a285f74",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheatRaw.h",
+      "sha": "20318c6701d19562c6d913954ab463a292a1c8de",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheatRaw.ui",
+      "sha": "44c6c86fcf2074c37abd03c82daa692a31d9d4bc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheatSearch.cpp",
+      "sha": "0ab6702e6679f306f12245b9757142f2b8dfd1b6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheatSearch.h",
+      "sha": "b74e15d1f6860fffc2358342efae3cdc3f8b2c6d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheatSearch.ui",
+      "sha": "e3a6ed93c348c8961abf3f8d9bd9b00a055b4c2f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheats.cpp",
+      "sha": "44d341c3489eb25a8dfe1a548c023dd1a55c3342",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheats.h",
+      "sha": "497362615054aab2c0b70b36d4de67344b443df8",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UICheats.ui",
+      "sha": "645cbef39d904391df9146dfdd28f9b3fd7e2ade",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIControllerSetting.cpp",
+      "sha": "f684ca2dc84b9be47252a69e16c181b97de47e40",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIControllerSetting.h",
+      "sha": "2efbd34b82fc659c2ee8fe39c732fc285c96d3fc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugCPU.cpp",
+      "sha": "0fad51f2872c5546564de40a2b76b15a788b279c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugCPU.h",
+      "sha": "2502c092505c602c21fa7cee8f97d60d430a9aee",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugCPU.ui",
+      "sha": "7a2dbcc6c6ec5c58a5eeb22a9de9f8f00a289a8b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugM68K.cpp",
+      "sha": "db883726794ed532b66e9b574614e4417e7773a4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugM68K.h",
+      "sha": "712bbfd54069250040648331f050c8c1bd9f1e53",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCSP.cpp",
+      "sha": "09f761c0c14568d235a985256e0fc04766661b36",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCSP.h",
+      "sha": "0947a10626ca6cb11adb64c767a4f000d22c2ac8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCSP.ui",
+      "sha": "c5409ddb9eba55560f93533fc6e413f3a08af76a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCSPChan.cpp",
+      "sha": "7873cd6ae8a26734b7317abfa2a32b89ffc26ca5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCSPChan.h",
+      "sha": "ae5b97e2e746b544411c63bbdb181382a1f5b33c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCSPDSP.cpp",
+      "sha": "31a1b5cce02d16bf136ac7e9745f5e4f9240f52a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCSPDSP.h",
+      "sha": "969b435658da95bca27b422f563120b0815dbea4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCSPDSP.ui",
+      "sha": "38baa0c73fdc12b8a23cd411f237f958771d8a06",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCUDSP.cpp",
+      "sha": "02a0f632da11ca4ba9e27878f870149ef2a94c1c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSCUDSP.h",
+      "sha": "0b2b08bf51882ababaae3711bd4c0fc4be358bd5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSH2.cpp",
+      "sha": "6df13a4e8c70207ebdec3bc28cc34812052275e0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugSH2.h",
+      "sha": "217384510feb02a4fcf2ef3bc3b2d25368835986",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugVDP1.cpp",
+      "sha": "5c06b7226c23be75fb1281561f7279d421a7c3a7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugVDP1.h",
+      "sha": "a99608588b72ede000668afedddbe1d74b465b8c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugVDP1.ui",
+      "sha": "370f2ead3bf08b18128b0ba9f751a3cbf8f702f6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugVDP2.cpp",
+      "sha": "0c47eef4a29374314def93476aaedb822f8f2811",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugVDP2.h",
+      "sha": "90188a2c0eee8e9fd430dff4e25b3c02642a4455",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugVDP2.ui",
+      "sha": "0bbba0e96a55f0f14b17fe2485289b975684152d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugVDP2Viewer.cpp",
+      "sha": "b97ac37cad8ba51b2ffd3cec276143f06af5a49b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugVDP2Viewer.h",
+      "sha": "2f882ce5de15486a04caf1a43e7d97b687554101",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDebugVDP2Viewer.ui",
+      "sha": "8c73a6e201094d0aa08c714608a6634f390ba43d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDisasm.cpp",
+      "sha": "be2cfb0406f6714d96056e210e17df1c6e45e260",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDisasm.h",
+      "sha": "cd3292d033c868e9629944df0c9417bf3a7aab74",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDoubleMissionStickSetting.cpp",
+      "sha": "841780e19a374e1fe6b0252889f0f06f3c9d64f1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDoubleMissionStickSetting.h",
+      "sha": "227c57ce03201797e192c6bde5ac5bdf77f44646",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIDoubleMissionStickSetting.ui",
+      "sha": "b346a9107053338851e4aec50eb0f54a31d0a73c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIGunSetting.cpp",
+      "sha": "a277f8a31e5087ac4b97785f8e273679cecc2e9a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIGunSetting.h",
+      "sha": "39fb105243b3dda5620a42f4558653b44cf209f6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIGunSetting.ui",
+      "sha": "ead022f16716f8d71b762a3cceff0a289ee4c6a6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIHexEditor.cpp",
+      "sha": "4d452c7c4e7e3568733cf1e2c434a4f48c029a6e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIHexEditor.h",
+      "sha": "9691fea9f6fe8f76c6efb8529994537a43ef465d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIHexInput.cpp",
+      "sha": "34d72a849148bc82abab25afb3fadb10258027e5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIHexInput.h",
+      "sha": "4bd8aed48a7c225924928bc67799e2c9098478c2",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIHexInput.ui",
+      "sha": "16593209d5c33c5d80988d3dd5b098d05aeb1862",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMemoryEditor.cpp",
+      "sha": "7cf3198ea28f7a0847b61931061cfa637a614b9a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMemoryEditor.h",
+      "sha": "5e5c448c22ce65ba54745de7f251c4dcac9330ac",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMemoryEditor.ui",
+      "sha": "c5bebf8df89e302455298f9178422bd86f39be81",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMemorySearch.cpp",
+      "sha": "a9c6a728a8a87095517161e5d76ce1cd3fa5e20f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMemorySearch.h",
+      "sha": "60a494b4355ae5936715c051f35867a42c45565c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMemorySearch.ui",
+      "sha": "d0c6852d25203340c1e304c4f3bad1ecf9e7f89e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMemoryTransfer.cpp",
+      "sha": "472cfc41892d013a5bbb99a519cc6c50dfe0512c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMemoryTransfer.h",
+      "sha": "35266e957336ecbaf3e4cd7ff6c927afe0f0c07c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMemoryTransfer.ui",
+      "sha": "d85a2777ef434ab2e1cb0c8dde88ffd72d96f00c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMissionStickSetting.cpp",
+      "sha": "2333564b47aa27458ff6906af237633faa36efbb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMissionStickSetting.h",
+      "sha": "c5752f19209b91de3425c48f7435d5a972dff6b7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMissionStickSetting.ui",
+      "sha": "2e79a734d513ea0b965ba934d4f8d23a454c2a30",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMouseSetting.cpp",
+      "sha": "4cc173291860426499363dfb585a65f4e6fd7068",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMouseSetting.h",
+      "sha": "88a08bb997f3ecfebdc7bb82eca3fd278ee3f575",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIMouseSetting.ui",
+      "sha": "d92db15d32348bb84ef9184366b7a57871431582",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIPadSetting.cpp",
+      "sha": "08069ead46362a8735bef6f26b354481d38de8b5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIPadSetting.h",
+      "sha": "852c1673adf8c0376fdbaed1fbc79b2c445d6b00",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIPadSetting.ui",
+      "sha": "d6471f356fd2d3dfe86b5ca72734927683fc1631",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIPortManager.cpp",
+      "sha": "711bb15f07199979d865757f142ced59e0ae2a01",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIPortManager.h",
+      "sha": "43b4b8a928fcac13dc660baae059da774956c4cb",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIPortManager.ui",
+      "sha": "8820a586ce5e2a62b83ab23de48eb43c05636dcd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UISettings.cpp",
+      "sha": "1dead65deba54279fe8aba6fb000fef517c2db78",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UISettings.h",
+      "sha": "d4b54a27d91b8917b94a1feef34a4b4a373ba74d",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/qt/ui/UISettings.ui",
+      "sha": "43b052bf309360c159b22bec93a61206997365d5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIShortcutManager.cpp",
+      "sha": "935bbc7491dfb3c27e32bdf2cf0ed00b02340819",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIShortcutManager.h",
+      "sha": "9547ad264c13d69b7accd6b3a7771713e0d75a15",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UITwinStickSetting.cpp",
+      "sha": "dffcf41b6b86fda499a2e8e721fa118c4324f68d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UITwinStickSetting.h",
+      "sha": "f55d94f74cf371cc47b920341b48655d25694a0f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UITwinStickSetting.ui",
+      "sha": "6422037d6b599905ca47c61f45ef1fd52c2614e6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIWheelSetting.cpp",
+      "sha": "226c1a3c7e1d835556cca19a29d515a52659d22d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIWheelSetting.h",
+      "sha": "8c3627714a10f97a5aaec2b9ff6207b844b609ae",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIWheelSetting.ui",
+      "sha": "35d92911a8930db5accea0da402f7d912537218b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIYabause.cpp",
+      "sha": "7431cb4e5d81c19fceaa83c9f356b98d28711a43",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIYabause.h",
+      "sha": "f36e5b1c10344b6a0426a63726d563c0474f87d6",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/ui/UIYabause.ui",
+      "sha": "fa6079441da9d9932e81167c853e961591dbd24a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/qt/yabause.desktop.in",
+      "sha": "80002472b87a3d61416d24497b602848c5f63341",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/runner/CMakeLists.txt",
+      "sha": "d534b819fc39bb449831a86c0ac74e737aa494c1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/runner/yui.cpp",
+      "sha": "fd97788d53703bcfe2f4bd2d1c1c8333e2699a11",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scr-x.c",
+      "sha": "3a53c9bd1d7d964692e8e08e48bd07a4fecfac78",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/screen.h",
+      "sha": "a84f6d300a86ffab80c439a67a71429910306c85",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scsp.c",
+      "sha": "d46d52ee1212f04b79c5dddaeace894b8ca9171f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scsp.h",
+      "sha": "41918c75470f7c35a654e8636292416792bdff29",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scsp2.c",
+      "sha": "fa0cc2e99c154600997cef2c5e16b9547e4f9027",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scsp2.h",
+      "sha": "3c1be189b07c8b7d63864d6dac1a62d508f3a769",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scsp_dsp_jit.cpp",
+      "sha": "8094e44aa39aaef6e3d54596099d2ec0c0cce748",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scsp_dsp_jit.h",
+      "sha": "499ec6445d6bafb535a029d0f03247a68a77f3df",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scspdsp.c",
+      "sha": "46481a1227506027de2113da0a87a8284a63d189",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scspdsp.h",
+      "sha": "75bc21f8879861cf94e1fd432054efe1ef0b6322",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scu.c",
+      "sha": "8e31ca47135d21f625a126ad151f580cddbd9422",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scu.h",
+      "sha": "ed08a2680c71b4d0aac81e4ae4de9c99ba79ee6a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scu_dsp_jit.cpp",
+      "sha": "5dea70b1669f458980bb5cb9ecdd9935a77984bd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/scu_dsp_jit.h",
+      "sha": "7693f2148f681e5583a5efe3dc3fe7889c31652d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh-opc.h",
+      "sha": "0d1dbfa6632c9b2ce5b56e4a08902661c700c99d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh1-pseudo.txt",
+      "sha": "951da71f90791dcd13b819164ff6984d0f3d1c59",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/assem_arm.c",
+      "sha": "f0f1e33bf8c89eecc703a94933cf1380522dc9c3",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/assem_arm.h",
+      "sha": "345cde8bc1187683a664a85a9cd11558fa1dfed9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/assem_x64.c",
+      "sha": "01106622288711a6ad62f5930b563a9554dcab9d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/assem_x64.h",
+      "sha": "737bb7c9432c3df8a088ab70c623ddc58cce184f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/assem_x86.c",
+      "sha": "b860184e2a777946725c5d4938d00bcd38e457ea",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/assem_x86.h",
+      "sha": "9d70d049247819ae59538998b70ff7ebd93ddbf0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/linkage_arm.s",
+      "sha": "6fee45ae5e55a3c9aa897aede159550c265ab74d",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/linkage_x64.s",
+      "sha": "b4ff2305c98463ee76ca2387e5d56b77355fe75a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/linkage_x86.s",
+      "sha": "6f70437e6184f061e4b4176c21dd660dd18f8e3b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/sh2_dynarec.c",
+      "sha": "6148c3e827c86793e086a73d490bf69904ab4e43",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_dynarec/sh2_dynarec.h",
+      "sha": "cd92423ec2e3e9963cb611884cdbf1b09f81c557",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_jit.cpp",
+      "sha": "b95e82397811c75a067ae5a5f16358050d9ff4d0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2_jit.h",
+      "sha": "8b47afe89df8f2627a68f2b09b932d5591ff7c7b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2cache.c",
+      "sha": "1140ccba85a25e6d687e29089ef6bfa321961a9b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2cache.h",
+      "sha": "45f2908a9b025e213767497c18eb0db977fe27fc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2core.c",
+      "sha": "2663ffe8bc85c31f7aac1b491c5b00d78029f8df",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2core.h",
+      "sha": "803ecbed821877774c7b78afaef81dd2805910a7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2d.c",
+      "sha": "ad47b5b1ff5a3a8d5401e955e887396f5bff828b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2d.h",
+      "sha": "8f566748521712553a7b789262856bb964b5d6fd",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2iasm.c",
+      "sha": "2b9d7ac5c66ee5c8739f0b1b166aa9ff53abff18",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2iasm.h",
+      "sha": "8d5c1f90cc03e15a1237cc7c275f5c10b0161439",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2idle.c",
+      "sha": "453b2a27e20f771f1def3095e1d5b36769cae182",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2idle.h",
+      "sha": "679615d5e0a77e569d3d6ba326d34d47735bec09",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2int.c",
+      "sha": "c6f9696b26f0bc0d40f72a49678f6a669d959a1e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2int.h",
+      "sha": "1314d1bdf29bc84b14864e226c48e914905a5461",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2trace.c",
+      "sha": "7da4c185ad951efc8e8a30727c09121d0b2794e5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh2trace.h",
+      "sha": "4c33bf60df1141da074934d423f90620a0235d49",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh7034.c",
+      "sha": "337ba40f5442f6f22476f7483b58863dcf86009c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sh7034.h",
+      "sha": "af8b8bf922e74b03d91217b5339fcbc011be9182",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/smpc.c",
+      "sha": "9189f03b75d74d326f4b367e7e7642883abf4c84",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/smpc.h",
+      "sha": "9316abaa26612d8c7182c8cc002fd6c42f225419",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sndal.c",
+      "sha": "2bcdcca9e8de891a24c900eb22b06d7c19c33096",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sndal.h",
+      "sha": "d04eb8482ba28654a1e4be76a45a20f973ad6712",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/snddummy.c",
+      "sha": "148deec1946b35edfc2fffeb1281c203cb8755e1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/snddx.c",
+      "sha": "c0452d270396ca0718e68fc7b211d3e37e18e025",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/snddx.h",
+      "sha": "bdc9dc7e95ab608f1afd63bc19176ff0c97f4c6f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sndmac.c",
+      "sha": "be0f236dce64209a278cd80bec55fe3a5c2b9560",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sndmac.h",
+      "sha": "c690d68635c6ce560eb00ab5a7ba0d918ebae0d1",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sndsdl.c",
+      "sha": "0dcc2b0241415bf5a01e1a4b3395b986e845ac9f",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/sndsdl.h",
+      "sha": "b526da97caba31c782246d29b367143af6985508",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sndwav.c",
+      "sha": "e624f5c4ac3228be6494ed2573a8e954090674da",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sock-dummy.c",
+      "sha": "9beefa8a8aec4395a6501938408cba50e15651b7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sock-linux.c",
+      "sha": "4b9d5891fc684e5c2070372159d84a3ba079b3bc",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sock-windows.c",
+      "sha": "958e376669c698585e0df812ff33a66c6957c964",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/sock.h",
+      "sha": "9bc864f473b6cd97530b5e1539226509dd0ba51a",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/thr-dummy.c",
+      "sha": "78a2d86a440a6b4b3cab43986f767aa8a55b87db",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/thr-linux.c",
+      "sha": "37f0c2cd94d13d95f627fd96ee758990b6fdf168",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/thr-macosx.c",
+      "sha": "7a9be93b082ca9da610a92cfab5819fb424abf1f",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/thr-rthreads.c",
+      "sha": "45b70688cbe7d9d0389e0eb6d73b1e1167d8c5ce",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/thr-windows.c",
+      "sha": "86ca0805f648982f94084b4a7c301af2447a1221",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/threads.h",
+      "sha": "43201e9535f01b583e85ef86883f379e07b2d9aa",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/titan/titan.c",
+      "sha": "75dd13edffadcb245bf356a7c2793d60f9ce890c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/titan/titan.h",
+      "sha": "a368448ee066422410a73def8082ad6bcb466407",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tools/CMakeLists.txt",
+      "sha": "a4f676b13b590527758b58dd709805a7005afeef",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tools/cdtest.c",
+      "sha": "f41a3b5e1e6e47d4271c1039df2df3f6492f35e7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tools/pertest.c",
+      "sha": "96c0398410988fc59fc6b48880472e56a1e75739",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tsunami/LICENSE",
+      "sha": "32143aad6cf56ac9f179b450032ac6cfe059f401",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tsunami/README.md",
+      "sha": "3ee9a809caf62e1b0a6f98baa9aa697373489d92",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tsunami/Tsunami.c",
+      "sha": "923791aaa64f18089d90210d6da34cfd540322ef",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tsunami/Tsunami.h",
+      "sha": "9fad4374a252682a7b3b608ed8d96570faa9a03c",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tsunami/TsunamiPrivate.h",
+      "sha": "d9d8d5fbbed9ac10131743c4c09fb5a23d3f63c4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tsunami/yab_tsunami.c",
+      "sha": "884598dd078cbffc47de4403f6abd83d1ec7ab2b",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/tsunami/yab_tsunami.h",
+      "sha": "461281431860544b29d43adb637a038f57d6c3d7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vdp1.c",
+      "sha": "009225e07599c37c95a4e18fdb1bca143a3c5cd4",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vdp1.h",
+      "sha": "1678868fc4037ce14c8cce54c8e1c30e07dc7296",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vdp2.c",
+      "sha": "db73d00795c734aed291f57e22916222a849a527",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vdp2.h",
+      "sha": "5362f5b95e4d81e661586ca8142acb9577b6d784",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vdp2debug.c",
+      "sha": "4a9f49e7fa7cfcaee335687d15381c237af5a4f7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vdp2debug.h",
+      "sha": "f675efe0292ce6d5e2c745e40c99c66c17c1839e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vidogl.c",
+      "sha": "f697c7b1a554fc53f6080fa04b055354fb4484a9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vidogl.h",
+      "sha": "2dbcc51d3486cc0c60b905a53abd6b24e01999a9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vidshared.c",
+      "sha": "afeed37b7f5c5199e9777fec3c0c6dbc8ee26a10",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vidshared.h",
+      "sha": "f700bab03426c3dfc17ad0fceb88d4da931cc2f8",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vidsoft.c",
+      "sha": "94bbc7d7fac432595034c41be5900228cbf17cf5",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/vidsoft.h",
+      "sha": "a1872f2414b01327d44c308f76543a9eafed9fa9",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/yabause.c",
+      "sha": "854bc2efceb360415fc8fe44657df7e06cce652b",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/yabause.h",
+      "sha": "0393bbddd1510c48292e332723dcb97cba6c799e",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/ygl.h",
+      "sha": "2d5d9352ce42bbb6a71afb63ae38ad7e6d74daf7",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/yglcache.c",
+      "sha": "0434141c82231935e9f6787bc37ca95a96ee3f05",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/yglcache.cpp",
+      "sha": "84d79642f5f864357aa4434189686c9bb59dc5f0",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/ygles.c",
+      "sha": "ac0af2de6e7a1fdaddfcd730777394217c29d29e",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/yglshaderes.c",
+      "sha": "c61fa033d8e5f9ad5caedf8149d174972d02166f",
+      "mode": "100755"
+    },
+    {
+      "path": "yabause/src/ygr.c",
+      "sha": "c786dcb39f5337f0aba97e5b77972e688ce95ae0",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/ygr.h",
+      "sha": "992f8814d5d297bd36aff9148b7279decf04e290",
+      "mode": "100644"
+    },
+    {
+      "path": "yabause/src/yui.h",
+      "sha": "bd53b22dc46f1d8f459b147622ba88e3946b4958",
+      "mode": "100644"
+    }
+  ],
+  "scope": "tracked yabause/ engine tree; excludes upstream unit-test media"
+}
