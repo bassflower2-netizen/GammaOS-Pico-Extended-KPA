@@ -53,7 +53,7 @@ before it builds the unchanged complete KPA firmware. Each Saturn native
 artifact is explicitly **NOT-FOR-FLASHING** and includes its binary, import
 inventory, hashes, pinned manifest, GPL notice and corresponding engine/adapter
 source with component notices. The source archive includes the original verified
-engine tree, complete adapter/build scripts and the exact six unchanged FAT/CD
+engine tree, complete adapter/build scripts and the exact twelve unchanged FAT/CD
 platform source/header files it reuses, not upstream `yabauseut` disc/boot binaries. Extract it
 and run `bash cores/yabause-pico/build_native.sh upstream /tmp/saturn host` to
 reapply the checked port fixes and rebuild without downloading source. The existing SD
@@ -87,7 +87,7 @@ the deliberately quarantined ownership-fault case. Existing dual-CPU/render/
 audio and guarded-span tests remain intact. Both probes now stop on any UBSan
 error; the original checks/timeouts remain and a separate 120-second failure
 matrix is added. These gates passed host/ARM/QEMU and complete firmware at the
-40be13d fallback below; they remain required alongside the new media tests.
+d29fc33 fallback below; they remain required alongside the new media tests.
 
 ## Read-only FAT CD controller integration
 
@@ -125,28 +125,65 @@ cases, alongside the prior 108 no-disc cases. The new bridge and reused platform
 code are built with fatal UBSan and strict compiler warnings. Both native
 architectures run the same gate; no existing test or timeout is disabled.
 
-This stage still requires `bootstrap=1` and NULL `disc`/`bios` filenames. It
-validates physical CD plumbing with original data, not general game boot or
-compatibility. CUE/raw BIN/CDDA, external BIOS, hardware input, the executable LK
-overlay and a Saturn launcher entry are not part of this checked profile.
+## CUE/BIN and real CDDA integration
+
+The same owned drive now accepts cooked Mode-1 ISO, explicitly single-track raw
+Mode-1 BIN, and the existing bounded BINARY CUE grammar: one Mode-1 data track
+followed by AUDIO tracks, up to 99 tracks/4096 CUE bytes. MODE1/2048 and
+MODE1/2352 are explicit; Mode-2, archives and unsupported CUE commands reject.
+Relative FILE names stay beneath the selection's directory. Separate files,
+skipped source prefixes, stored INDEX 00 and virtual PREGAP silence retain their
+actual geometry. Binding validates every file/track span before copying the
+selection; no file/TOC metadata remains borrowed. Both TOC forms carry the real
+track control bits, INDEX 01 starts and lead-out, including 99-track bounds.
+
+Data goes through the unchanged sector codec; AUDIO/gaps go through the
+unchanged `ps1_media_read_cdda` physical reader. No PS1 emulation is linked.
+The read-only media module's ISO/EXE inspection dependencies are included
+unchanged in the native build and source archive. Declared track type selects
+CS2's data versus SCSP path for this owned drive: valid PCM may begin with the
+same 12-byte sync pattern as a data sector. The checked source preparation
+preserves legacy detection for other Yabause interfaces. The bootstrap-only
+`engine_cd_audio` queues one declared AUDIO/gap sector through the real CS2 and
+SCSP route, refusing data/lead-out before I/O. Source failure clears the whole
+2448-byte controller frame and parks further frames until checked close.
+
+Original in-memory fixtures exercise single-file raw CUE with stored pregap,
+cooked data plus a separate audio file with skipped prefix/virtual gap, 99-track
+raw CUE, and explicit data-only BIN on both FAT16/32 and PAL/NTSC (16 new
+profiles). They verify both guarded TOCs, exact raw bytes and no-I/O virtual
+silence, metadata rejection/output preservation, original SH-2 execution, every
+signed stereo sample of actual SCSP output, partial audio read failure and retry.
+The PCM deliberately starts with data-like sync bytes, so payload-based routing
+fails this regression. Three audio sectors are queued before one frame; reopening
+without a disc must then emit silence. That found the old SCSP reset's retained
+CDDA FIFO: preparation now clears its cursor, pending bytes and ring on reset.
+The whole extended card image remains unchanged. Prior ISO, allocator, engine,
+PS1/Neo/PCE/Lynx and complete firmware gates remain required without relaxation.
+
+This stage still requires `bootstrap=1` and NULL `disc`/`bios` filenames. The
+fixtures prove physical media/SCSP integration, not general game boot, game
+compatibility or hardware performance. External BIOS, LK services, the executable
+overlay and a Saturn launcher entry are the next stages.
 
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`40be13dadb61e8e7ac558cbb6138343db5ffde9b`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/40be13dadb61e8e7ac558cbb6138343db5ffde9b),
-with [Extended run 47527784652](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47527784652)
-and [Neo run 47527784655](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47527784655).
-The fresh logs passed Saturn host/ARM/QEMU cleanup, PS1 host/ARM/native, Neo,
+[`d29fc336f972db7f771e697659e655b16f0ce855`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/d29fc336f972db7f771e697659e655b16f0ce855),
+with [Extended run 47532993154](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47532993154)
+and [Neo run 47532993140](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47532993140).
+The fresh logs passed Saturn host/ARM/QEMU FAT CD and 324 allocation failures,
+PS1 host/ARM/native, Neo,
 original cores, both menu packs and full KPA firmware. Its complete firmware
-artifact has 42,618,405 bytes and SHA-256
-`48be8f2c1697d817c53a5c399c4bff6c8ef63e35ac09505a15ae6a5b87771002`.
-Preserve it while the new FAT CD gates finish fresh CI. The earlier 4b971402
+artifact has 42,618,404 bytes and SHA-256
+`d54dea96d9215cf7e9a152606c74e641426fede757fae7ac46cbcce6284d22f8`.
+Preserve it while the new CUE/CDDA gates finish fresh CI. The earlier 4b971402
 ARM32 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU media and firmware logs and fix the first
-concrete failure. Extend this physical source to checked CUE/BIN geometry and
-CDDA with original fixtures, then supply bounded caller-owned BIOS and LK time
-services and verify a freestanding import allowlist. Only then connect the
+Next: inspect actual host/ARM/QEMU CUE/PCM and firmware logs and fix the first
+concrete failure. Supply an exact-size, bounded caller-owned BIOS reader with
+original reset-vector/SH-2 fixtures and failure preservation. Replace native
+file/time services with LK callbacks and verify a freestanding import allowlist. Only then connect the
 executable overlay, common KPA admission and guarded persistent worker, hardware
 input/AV, scanner, both menus, reset and separate manual/automatic persistence.
 Saturn is not yet a playable KPA menu system. Hardware tests, the consolidated

@@ -20,9 +20,9 @@ struct saturn_engine_config {
  * caller's aligned lifetime arena. Context/callbacks remain borrowed through
  * successful end. This stage accepts only bootstrap=1 and NULL disc/bios:
  * the original no-BIOS CPU/device bring-up. Optional cd is a checked read-only
- * FAT Mode-1 selection, copied at begin; its volume/card stay borrowed through
+ * FAT data/audio selection, copied at begin; its volume/card stay borrowed through
  * checked close. Filename-based disc/bios remain unsupported. Real BIOS/game
- * boot, CUE/CDDA and the final freestanding overlay ABI are later stages.
+ * boot and the final freestanding overlay ABI are later stages.
  * Failed initialization cleans up the attempted machine and releases admission.
  * An allocator ownership fault retains its span for explicit recovery; OOM
  * alone never authorizes retaining stale private backend pointers. */
@@ -37,6 +37,9 @@ int saturn_engine_read32(uint32_t,uint32_t *);
  * arguments do not write; a failed medium read clears output and parks frames
  * until checked close. No temporary partition block is retained on success. */
 int saturn_engine_cd_read(uint32_t,void *,size_t);
+/* Bootstrap-only before the first frame: queue one declared AUDIO/gap sector
+ * through real CS2/SCSP. Reject data tracks and lead-out before I/O. */
+int saturn_engine_cd_audio(uint32_t);
 int saturn_engine_frame(void);
 int saturn_engine_end(void);
 #endif

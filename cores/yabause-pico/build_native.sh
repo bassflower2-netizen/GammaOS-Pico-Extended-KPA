@@ -25,7 +25,8 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
-for source in cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c emu/ps1/ps1_disc.c; do
+for source in cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+  emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
   "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"
   objects+=("$object")
@@ -80,7 +81,8 @@ for source in adapter.iterdir():
     if source.is_file() and source.suffix in {'.c','.h','.py','.sh','.json','.md'}:
         shutil.copy2(source, dest / source.name)
 for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gba/fat_exfat.h',
-             'emu/ps1/ps1_disc.c','emu/ps1/ps1_disc.h']:
+             'emu/ps1/ps1_disc.c','emu/ps1/ps1_disc.h','emu/ps1/ps1_media.c','emu/ps1/ps1_media.h',
+             'emu/ps1/ps1_iso.c','emu/ps1/ps1_iso.h','emu/ps1/ps1_exe.c','emu/ps1/ps1_exe.h']:
     source = Path(name)
     dest = bundle / source
     dest.parent.mkdir(parents=True, exist_ok=True)

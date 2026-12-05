@@ -11,15 +11,20 @@ extern ip_struct *cdip;
 static const uint8_t program[]={0xd1,0x03,0xe0,0x00,0x70,0x01,0x21,0x02,0xaf,0xfc,0x00,0x09,
     0x00,0x09,0x00,0x09,0x06,0x00,0x80,0x00};
 enum { CD_SECTORS=24 };
-struct disk {uint8_t *bytes;uint32_t sectors,fat,data,root,first;unsigned fat32,fail,fail_at,guard,reads;};
+struct disk {uint8_t *bytes;uint32_t sectors,fat,data,root,first,directory,next;unsigned fat32,fail,fail_at,fail_data_at,guard,reads,data_reads;};
 static unsigned av,video_callbacks,audio_callbacks;
+static unsigned record_pcm,silence;
+static size_t pcm_frames;
+static int16_t pcm[8192*2];
 static void put16(uint8_t *p,uint32_t n) {p[0]=n;p[1]=n>>8;}
 static void put32(uint8_t *p,uint32_t n) {put16(p,n);put16(p+2,n>>16);}
 static unsigned bread(void *context,uint32_t lba,uint32_t n,void *out)
 {
     struct disk *d=context;++d->reads;
+    if(lba>=d->data)++d->data_reads;
     if(d->guard){assert(saturn_engine_end()==SATURN_BUSY);assert(saturn_engine_frame()==SATURN_BUSY);}
-    if(d->fail || (d->fail_at&&d->reads>=d->fail_at) || lba>=d->sectors || n>d->sectors-lba)return 0;
+    if(d->fail || (d->fail_at&&d->reads>=d->fail_at) ||
+       (d->fail_data_at&&d->data_reads>=d->fail_data_at) || lba>=d->sectors || n>d->sectors-lba)return 0;
     memcpy(out,d->bytes+(size_t)lba*512u,(size_t)n*512u);return n;
 }
 static void link_cluster(struct disk *d,uint32_t cluster,uint32_t next)
@@ -54,6 +59,7 @@ static void make_disk(struct disk *d,unsigned fat32)
     entry(root,"ROMS       ",1,roms,0);
     entry(d->bytes+(size_t)cluster_lba(d,roms)*512u,"SATURN     ",1,saturn,0);
     uint8_t *dir=d->bytes+(size_t)cluster_lba(d,saturn)*512u;
+    d->directory=cluster_lba(d,saturn);d->next=256;
     entry(dir,"ORIGINALISO",0,d->first,CD_SECTORS*2048u);
     entry(dir+32,"BADSIZE ISO",0,d->first,2049u);
     entry(dir+64,"EMPTY   ISO",0,0,0);
@@ -73,7 +79,12 @@ static void make_disk(struct disk *d,unsigned fat32)
 static void show(void *ctx,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
 {(void)ctx;assert(p&&w&&h&&pitch);++av;++video_callbacks;assert(saturn_engine_end()==SATURN_BUSY);}
 static size_t sound(void *ctx,const int16_t *p,size_t n)
-{(void)ctx;assert(p&&n);++av;++audio_callbacks;return n;}
+{
+    (void)ctx;assert(p&&n);++av;++audio_callbacks;
+    if(silence)for(size_t i=0;i<n*2;i++)assert(!p[i]);
+    if(record_pcm){assert(n<=8192-pcm_frames);memcpy(pcm+pcm_frames*2,p,n*4);pcm_frames+=n;}
+    return n;
+}
 static void all_bytes(const uint8_t *p,size_t bytes,unsigned value)
 {for(size_t i=0;i<bytes;i++)assert(p[i]==value);}
 static uint32_t image_hash(const struct disk *disk)
@@ -93,6 +104,152 @@ static void run_frame(void *memory,size_t bytes,struct disk *disk,struct saturn_
     assert(!saturn_engine_read32(0x06008000u,&n)&&n>0&&video_callbacks>first_video&&audio_callbacks>first_audio);
     assert(!saturn_engine_end()&&!saturn_engine_retained());disk->guard=0;
 }
+static void add_file(struct disk *d,uint32_t directory,unsigned slot,const char *name,const void *bytes,uint32_t size)
+{
+    assert(slot<16&&size);uint32_t first=d->next,blocks=(size+511u)/512u;
+    assert(first+blocks*2u<d->sectors-d->data);
+    const uint8_t *p=bytes;
+    for(uint32_t i=0;i<blocks;i++) {
+        uint32_t cluster=first+i*2u,n=size-i*512u;if(n>512)n=512;
+        link_cluster(d,cluster,i+1u==blocks?(d->fat32?0x0fffffffu:0xffffu):cluster+2u);
+        memcpy(d->bytes+(size_t)cluster_lba(d,cluster)*512u,p+i*512u,n);
+    }
+    d->next+=blocks*2u;entry(d->bytes+(size_t)directory*512u+slot*32u,name,0,first,size);
+}
+static void pcm_sector(uint32_t lba,uint8_t out[2352])
+{
+    for(unsigned i=0;i<588;i++)for(unsigned channel=0;channel<2;channel++) {
+        int value=(int)((lba*101u+i*7u+channel*13u)%3001u)-1500;
+        put16(out+i*4u+channel*2u,(uint16_t)value);
+    }
+    /* Valid AUDIO can look like a data header. Only its declared track type
+     * may choose the CS2 -> SCSP route; never modify these PCM bytes. */
+    out[0]=out[11]=0;memset(out+1,0xff,10);
+}
+static void cue_fixtures(struct disk *d,fat_vol *vol)
+{
+    struct saturn_fat_cd iso;assert(!saturn_fat_cd_open(vol,"/roms/saturn/original.iso",&iso));
+    const unsigned sectors=24+98;uint8_t *raw=malloc(sectors*2352u);assert(raw);
+    for(unsigned lba=0;lba<24;lba++)assert(!ps1_disc_read(&iso.media.data,lba,raw+lba*2352u,2352));
+    for(unsigned lba=24;lba<sectors;lba++)pcm_sector(lba,raw+lba*2352u);
+    add_file(d,d->directory,3,"DATA    BIN",raw,32u*2352u);
+    const char stored[]="FILE \"DATA.BIN\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nINDEX 00 00:00:24\nINDEX 01 00:00:26\n";
+    add_file(d,d->directory,4,"STORED  CUE",stored,sizeof stored-1);
+    uint32_t sub=d->next;d->next+=2;link_cluster(d,sub,d->fat32?0x0fffffffu:0xffffu);
+    entry(d->bytes+(size_t)d->directory*512u+5u*32u,"TRACKS     ",1,sub,0);
+    uint8_t audio[7u*2352u];memset(audio,0xa7,2352);
+    for(unsigned i=0;i<6;i++)memcpy(audio+(i+1u)*2352u,raw+(26u+i)*2352u,2352);
+    add_file(d,cluster_lba(d,sub),0,"AUDIO   BIN",audio,sizeof audio);
+    const char mixed[]="FILE \"ORIGINAL.ISO\" BINARY\nTRACK 01 MODE1/2048\nINDEX 01 00:00:00\nFILE \"tracks/audio.bin\" BINARY\nTRACK 02 AUDIO\nPREGAP 00:00:02\nINDEX 01 00:00:01\n";
+    add_file(d,d->directory,6,"MIXED   CUE",mixed,sizeof mixed-1);
+    add_file(d,d->directory,7,"DATAONLYBIN",raw,24u*2352u);
+    add_file(d,d->directory,8,"MAX     BIN",raw,sectors*2352u);
+    char cue[4096];int n=snprintf(cue,sizeof cue,"FILE \"MAX.BIN\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\n");
+    assert(n>0);
+    for(unsigned track=2;track<=99;track++) {
+        unsigned lba=track+22u;
+        int k=snprintf(cue+n,sizeof cue-(size_t)n,"TRACK %02u AUDIO\nINDEX 01 %02u:%02u:%02u\n",track,lba/4500u,lba/75u%60u,lba%75u);
+        assert(k>0&&(size_t)k<sizeof cue-(size_t)n);n+=k;
+    }
+    add_file(d,d->directory,9,"MAX     CUE",cue,(uint32_t)n);
+    const char escape[]="FILE \"../DATA.BIN\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\n";
+    add_file(d,d->directory,10,"ESCAPE  CUE",escape,sizeof escape-1);
+    const char mode2[]="FILE \"DATA.BIN\" BINARY\nTRACK 01 MODE2/2352\nINDEX 01 00:00:00\n";
+    add_file(d,d->directory,11,"MODE2   CUE",mode2,sizeof mode2-1);
+    uint8_t oversized[4097];memset(oversized,'x',sizeof oversized);
+    add_file(d,d->directory,12,"TOOBIG  CUE",oversized,sizeof oversized);
+    add_file(d,d->directory,13,"PARTIAL BIN",raw,32u*2352u-1u);
+    const char truncated[]="FILE \"PARTIAL.BIN\" BINARY\nTRACK 01 MODE1/2352\nINDEX 01 00:00:00\n";
+    add_file(d,d->directory,14,"TRUNC   CUE",truncated,sizeof truncated-1);
+    free(raw);
+}
+static void cue_tests(void *memory,size_t bytes,struct disk *d,fat_vol *vol)
+{
+    cue_fixtures(d,vol);uint32_t original_hash=image_hash(d);
+    struct saturn_fat_cd cd,prior;memset(&prior,0x5a,sizeof prior);
+    const char *invalid[]={"escape.cue","mode2.cue","toobig.cue","trunc.cue"};
+    for(unsigned i=0;i<4;i++) {
+        char path[80];assert(snprintf(path,sizeof path,"/roms/saturn/%s",invalid[i])>0);cd=prior;
+        assert(saturn_fat_cd_open(vol,path,&cd)==PS1_DISC_FORMAT&&!memcmp(&cd,&prior,sizeof cd));
+    }
+    const char *paths[]={"/roms/saturn/stored.cue","/roms/saturn/mixed.cue","/roms/saturn/max.cue","/roms/saturn/dataonly.bin"};
+    const unsigned tracks[]={2,2,99,1},total[]={32,32,122,24},first_audio[]={26,26,24,0};
+    for(unsigned profile=0;profile<4;profile++)for(unsigned pal=0;pal<2;pal++) {
+        assert(!saturn_fat_cd_open(vol,paths[profile],&cd));
+        assert(cd.media.track_count==tracks[profile]&&cd.media.sectors==total[profile]&&cd.media.data.sectors==24);
+        struct saturn_engine_config cfg={.size=sizeof cfg,.pal=pal,.bootstrap=1,.video=show,.audio=sound,.cd=&cd};
+        if(profile<3) {
+            struct saturn_fat_cd bad=cd;bad.media.track[1].stored_pregap=bad.media.track[1].first_sector+1u;
+            cfg.cd=&bad;unsigned reads=d->reads;
+            assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained()&&reads==d->reads);
+            cfg.cd=&cd;
+        }
+        d->guard=1;assert(!saturn_engine_begin(memory,bytes,&cfg));d->guard=0;
+        struct {uint32_t before[8],words[102],after[8];} toc;
+        struct {uint8_t before[32];CDInterfaceToc10 rows[102];uint8_t after[32];} toc10;
+        memset(&toc,0xa5,sizeof toc);memset(&toc10,0xa5,sizeof toc10);
+        assert(SaturnFatCD.ReadTOC(toc.words)==408&&SaturnFatCD.ReadTOC10(toc10.rows)==(int)(tracks[profile]+3u));
+        for(unsigned i=0;i<tracks[profile];i++) {
+            unsigned start=!i?0:profile==2?23u+i:26u,ctrl=i?0x01:0x41;
+            assert(toc.words[i]==((ctrl<<24)|(start+150u)));
+            assert(toc10.rows[i+3].point==i+1u&&toc10.rows[i+3].ctrladr==ctrl);
+            assert(toc10.rows[i+3].pmin==(start+150u)/4500u&&toc10.rows[i+3].psec==(start+150u)/75u%60u&&toc10.rows[i+3].pframe==(start+150u)%75u);
+        }
+        unsigned last_ctrl=tracks[profile]>1?0x01000000u:0x41000000u;
+        assert(toc.words[99]==0x41010000u&&toc.words[100]==(last_ctrl|(tracks[profile]<<16)));
+        assert(toc.words[101]==(last_ctrl|(total[profile]+150u)));
+        assert(toc10.rows[0].point==0xa0&&toc10.rows[0].pmin==1&&toc10.rows[1].pmin==tracks[profile]);
+        assert(toc10.rows[2].pmin==(total[profile]+150u)/4500u&&toc10.rows[2].psec==(total[profile]+150u)/75u%60u&&toc10.rows[2].pframe==(total[profile]+150u)%75u);
+        all_bytes((uint8_t *)toc.before,sizeof toc.before,0xa5);all_bytes((uint8_t *)toc.after,sizeof toc.after,0xa5);
+        all_bytes(toc10.before,sizeof toc10.before,0xa5);all_bytes(toc10.after,sizeof toc10.after,0xa5);
+        if(profile<2) {
+            uint8_t frame[2448+64],expected[2352];memset(frame,0xa5,sizeof frame);
+            unsigned reads=d->reads;assert(SaturnFatCD.ReadSectorFAD(174,frame+32));
+            if(profile==1){all_bytes(frame+32,2448,0);assert(d->reads==reads);}
+            else {pcm_sector(24,expected);assert(!memcmp(frame+32,expected,2352));all_bytes(frame+32+2352,96,0);}
+            all_bytes(frame,32,0xa5);all_bytes(frame+32+2448,32,0xa5);
+        }
+        uint8_t data[2048];d->guard=1;assert(!saturn_engine_cd_read(17,data,sizeof data));
+        assert(!memcmp(data,program,sizeof program));
+        assert(!saturn_engine_bootstrap(0,data,sizeof program,0x06001000u,0x06001000u));
+        unsigned reads=d->reads;
+        assert(saturn_engine_cd_audio(0)==SATURN_ARGUMENT&&saturn_engine_cd_audio(total[profile])==SATURN_ARGUMENT&&reads==d->reads);
+        if(profile<3) {
+            assert(saturn_engine_cd_read(first_audio[profile],data,sizeof data)==SATURN_ARGUMENT&&reads==d->reads);
+            for(unsigned i=0;i<3;i++)assert(!saturn_engine_cd_audio(first_audio[profile]+i));
+        }
+        pcm_frames=0;record_pcm=1;silence=profile==3;
+        assert(!saturn_engine_frame());record_pcm=silence=0;
+        assert(pcm_frames==(pal?882u:735u));
+        if(profile<3) {
+            uint8_t expected[3u*2352u];
+            for(unsigned i=0;i<3;i++)pcm_sector(first_audio[profile]+i,expected+i*2352u);
+            for(size_t i=0;i<pcm_frames;i++)for(unsigned channel=0;channel<2;channel++) {
+                size_t at=i*4u+channel*2u;
+                assert(pcm[i*2u+channel]==(int16_t)((uint16_t)expected[at]|(uint16_t)expected[at+1]<<8));
+            }
+        }
+        uint32_t counter=0;assert(!saturn_engine_read32(0x06008000u,&counter)&&counter>0);
+        assert(saturn_engine_cd_audio(profile<3?first_audio[profile]:24)==SATURN_ARGUMENT);
+        assert(!saturn_engine_end()&&!saturn_engine_retained());d->guard=0;
+        /* More than one audio sector remains queued. A fresh no-disc machine
+         * must produce silence, never PCM from the previous borrowed medium. */
+        cfg.cd=0;assert(!saturn_engine_begin(memory,bytes,&cfg));
+        assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+        silence=1;assert(!saturn_engine_frame());silence=0;assert(!saturn_engine_end());
+        if(profile<3) {
+            cfg.cd=&cd;d->guard=1;assert(!saturn_engine_begin(memory,bytes,&cfg));
+            d->fail_data_at=d->data_reads+2u;av=0;
+            assert(saturn_engine_cd_audio(first_audio[profile])==SATURN_ENGINE);
+            all_bytes(Cs2Area->workblock.data,2448,0);
+            reads=d->reads;assert(saturn_engine_frame()==SATURN_ENGINE&&!av&&reads==d->reads);
+            assert(!saturn_engine_end()&&!saturn_engine_retained());d->fail_data_at=d->guard=0;
+            run_frame(memory,bytes,d,&cfg);
+        }
+        printf("Saturn real FAT%u CUE/BIN typed TOC/CS2/SCSP exact PCM, pregaps, short-read park, silent reopen and SH-2 passed: PAL=%u tracks=%u profile=%u\n",d->fat32?32:16,pal,tracks[profile],profile);
+    }
+    assert(!vol->wr&&image_hash(d)==original_hash);
+}
 int main(void)
 {
     const size_t bytes=SATURN_ENGINE_ARENA_MIN;uint8_t *allocation;
@@ -103,7 +260,7 @@ int main(void)
         assert(!fat_mount(&vol,bread,&d)&&vol.is_fat32==fat32&&!vol.wr);
         struct saturn_fat_cd cd,prior;memset(&prior,0x5a,sizeof prior);cd=prior;
         const char *bad[]={"roms/saturn/original.iso","/roms/../saturn/original.iso","/roms//saturn/original.iso",
-            "/roms/saturn/./original.iso","/roms/saturn/original.bin","/roms/saturn/original.iso/"};
+            "/roms/saturn/./original.iso","/roms/saturn/original.zip","/roms/saturn/original.iso/"};
         for(unsigned i=0;i<sizeof(bad)/sizeof(*bad);i++) {
             unsigned reads=d.reads;assert(saturn_fat_cd_open(&vol,bad[i],&cd));
             assert(!memcmp(&cd,&prior,sizeof cd)&&d.reads==reads);
@@ -117,12 +274,12 @@ int main(void)
         assert(saturn_fat_cd_open(&vol,"/roms/saturn/original.iso",&cd)==PS1_DISC_FORMAT&&!memcmp(&cd,&prior,sizeof cd));
         d.bytes[ip]='S';
         assert(!saturn_fat_cd_open(&vol,"/roms/saturn/original.iso",&cd));
-        assert(cd.data.sectors==CD_SECTORS&&cd.data.mode==PS1_DISC_MODE1);
+        assert(cd.media.data.sectors==CD_SECTORS&&cd.media.data.mode==PS1_DISC_MODE1);
         for(unsigned pal=0;pal<2;pal++) {
             memset(allocation,0xa5,32);memset(memory+bytes,0x5a,32);av=0;
             struct saturn_engine_config cfg={.size=sizeof cfg,.pal=pal,.bootstrap=1,.video=show,.audio=sound,.cd=&cd};
             d.guard=1;assert(!saturn_engine_begin(memory,bytes,&cfg));d.guard=0;
-            cd.data.sectors=0; /* admitted selection is copied, not borrowed */
+            cd.media.data.sectors=0; /* admitted selection is copied, not borrowed */
             assert(Cs2Area->cdi==&SaturnFatCD&&SaturnFatCD.GetStatus()==CDCORE_NORMAL);
             u32 table[102];assert(SaturnFatCD.ReadTOC(table)==408);
             assert(table[0]==0x41000096u&&table[99]==0x41010000u&&table[100]==table[99]);
@@ -164,7 +321,7 @@ int main(void)
             assert(!saturn_engine_read32(0x06008000u,&n)&&n>0&&video_callbacks>first_video&&audio_callbacks>first_audio);
             assert(saturn_engine_cd_read(0,data+32,2048)==SATURN_ARGUMENT);
             assert(!saturn_engine_end()&&!saturn_engine_retained());d.guard=0;
-            cd.data.sectors=CD_SECTORS;
+            cd.media.data.sectors=CD_SECTORS;
             /* I/O failure during admission must not fall back silently to DummyCD. */
             d.fail=d.guard=1;av=0;assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ENGINE);
             assert(!saturn_engine_retained()&&!av);d.fail=0;
@@ -194,6 +351,7 @@ int main(void)
             printf("Saturn real FAT%u fragmented ISO -> owned CD/CS2 -> original SH-2 frame, TOCs, bounded IP, 2448-byte guards, I/O park and retry passed: PAL=%u allocation-failures=%u\n",fat32?32:16,pal,covered);
         }
         assert(image_hash(&d)==original_hash);
+        cue_tests(memory,bytes,&d,&vol);
         free(d.bytes);
     }
     free(allocation);return 0;

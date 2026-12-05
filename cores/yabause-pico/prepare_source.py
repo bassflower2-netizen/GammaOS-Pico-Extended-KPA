@@ -120,4 +120,14 @@ for field, width in [("itemnum", 10), ("cdinfo", 8), ("region", 10), ("periphera
     suffix = f'", cdip->{field});'.encode()
     replace("yabause/src/cs2.c", b'"%s' + suffix,
             f'"%{width}s'.encode() + suffix)
+# This drive knows each track's declared type; valid PCM can start with the CD
+# sync pattern too. Preserve legacy detection only for other CD interfaces.
+replace("yabause/src/cs2.c", b"extern CDInterface *CDCoreList[];\r\n",
+        b"extern CDInterface *CDCoreList[];\r\nextern CDInterface SaturnFatCD;\r\nextern int SaturnFatCDIsAudio(u32 fad);\r\n")
+replace("yabause/src/cs2.c",
+        b"     if (memcmp(syncheader, Cs2Area->workblock.data, 12) != 0) isaudio = 1;",
+        b"     if (Cs2Area->cdi == &SaturnFatCD) isaudio = SaturnFatCDIsAudio(rfsFAD);\r\n     else if (memcmp(syncheader, Cs2Area->workblock.data, 12) != 0) isaudio = 1;")
+# Old SCSP kept pending CDDA samples across machine resets and arena reuse.
+replace("yabause/src/scsp.c", b"ScspReset (void)\r\n{\r\n  scsp_reset();\r\n}",
+        b"ScspReset (void)\r\n{\r\n  scsp_reset();\r\n  cdda_next_in = 0;\r\n  cdda_out_left = 0;\r\n  memset(cddabuf.data, 0, sizeof(cddabuf.data));\r\n}")
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

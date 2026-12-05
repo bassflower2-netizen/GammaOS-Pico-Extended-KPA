@@ -73,9 +73,9 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
        (cfg->context && overlaps(memory,bytes,cfg->context,1)) ||
        cfg->disc || cfg->bios || (cfg->cd &&
        (((uintptr_t)cfg->cd%__alignof__(*cfg->cd)) ||
-        overlaps(memory,bytes,cfg->cd,sizeof(*cfg->cd)) || !cfg->cd->data.file.v ||
-        overlaps(memory,bytes,cfg->cd->data.file.v,sizeof(*cfg->cd->data.file.v)) ||
-        (cfg->cd->data.file.v->ctx && overlaps(memory,bytes,cfg->cd->data.file.v->ctx,1)))))return SATURN_ARGUMENT;
+        overlaps(memory,bytes,cfg->cd,sizeof(*cfg->cd)) || !cfg->cd->media.data.file.v ||
+        overlaps(memory,bytes,cfg->cd->media.data.file.v,sizeof(*cfg->cd->media.data.file.v)) ||
+        (cfg->cd->media.data.file.v->ctx && overlaps(memory,bytes,cfg->cd->media.data.file.v->ctx,1)))))return SATURN_ARGUMENT;
     host=*cfg;
     if(saturn_arena_begin(memory,bytes))return SATURN_BUSY;
     admitted=busy=1;failed=frames=0;arena=memory;arena_bytes=bytes;
@@ -156,4 +156,16 @@ int saturn_engine_cd_read(uint32_t lba,void *out,size_t bytes)
     if(!block || block->size!=SATURN_CD_DATA_BYTES){failed=1;busy=0;return SATURN_ENGINE;}
     memcpy(out,block->data,bytes);p->size-=block->size;Cs2FreeBlock(block);
     p->block[last]=0;p->blocknum[last]=0xff;Cs2SortBlocks(p);--p->numblocks;busy=0;return 0;
+}
+int saturn_engine_cd_audio(uint32_t lba)
+{
+    if(busy)return SATURN_BUSY;
+    if(ready())return SATURN_ENGINE;
+    if(!host.bootstrap || frames || !saturn_fat_cd_audio_lba(lba))return SATURN_ARGUMENT;
+    busy=1;
+    if(!Cs2Area){failed=1;busy=0;return SATURN_ENGINE;}
+    Cs2Area->outconcddev=Cs2Area->filter;Cs2Area->outconcddevnum=0;
+    partition_struct *p=0;int rc=Cs2ReadFilteredSector(lba+150u,&p);
+    if(rc || p || saturn_fat_cd_fault())failed=1;
+    busy=0;return failed?SATURN_ENGINE:0;
 }
