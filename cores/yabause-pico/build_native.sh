@@ -25,7 +25,7 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
-for source in cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+for source in cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
   "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"

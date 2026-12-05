@@ -18,8 +18,8 @@ old-data retention on failed realloc, free ownership and double-free checks are
 explicit. Individual frees do not recycle space; checked close releases the
 whole lifetime. The dynamic import inventory rejects unwrapped direct allocator
 symbols. Native OS/file/time services remain explicit imports in the unused POSIX
-frontend and the current BIOS/time implementation. Selected cooked-CD data now
-uses the read-only FAT callback below. This is not yet a freestanding LK image
+frontend and current time implementation. Selected CD and BIOS data now
+use the read-only FAT callbacks below. This is not yet a freestanding LK image
 or final overlay ABI.
 
 The native test executes original big-endian SH-2 instruction loops on master
@@ -87,7 +87,7 @@ the deliberately quarantined ownership-fault case. Existing dual-CPU/render/
 audio and guarded-span tests remain intact. Both probes now stop on any UBSan
 error; the original checks/timeouts remain and a separate 120-second failure
 matrix is added. These gates passed host/ARM/QEMU and complete firmware at the
-d29fc33 fallback below; they remain required alongside the new media tests.
+39603e6 fallback below; they remain required alongside the new media/BIOS tests.
 
 ## Read-only FAT CD controller integration
 
@@ -161,28 +161,62 @@ CDDA FIFO: preparation now clears its cursor, pending bytes and ring on reset.
 The whole extended card image remains unchanged. Prior ISO, allocator, engine,
 PS1/Neo/PCE/Lynx and complete firmware gates remain required without relaxation.
 
-This stage still requires `bootstrap=1` and NULL `disc`/`bios` filenames. The
-fixtures prove physical media/SCSP integration, not general game boot, game
-compatibility or hardware performance. External BIOS, LK services, the executable
-overlay and a Saturn launcher entry are the next stages.
+These media bring-up helpers require `bootstrap=1`; NULL `disc`/`bios` filenames
+remain required in every profile. The fixtures prove physical media/SCSP
+integration, not general game compatibility or hardware performance.
+
+## FAT BIOS loading and actual SH-2 reset vectors
+
+`bios.c` selects an exactly 512 KiB user-provided image from a canonical absolute
+FAT16/32 path. Empty, short, oversized and unsupported selections reject without
+publishing metadata. The engine copies that selection and borrows its FAT volume
+only during `begin`. The prepared engine's real `LoadBios` calls the one-shot
+owned loader instead of `T123Load`/stdio. It reads into the engine's existing
+512 KiB arena allocation and converts the complete image to the pinned T2 bus
+layout in place, with no second image allocation or system-heap fallback.
+An internal token selects this route; it is never opened as a Linux filename.
+The caller can withdraw the BIOS selection and volume after successful begin.
+The separate CD volume/card remains borrowed through checked close as before.
+
+`engine_config.boot_rom` now enables `bootstrap=0`: initialization loads the
+actual master SH-2 PC and stack from the supplied ROM's reset vectors, without
+manual high-WRAM bootstrap or automatic ISO quickload. The old `bootstrap=1`
+no-BIOS CPU/device profile and all its tests remain. Manual bootstrap and CD
+bring-up helpers refuse the ROM boot profile. Bad metadata and arena aliases
+reject before core I/O. A short BIOS read clears the entire ROM allocation,
+emits no AV, tears down partial initialization and releases admission for retry.
+
+The existing required CD gate also creates a completely original 512 KiB byte
+pattern with reset vectors and a 20-byte SH-2 loop; no real BIOS is included.
+Sixteen profiles cover FAT16/32, PAL/NTSC, both initialization paths and optional
+CUE media. They check all ROM bytes through the real bus before/after execution,
+PC/SP from the actual reset, cached/uncached ROM addresses, a guest RAM counter,
+the guest-recorded reset stack, RGB565/SCSP output and withdrawal of the source
+volume. Fragmented reads, exact-size/path rejection, unchanged card data,
+partial-ROM zeroing and immediate retry are checked. Every allocation boundary
+also fails once in each FAT/region ROM-boot profile: 216 additional recoveries
+on the local host, for 540 including the prior 324 cases. Strict warnings and
+fatal UBSan remain enabled; host and ARM/QEMU run the same required test and
+existing timeouts. Successful original-fixture execution does not establish
+commercial BIOS/game compatibility. LK services, the executable overlay and
+the Saturn launcher remain outstanding.
 
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`d29fc336f972db7f771e697659e655b16f0ce855`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/d29fc336f972db7f771e697659e655b16f0ce855),
-with [Extended run 47532993154](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47532993154)
-and [Neo run 47532993140](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47532993140).
-The fresh logs passed Saturn host/ARM/QEMU FAT CD and 324 allocation failures,
+[`39603e63c905f2e5889ba2d18ad7658f0bf2aa87`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/39603e63c905f2e5889ba2d18ad7658f0bf2aa87),
+with [Extended run 47538656715](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47538656715)
+and [Neo run 47538656658](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47538656658).
+The fresh logs passed Saturn host/ARM/QEMU FAT CD, all 16 CUE/CDDA profiles and 324 allocation failures,
 PS1 host/ARM/native, Neo,
 original cores, both menu packs and full KPA firmware. Its complete firmware
-artifact has 42,618,404 bytes and SHA-256
-`d54dea96d9215cf7e9a152606c74e641426fede757fae7ac46cbcce6284d22f8`.
-Preserve it while the new CUE/CDDA gates finish fresh CI. The earlier 4b971402
+artifact has 42,618,413 bytes and SHA-256
+`12edcdfdf739c988632eeb18b15964b54a70dcc72ee9b3580ed0a1077ab95933`.
+Preserve it while the new BIOS/reset-vector gates finish fresh CI. The earlier 4b971402
 ARM32 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU CUE/PCM and firmware logs and fix the first
-concrete failure. Supply an exact-size, bounded caller-owned BIOS reader with
-original reset-vector/SH-2 fixtures and failure preservation. Replace native
+Next: inspect actual host/ARM/QEMU BIOS/reset-vector and firmware logs and fix the first
+concrete failure. Replace the remaining native
 file/time services with LK callbacks and verify a freestanding import allowlist. Only then connect the
 executable overlay, common KPA admission and guarded persistent worker, hardware
 input/AV, scanner, both menus, reset and separate manual/automatic persistence.

@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "arena.h"
 #include "fat_cd.h"
+#include "bios.h"
 #define SATURN_ENGINE_ARENA_MIN (64u*1024u*1024u)
 enum { SATURN_OK=0,SATURN_ARGUMENT=-1,SATURN_BUSY=-2,SATURN_ENGINE=-3 };
 struct saturn_engine_config {
@@ -14,15 +15,18 @@ struct saturn_engine_config {
     void (*video)(void *,const uint16_t *,unsigned,unsigned,size_t);
     size_t (*audio)(void *,const int16_t *,size_t);
     const struct saturn_fat_cd *cd;
+    const struct saturn_bios *boot_rom;
 };
 /* Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
  * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
  * caller's aligned lifetime arena. Context/callbacks remain borrowed through
- * successful end. This stage accepts only bootstrap=1 and NULL disc/bios:
- * the original no-BIOS CPU/device bring-up. Optional cd is a checked read-only
+ * successful end. NULL disc/bios filenames remain required. bootstrap=1 keeps
+ * the original CPU/device bring-up; bootstrap=0 requires a checked boot_rom and
+ * starts the actual SH-2 ROM reset vectors. Optional cd is a checked read-only
  * FAT data/audio selection, copied at begin; its volume/card stay borrowed through
- * checked close. Filename-based disc/bios remain unsupported. Real BIOS/game
- * boot and the final freestanding overlay ABI are later stages.
+ * checked close. boot_rom metadata is copied and its volume is borrowed only
+ * during begin; complete ROM bytes live in the owned arena thereafter. BIOS
+ * compatibility, LK services and the final overlay ABI are later stages.
  * Failed initialization cleans up the attempted machine and releases admission.
  * An allocator ownership fault retains its span for explicit recovery; OOM
  * alone never authorizes retaining stale private backend pointers. */

@@ -2,6 +2,9 @@
 #define _POSIX_C_SOURCE 200112L
 #include "engine.h"
 #include "cs2.h"
+#include "memory.h"
+#include "sh2core.h"
+#include "yabause.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +14,7 @@ extern ip_struct *cdip;
 static const uint8_t program[]={0xd1,0x03,0xe0,0x00,0x70,0x01,0x21,0x02,0xaf,0xfc,0x00,0x09,
     0x00,0x09,0x00,0x09,0x06,0x00,0x80,0x00};
 enum { CD_SECTORS=24 };
-struct disk {uint8_t *bytes;uint32_t sectors,fat,data,root,first,directory,next;unsigned fat32,fail,fail_at,fail_data_at,guard,reads,data_reads;};
+struct disk {uint8_t *bytes,*bios_seen;uint32_t sectors,fat,data,root,first,directory,next;unsigned fat32,fail,fail_at,fail_data_at,guard,reads,data_reads,capture_bios;};
 static unsigned av,video_callbacks,audio_callbacks;
 static unsigned record_pcm,silence;
 static size_t pcm_frames;
@@ -21,6 +24,7 @@ static void put32(uint8_t *p,uint32_t n) {put16(p,n);put16(p+2,n>>16);}
 static unsigned bread(void *context,uint32_t lba,uint32_t n,void *out)
 {
     struct disk *d=context;++d->reads;
+    if(d->capture_bios&&BiosRom)d->bios_seen=BiosRom;
     if(lba>=d->data)++d->data_reads;
     if(d->guard){assert(saturn_engine_end()==SATURN_BUSY);assert(saturn_engine_frame()==SATURN_BUSY);}
     if(d->fail || (d->fail_at&&d->reads>=d->fail_at) ||
@@ -250,6 +254,122 @@ static void cue_tests(void *memory,size_t bytes,struct disk *d,fat_vol *vol)
     }
     assert(!vol->wr&&image_hash(d)==original_hash);
 }
+static void be32(uint8_t *p,uint32_t value)
+{p[0]=value>>24;p[1]=value>>16;p[2]=value>>8;p[3]=value;}
+static uint8_t *bios_fixture(struct disk *d,uint32_t entry_pc)
+{
+    uint8_t *image=malloc(SATURN_BIOS_BYTES);assert(image);
+    for(unsigned i=0;i<SATURN_BIOS_BYTES;i++)image[i]=(uint8_t)(i*13u+(i>>9)+37u);
+    be32(image,entry_pc);be32(image+4,0x060ff000u);
+    be32(image+8,entry_pc);be32(image+12,0x060ff000u);
+    /* No manual CPU bootstrap: the real power-on vector loads this ROM loop.
+     * MOV.L R15,@(4,R1) records the actual reset stack as well as a RAM counter. */
+    const uint8_t rom_program[]={0xd1,0x03,0x11,0xf1,0xe0,0x00,0x70,0x01,0x21,0x02,
+        0xaf,0xfc,0x00,0x09,0x00,0x09,0x06,0x00,0x80,0x00};
+    memcpy(image+0x100,rom_program,sizeof rom_program);
+    uint32_t directory=d->next;d->next+=2;link_cluster(d,directory,d->fat32?0x0fffffffu:0xffffu);
+    uint32_t root=d->fat32?cluster_lba(d,2):d->root;
+    entry(d->bytes+(size_t)root*512u+32,"BIOS       ",1,directory,0);
+    uint32_t first=d->next;
+    add_file(d,cluster_lba(d,directory),0,"SATURN  BIN",image,SATURN_BIOS_BYTES);
+    uint8_t *dir=d->bytes+(size_t)cluster_lba(d,directory)*512u;
+    entry(dir+32,"SHORT   BIN",0,first,SATURN_BIOS_BYTES-1u);
+    entry(dir+64,"LONG    BIN",0,first,SATURN_BIOS_BYTES+1u);
+    entry(dir+96,"EMPTY   BIN",0,0,0);
+    return image;
+}
+static void bios_frame(uint32_t entry_pc)
+{
+    sh2regs_struct regs;SH2GetRegisters(MSH2,&regs);
+    assert(regs.PC==entry_pc&&regs.R[15]==0x060ff000u&&!yabsys.emulatebios);
+    unsigned first_video=video_callbacks,first_audio=audio_callbacks;
+    assert(!saturn_engine_frame());uint32_t counter=0,stack=0;
+    assert(!saturn_engine_read32(0x06008000u,&counter)&&counter>0);
+    assert(!saturn_engine_read32(0x06008004u,&stack)&&stack==0x060ff000u);
+    assert(video_callbacks>first_video&&audio_callbacks>first_audio);
+}
+static void bios_tests(void *memory,size_t bytes,struct disk *d,fat_vol *cd_vol)
+{
+    uint32_t entry_pc=d->fat32?0x20000100u:0x00000100u;
+    uint8_t *image=bios_fixture(d,entry_pc);uint32_t original_hash=image_hash(d);
+    fat_vol vol;assert(!fat_mount(&vol,bread,d));
+    struct saturn_bios rom,prior;memset(&prior,0x5a,sizeof prior);rom=prior;
+    const char *invalid[]={"bios/saturn.bin","/bios/../saturn.bin","/bios//saturn.bin","/bios/./saturn.bin","/bios/saturn.bin/"};
+    for(unsigned i=0;i<sizeof(invalid)/sizeof(*invalid);i++) {
+        unsigned reads=d->reads;assert(saturn_bios_open(&vol,invalid[i],&rom)==SATURN_BIOS_ARGUMENT);
+        assert(reads==d->reads&&!memcmp(&rom,&prior,sizeof rom));
+    }
+    char long_path[256];memset(long_path,'a',sizeof long_path);long_path[0]='/';
+    assert(saturn_bios_open(&vol,long_path,&rom)==SATURN_BIOS_ARGUMENT&&!memcmp(&rom,&prior,sizeof rom));
+    assert(saturn_bios_open(&vol,"/bios/short.bin",&rom)==SATURN_BIOS_FORMAT);
+    assert(saturn_bios_open(&vol,"/bios/long.bin",&rom)==SATURN_BIOS_FORMAT);
+    assert(saturn_bios_open(&vol,"/bios/empty.bin",&rom)==SATURN_BIOS_FORMAT);
+    assert(saturn_bios_open(&vol,"/bios/missing.bin",&rom)==SATURN_BIOS_IO&&!memcmp(&rom,&prior,sizeof rom));
+    assert(!saturn_bios_open(&vol,"/BIOS/SATURN.BIN",&rom));
+    uint8_t *raw=malloc(SATURN_BIOS_BYTES+64u);assert(raw);memset(raw,0xa5,SATURN_BIOS_BYTES+64u);
+    unsigned reads=d->reads;
+    assert(saturn_bios_read(&rom,raw+32,SATURN_BIOS_BYTES-1u)==SATURN_BIOS_ARGUMENT);
+    assert(saturn_bios_read(&rom,&vol,SATURN_BIOS_BYTES)==SATURN_BIOS_ARGUMENT&&reads==d->reads);
+    all_bytes(raw,SATURN_BIOS_BYTES+64u,0xa5);
+    d->fail_data_at=d->data_reads+2u;
+    assert(saturn_bios_read(&rom,raw+32,SATURN_BIOS_BYTES)==SATURN_BIOS_IO);
+    all_bytes(raw+32,SATURN_BIOS_BYTES,0);all_bytes(raw,32,0xa5);all_bytes(raw+32+SATURN_BIOS_BYTES,32,0xa5);
+    d->fail_data_at=0;
+    assert(!saturn_bios_read(&rom,raw+32,SATURN_BIOS_BYTES)&&!memcmp(raw+32,image,SATURN_BIOS_BYTES));
+    free(raw);
+    struct saturn_fat_cd cd;assert(!saturn_fat_cd_open(cd_vol,"/roms/saturn/mixed.cue",&cd));
+    for(unsigned pal=0;pal<2;pal++)for(unsigned bootstrap=0;bootstrap<2;bootstrap++)for(unsigned with_cd=0;with_cd<2;with_cd++) {
+        assert(!fat_mount(&vol,bread,d));assert(!saturn_bios_open(&vol,"/bios/saturn.bin",&rom));
+        struct saturn_engine_config cfg={.size=sizeof cfg,.pal=pal,.bootstrap=bootstrap,
+            .video=show,.audio=sound,.cd=with_cd?&cd:0,.boot_rom=&rom};
+        d->guard=1;assert(!saturn_engine_begin(memory,bytes,&cfg));
+        assert(BiosRom&&(uintptr_t)BiosRom>=(uintptr_t)memory&&(uintptr_t)BiosRom-(uintptr_t)memory<=bytes-SATURN_BIOS_BYTES);
+        /* Discard the selection and withdraw its FAT volume before execution.
+         * Every byte and both reset registers must now come from the owned ROM. */
+        memset(&rom,0,sizeof rom);vol.mounted=0;vol.rd=0;vol.ctx=0;
+        for(unsigned i=0;i<SATURN_BIOS_BYTES;i++)assert(BiosRomMemoryReadByte(i)==image[i]);
+        if(!bootstrap) {
+            uint8_t data[2048];reads=d->reads;
+            assert(saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u)==SATURN_ARGUMENT);
+            assert(saturn_engine_cd_read(0,data,sizeof data)==SATURN_ARGUMENT&&saturn_engine_cd_audio(26)==SATURN_ARGUMENT&&reads==d->reads);
+        }
+        bios_frame(entry_pc);
+        for(unsigned i=0;i<SATURN_BIOS_BYTES;i++)assert(BiosRomMemoryReadByte(i)==image[i]);
+        assert(!saturn_engine_end()&&!saturn_engine_retained());d->guard=0;
+        printf("Saturn real FAT%u exact BIOS -> owned T2 ROM -> SH-2 reset PC/SP, source withdrawal, ROM bytes and AV passed: PAL=%u bootstrap=%u cd=%u\n",d->fat32?32:16,pal,bootstrap,with_cd);
+    }
+    for(unsigned pal=0;pal<2;pal++) {
+        assert(!fat_mount(&vol,bread,d));assert(!saturn_bios_open(&vol,"/bios/saturn.bin",&rom));
+        struct saturn_engine_config cfg={.size=sizeof cfg,.pal=pal,.video=show,.audio=sound,.boot_rom=&rom};
+        struct saturn_bios bad=rom;bad.file.size--;cfg.boot_rom=&bad;reads=d->reads;
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained()&&reads==d->reads);
+        cfg.boot_rom=(const struct saturn_bios *)memory;
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained()&&reads==d->reads);
+        bad=rom;bad.file.v=memory;cfg.boot_rom=&bad;
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained()&&reads==d->reads);
+        cfg.boot_rom=&rom;d->guard=d->capture_bios=1;d->bios_seen=0;d->fail_data_at=d->data_reads+2u;av=0;
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ENGINE&&!saturn_engine_retained()&&!av);
+        assert(d->bios_seen&&(uintptr_t)d->bios_seen>=(uintptr_t)memory&&(uintptr_t)d->bios_seen-(uintptr_t)memory<=bytes-SATURN_BIOS_BYTES);
+        all_bytes(d->bios_seen,SATURN_BIOS_BYTES,0);
+        d->fail_data_at=d->capture_bios=d->guard=0;
+        assert(saturn_engine_frame()==SATURN_ENGINE);
+        d->guard=1;assert(!saturn_engine_begin(memory,bytes,&cfg));bios_frame(entry_pc);
+        assert(!saturn_engine_end());d->guard=0;
+        unsigned covered=0;
+        for(size_t fail=1;fail<=256;fail++) {
+            assert(!saturn_arena_fail_after(fail));d->guard=1;av=0;
+            int rc=saturn_engine_begin(memory,bytes,&cfg);
+            if(!rc){assert(!saturn_engine_end());d->guard=0;break;}
+            assert(rc==SATURN_ENGINE&&!saturn_engine_retained()&&!av);d->guard=0;
+            assert(!saturn_arena_fail_after(0));d->guard=1;
+            assert(!saturn_engine_begin(memory,bytes,&cfg));bios_frame(entry_pc);
+            assert(!saturn_engine_end()&&!saturn_engine_retained());d->guard=0;++covered;assert(fail<256);
+        }
+        assert(!saturn_arena_fail_after(0)&&covered>20);
+        printf("Saturn real FAT%u BIOS size/alias rejection, partial-ROM zeroing, no-frame failure and immediate reset-vector retry passed: PAL=%u allocation-failures=%u\n",d->fat32?32:16,pal,covered);
+    }
+    assert(!cd_vol->wr&&image_hash(d)==original_hash);free(image);
+}
 int main(void)
 {
     const size_t bytes=SATURN_ENGINE_ARENA_MIN;uint8_t *allocation;
@@ -352,6 +472,8 @@ int main(void)
         }
         assert(image_hash(&d)==original_hash);
         cue_tests(memory,bytes,&d,&vol);
+        bios_tests(memory,bytes,&d,&vol);
+        all_bytes(allocation,32,0xa5);all_bytes(memory+bytes,32,0x5a);
         free(d.bytes);
     }
     free(allocation);return 0;
