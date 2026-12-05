@@ -312,6 +312,45 @@ static int snapshot_store(unsigned kind,uint32_t slot)
 int ps1_session_snapshot_export(void) {return snapshot_store(0,0);}
 int ps1_session_snapshot_save(uint32_t slot) {return snapshot_store(1,slot);}
 int ps1_session_snapshot_suspend(void) {return snapshot_store(2,0);}
+static int snapshot_load(unsigned kind,uint32_t slot)
+{
+    int rc=ready();if(rc)return rc;
+    if((kind!=1 && kind!=2) || (kind==1 && slot>=PS1_SESSION_MANUAL_SLOTS) || (kind==2 && slot))return PS1_BLOB_ARGUMENT;
+    if(session.snapshot_used)return PS1_BLOB_BUSY; /* never replace a leased capture implicitly */
+    char directory[96],name[16],path[128];snapshot_target(kind,slot,directory,name);
+    size_t dn=strlen(directory),nn=strlen(name);
+    memcpy(path,directory,dn);path[dn]='/';memcpy(path+dn+1,name,nn+1);
+    session.busy=1;rc=identity_check(0);
+    if(!rc) {int dirty=session.api->card_dirty();rc=dirty<0?dirty:dirty?PS1_BLOB_DIRTY:0;}
+    fat_file file;
+    if(!rc && fat_open(session.volume,path,&file))rc=PS1_BLOB_IO;
+    if(!rc && (file.size<=PS1_STATE_FILE_HEADER || file.size>session.memory.export_bytes))rc=PS1_BLOB_CHANGED;
+    for(uint32_t at=0;!rc && at<file.size;) {
+        uint32_t n=file.size-at;if(n>32768u)n=32768u;
+        /* Bound each SD interval and use the existing output-free watchdog
+         * heartbeat while admission and both busy guards stay held. */
+        if(session.host.log && session.host.log(session.host.context,1,"",0)) {rc=PS1_BLOB_IO;break;}
+        if(fat_read(&file,at,(uint8_t *)session.memory.export_buffer+at,n)!=n)rc=PS1_BLOB_IO;
+        at+=n;
+    }
+    uint32_t used=0;
+    if(!rc && ps1_state_file_check(session.memory.export_buffer,file.size,&session.identity,
+        file.size-PS1_STATE_FILE_HEADER))rc=PS1_BLOB_CHANGED;
+    if(!rc)rc=session.api->snapshot_import(session.memory.export_buffer,file.size,
+        session.memory.snapshot,session.memory.snapshot_bytes,
+        session.memory.snapshot_work,session.memory.snapshot_work_bytes,&used);
+    if(!rc && (!used || used>session.memory.snapshot_bytes || used!=file.size-PS1_STATE_FILE_HEADER)) {
+        if(session.api->snapshot_drop())session.failed=1;
+        rc=PS1_BLOB_ENGINE;
+    }
+    if(!rc) {
+        session.snapshot_used=used;rc=session.api->snapshot_restore();
+        if(rc==PS1_BLOB_ENGINE || rc==PS1_BLOB_COLD) {session.failed=1;session.snapshot_used=0;}
+    }
+    session.busy=0;return rc;
+}
+int ps1_session_snapshot_load(uint32_t slot) {return snapshot_load(1,slot);}
+int ps1_session_snapshot_resume(void) {return snapshot_load(2,0);}
 int ps1_session_snapshot_drop(void)
 {
     int rc=ready(); if (rc) return rc;

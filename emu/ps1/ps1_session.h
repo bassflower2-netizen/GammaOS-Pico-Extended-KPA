@@ -54,7 +54,7 @@ int ps1_session_video_buffer(uint16_t **, uint32_t *);
 /* Verified active launch identity, queried on the owned worker. Initialize
  * size; output must exclude the arena/overlay/session metadata. No I/O or
  * writes on failure. Identity drift parks the session until end. Slot masks
- * do not identify card contents; external state/rebind is still unsupported. */
+ * do not identify card contents; import separately checks exact card images. */
 int ps1_session_identity(struct ps1_blob_identity *);
 int ps1_session_frame(uint16_t, uint16_t);
 int ps1_session_reset(void);
@@ -86,6 +86,14 @@ int ps1_session_snapshot_export(void);
  * shutdown hook, load, card acknowledgement or snapshot release occurs. */
 int ps1_session_snapshot_save(uint32_t slot);
 int ps1_session_snapshot_suspend(void);
+/* Explicit checked read/import/restore of a fixed manual slot or separate
+ * suspend file after open/reset. An existing capture returns BUSY. Dirty live
+ * cards refuse before filesystem reads; enabled images must match the saved
+ * record. No card ack/write, automatic resume or recovery-file load occurs.
+ * Failure before restore leaves the healthy machine usable. Successful import
+ * leases a rebound capture; successful restore makes enabled cards dirty. */
+int ps1_session_snapshot_load(uint32_t slot);
+int ps1_session_snapshot_resume(void);
 int ps1_session_snapshot_restore(void);
 int ps1_session_snapshot_drop(void);
 /* Dirty cards or incomplete cleanup retain the lease, overlay and all buffers.

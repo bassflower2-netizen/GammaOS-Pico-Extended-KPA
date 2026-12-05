@@ -22,6 +22,8 @@ int ps1_worker_snapshot_info(struct ps1_session_snapshot_info *);
 int ps1_worker_snapshot_export(void);
 int ps1_worker_snapshot_save(uint32_t slot);
 int ps1_worker_snapshot_suspend(void);
+int ps1_worker_snapshot_load(uint32_t slot);
+int ps1_worker_snapshot_resume(void);
 int ps1_worker_snapshot_restore(void);
 int ps1_worker_snapshot_drop(void);
 int ps1_worker_retained(void);

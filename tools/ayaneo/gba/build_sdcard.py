@@ -72,8 +72,8 @@ def check_core(name, data):
         sys.exit("handy-pico: expected complete ABI 2 image and aligned entry")
     if name == "geolith-pico" and (ver != 3 or entry % 4 or load != len(data)):
         sys.exit("geolith-pico: expected complete ABI 3 image and aligned entry")
-    if name == "pcsx-rearmed-pico" and (ver != 7 or entry % 4 or load != len(data)):
-        sys.exit("pcsx-rearmed-pico: expected complete ABI 7 image and aligned entry")
+    if name == "pcsx-rearmed-pico" and (ver != 8 or entry % 4 or load != len(data)):
+        sys.exit("pcsx-rearmed-pico: expected complete ABI 8 image and aligned entry")
     # the LK accepts a file up to 16 bytes short of the load size (the dropped end pad)
     if not (20 <= entry < load <= span <= CORE_SLOT[name]) or len(data) + 16 < load:
         sys.exit("%s: header sizes do not fit (entry 0x%x load 0x%x span 0x%x file 0x%x slot 0x%x)" %
@@ -147,7 +147,8 @@ def main():
                     "Card 1/2: Off, Use saved (raw 128 KiB CARD1.MCD/CARD2.MCD here), or explicit New.\n"
                     "Save cards writes shared card images. New replaces a prior image only on explicit save.\n"
                     "Exit refuses unsaved card changes; save/retry or explicitly discard.\n"
-                    "CD temporary snapshots last for the open session only; no manual/suspend files yet.\n"
+                    "Menu snapshots are temporary; checked per-game manual/suspend file loading is implemented on the worker.\n"
+                    "File load requires this exact build/profile and clean matching card images; menu/automatic resume hooks follow.\n"
                     "Hardware and general game compatibility remain untested.\n")
     for name, (data, ver) in cores.items():
         with open(os.path.join(a.out, "cores", name + ".blob"), "wb") as f:

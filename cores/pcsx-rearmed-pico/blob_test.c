@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #include "ps1_blob_abi.h"
 #include "blob_hash.h"
+#include "io_state_layout.h"
 #include "../../emu/ps1/ps1_state_file.h"
 #include "../../emu/gba/fat_wr.h"
 #ifndef PS1_BLOB_LINKED
@@ -46,6 +47,7 @@ static void worker_reentry(void)
     assert(ps1_worker_snapshot_info(NULL)==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_export()==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_save(0)==PS1_BLOB_BUSY && ps1_worker_snapshot_suspend()==PS1_BLOB_BUSY);
+    assert(ps1_worker_snapshot_load(0)==PS1_BLOB_BUSY && ps1_worker_snapshot_resume()==PS1_BLOB_BUSY);
 }
 static void owner_excluded(void)
 {
@@ -76,6 +78,7 @@ static void reentry(void)
         assert(ps1_session_snapshot_info(NULL)==PS1_BLOB_BUSY);
         assert(ps1_session_snapshot_export()==PS1_BLOB_BUSY);
         assert(ps1_session_snapshot_save(0)==PS1_BLOB_BUSY && ps1_session_snapshot_suspend()==PS1_BLOB_BUSY);
+        assert(ps1_session_snapshot_load(0)==PS1_BLOB_BUSY && ps1_session_snapshot_resume()==PS1_BLOB_BUSY);
         return;
     }
 #endif
@@ -87,6 +90,7 @@ static void reentry(void)
     assert(api->reset()==PS1_BLOB_BUSY);
     assert(api->identity(NULL)==PS1_BLOB_BUSY);
     assert(api->snapshot_export(NULL,0,NULL)==PS1_BLOB_BUSY);
+    assert(api->snapshot_import(NULL,0,NULL,0,NULL,0,NULL)==PS1_BLOB_BUSY);
 }
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *p)
 {
@@ -393,7 +397,7 @@ static void identity_tests(fat_vol *v,const struct ps1_blob_memory *m,const stru
         if(kind==1)iso=id;
         if(kind==2)assert(!memcmp(&iso,&id,sizeof id));
     }
-    puts("PS1 actual ABI 7 pointer-free identity: EXE/ISO/CUE, PAL/NTSC, no-I/O query, stable reopen and ISO/CUE equivalence passed");
+    puts("PS1 actual ABI 8 pointer-free identity: EXE/ISO/CUE, PAL/NTSC, no-I/O query, stable reopen and ISO/CUE equivalence passed");
 }
 static void snapshot_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av,
     const struct ps1_blob_requirements *r)
@@ -490,6 +494,107 @@ static void replace_media(fat_vol *v,const char *name,unsigned kind)
         assert(at&&(at[16]=='0'||at[16]=='1'));at[16]=at[16]=='0'?'1':'0';
     }
     assert(!fat_wr_put(v,"/roms/ps1",name,bytes,f.size));free(bytes);api=saved_api;
+}
+static void import_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av,
+    const struct ps1_blob_requirements *r)
+{
+    void *rr,*wr,*cr;uint8_t *record=arena(r->snapshot_min,&rr),*work=arena(r->snapshot_work,&wr);
+    uint32_t capacity=r->snapshot_min+PS1_STATE_FILE_HEADER;
+    uint8_t *image=malloc(capacity),*mutant=malloc(capacity),*copy=malloc(r->snapshot_min);
+    uint8_t *before=malloc(r->cpu),*gold=malloc(r->cpu),*cards_image=malloc(r->card_work);
+    assert(image&&mutant&&copy&&before&&gold&&cards_image);
+    struct ps1_blob_memory cm=*m;cm.card_work=arena(r->card_work,&cr);cm.card_work_bytes=r->card_work;
+    for(unsigned pal=0;pal<2;pal++)for(unsigned cards=0;cards<2;cards++) {
+        cm.card_enabled=cm.card_create=cards?3:0;
+        const struct ps1_blob_memory *mem=cards?&cm:m;
+        const char *path=pal?"/roms/ps1/MODE2.BIN":"/roms/ps1/BOOT.CUE";
+        assert(!api->open_cd(v,path,mem,av,pal,pal));
+        if(cards)assert(!api->card_save(0)&&!api->card_save(1));
+        for(unsigned i=0;i<3;i++)assert(!api->frame(0x4018,0x2020));
+        uint32_t used=0,bytes=0;assert(!api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used));
+        assert(!api->snapshot_export(image,capacity,&bytes));memcpy(copy,record,used);
+        struct ps1_blob_identity id={.size=sizeof(id)};assert(!api->identity(&id));
+        trace=(struct output_trace){0};
+        for(unsigned i=0;i<5;i++)assert(!api->frame(0x4018,0x2020));
+        struct output_trace expected=trace;memcpy(gold,m->cpu,r->cpu);
+        if(cards)memcpy(cards_image,cm.card_work,r->card_work);
+        assert(!api->close(0));cm.card_create=0;
+        const char *reopened=pal?path:"/roms/ps1/BOOT.ISO";
+        assert(!api->open_cd(v,reopened,mem,av,pal,pal));
+        memcpy(before,m->cpu,r->cpu);struct output_trace quiet=trace;
+        unsigned old_reads=reads,old_writes=writes;uint32_t imported=0xabcdef01u;
+        memset(record,0xa5,r->snapshot_min);
+        assert(api->snapshot_import(image,bytes,image,r->snapshot_min,work,r->snapshot_work,&imported)==PS1_BLOB_ARGUMENT);
+        assert(api->snapshot_import(image,bytes,record,r->snapshot_min,work+1,r->snapshot_work,&imported)==PS1_BLOB_ARGUMENT);
+        assert(api->snapshot_import(image,bytes,record,r->snapshot_min,work,r->snapshot_work,(void *)record)==PS1_BLOB_ARGUMENT);
+        image[144]^=1;
+        assert(api->snapshot_import(image,bytes,record,r->snapshot_min,work,r->snapshot_work,&imported)==PS1_BLOB_CHANGED);
+        image[144]^=1;
+        /* Recompute all public hashes/CRCs: malformed typed state or a forged
+         * private build/geometry must still reject before guest mutation. */
+        for(unsigned bad=0;bad<4;bad++) {
+            memcpy(copy,image+PS1_STATE_FILE_HEADER,used);
+            if(bad==0)put32(copy+4,9);
+            if(bad==1)copy[32]^=1;
+            if(bad==2) {
+                unsigned at=word(copy+112+8*16+4),n=word(copy+112+8*16+8);
+                put32(copy+at+32,word(copy+at+32)+1);
+                put32(copy+112+8*16+12,fixture_crc(copy+at,n));
+            }
+            if(bad==3) {
+                unsigned at=word(copy+112+7*16+4),n=word(copy+112+7*16+8);
+                memset(copy+at+offsetof(PcsxNativeIoState,revisions),0xff,8);
+                put32(copy+112+7*16+12,fixture_crc(copy+at,n));
+            }
+            put32(copy+24,0);put32(copy+24,fixture_crc(copy,256));
+            uint32_t n=0;assert(!ps1_state_file_pack(mutant,capacity,&id,copy,used,&n));
+            assert(api->snapshot_import(mutant,n,record,r->snapshot_min,work,r->snapshot_work,&imported)==
+                (bad==3?PS1_BLOB_DIRTY:PS1_BLOB_CHANGED));
+        }
+        assert(imported==0xabcdef01u);filled(record,r->snapshot_min,0xa5);
+        assert(reads==old_reads&&writes==old_writes&&!memcmp(before,m->cpu,r->cpu)&&!memcmp(&quiet,&trace,sizeof trace));
+        /* File counters cannot manufacture a future live save acknowledgement.
+         * Rebase a large nonexhausted counter to the admitted clean live card. */
+        memcpy(copy,image+PS1_STATE_FILE_HEADER,used);
+        unsigned io_at=word(copy+112+7*16+4),io_bytes=word(copy+112+7*16+8);
+        put32(copy+io_at+offsetof(PcsxNativeIoState,revisions),0xfffffffeu);
+        put32(copy+io_at+offsetof(PcsxNativeIoState,revisions)+4,0xffffffffu);
+        put32(copy+112+7*16+12,fixture_crc(copy+io_at,io_bytes));
+        put32(copy+24,0);put32(copy+24,fixture_crc(copy,256));
+        uint32_t candidate_bytes=0;assert(!ps1_state_file_pack(mutant,capacity,&id,copy,used,&candidate_bytes));
+        assert(!api->snapshot_import(mutant,candidate_bytes,record,r->snapshot_min,work,r->snapshot_work,&imported));
+        assert(!ps1_state_file_check(mutant,candidate_bytes,&id,used));
+        assert(word(record+io_at+offsetof(PcsxNativeIoState,revisions))!=0xfffffffeu);
+        assert(imported==used&&memcmp(record+32,image+PS1_STATE_FILE_HEADER+32,64));
+        assert(reads==old_reads&&writes==old_writes&&!memcmp(before,m->cpu,r->cpu)&&!memcmp(&quiet,&trace,sizeof trace));
+        assert(api->snapshot_import(image,bytes,record,r->snapshot_min,work,r->snapshot_work,&imported)==PS1_BLOB_BUSY);
+        assert(!api->snapshot_restore()&&api->card_dirty()==(cards?3:0));
+        assert(reads==old_reads&&writes==old_writes&&!memcmp(&quiet,&trace,sizeof trace));
+        trace=(struct output_trace){0};for(unsigned i=0;i<5;i++)assert(!api->frame(0x4018,0x2020));
+        assert(!memcmp(gold,m->cpu,r->cpu)&&!memcmp(&expected,&trace,sizeof trace));
+        assert(!ps1_state_file_check(image,bytes,&id,used)&&!api->snapshot_drop());
+        if(cards) {
+            old_reads=reads;old_writes=writes;quiet=trace;memcpy(before,m->cpu,r->cpu);
+            assert(api->snapshot_import(image,bytes,record,r->snapshot_min,work,r->snapshot_work,&imported)==PS1_BLOB_DIRTY);
+            assert(reads==old_reads&&writes==old_writes&&!memcmp(before,m->cpu,r->cpu)&&!memcmp(&quiet,&trace,sizeof trace));
+            assert(!api->card_save(0)&&!api->card_save(1)&&!api->close(0));
+            cards_image[0x3000]^=1;disk_card(v,0,cards_image,PS1_BLOB_CARD_BYTES,1);
+            assert(!api->open_cd(v,reopened,mem,av,pal,pal));memcpy(before,m->cpu,r->cpu);
+            quiet=trace;old_reads=reads;old_writes=writes;
+            assert(api->snapshot_import(image,bytes,record,r->snapshot_min,work,r->snapshot_work,&imported)==PS1_BLOB_CHANGED);
+            assert(!api->card_dirty()&&reads==old_reads&&writes==old_writes&&
+                !memcmp(before,m->cpu,r->cpu)&&!memcmp(&quiet,&trace,sizeof trace));
+            assert(!api->frame(0,0)&&!api->close(0));
+            cards_image[0x3000]^=1;disk_card(v,0,cards_image,PS1_BLOB_CARD_BYTES,1);
+        } else assert(!api->close(0));
+        assert(!api->open_cd(v,reopened,mem,av,pal^1u,pal));memcpy(before,m->cpu,r->cpu);
+        quiet=trace;old_reads=reads;old_writes=writes;
+        assert(api->snapshot_import(image,bytes,record,r->snapshot_min,work,r->snapshot_work,&imported)==PS1_BLOB_CHANGED);
+        assert(reads==old_reads&&writes==old_writes&&!memcmp(before,m->cpu,r->cpu)&&!memcmp(&quiet,&trace,sizeof trace));
+        assert(!api->close(0));
+        printf("PS1 actual ABI 8 external import same-content reopen/ISO-CUE rebind, typed/geometry/hash/profile rejection, clean exact cards/revision rebase and no-I-O RAM-pixel-PCM replay passed: PAL=%u cards=%u\n",pal,cards);
+    }
+    free(rr);free(wr);free(cr);free(image);free(mutant);free(copy);free(before);free(gold);free(cards_image);
 }
 static void reset_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct ps1_blob_av *av,
     const struct ps1_blob_requirements *r)
@@ -642,6 +747,10 @@ static int case_snapshot_save(uint32_t slot)
 {return worker_mode?ps1_worker_snapshot_save(slot):ps1_session_snapshot_save(slot);}
 static int case_snapshot_suspend(void)
 {return worker_mode?ps1_worker_snapshot_suspend():ps1_session_snapshot_suspend();}
+static int case_snapshot_load(uint32_t slot)
+{return worker_mode?ps1_worker_snapshot_load(slot):ps1_session_snapshot_load(slot);}
+static int case_snapshot_resume(void)
+{return worker_mode?ps1_worker_snapshot_resume():ps1_session_snapshot_resume();}
 /* Independent offline FAT inspection while the production worker is idle.
  * Detach only test reentry probes, never the real common admission/lease. */
 static uint32_t check_state_file(fat_vol *v,const struct ps1_blob_identity *id,uint32_t record_bytes,
@@ -694,6 +803,55 @@ static void owner_released(void)
     for(int id=EMU_CORE_GBA;id<EMU_CORE_COUNT;id++) {
         assert(emu_core_acquire((enum emu_core_id)id));emu_core_release((enum emu_core_id)id);
     }
+}
+static void owner_load_tests(fat_vol *v,void *reserved)
+{
+    /* Preserve all old owner/worker assertions before this independent stage.
+     * Remove only the test's recovery archive to retain the 16 MiB fixture. */
+    remove_state_file(v,PS1_STATE_FILE_DIRECTORY,PS1_STATE_FILE_EXPORT_NAME);
+    struct ps1_session_request q={.volume=v,.path="/roms/ps1/BOOT.CUE",.cd=1,
+        .host={sizeof(q.host),NULL,fatal,log_out,host_put,host_mkpath},
+        .av={sizeof(q.av),NULL,video,audio}};
+    uint8_t *gold=malloc(0x200000),*before=malloc(0x200000);assert(gold&&before);
+    assert(!case_begin(&q));
+    for(unsigned i=0;i<3;i++)assert(!case_frame(0x4018,0x2020));
+    assert(!case_snapshot_capture()&&!case_snapshot_save(0)&&!case_snapshot_suspend());
+    struct ps1_blob_identity id={.size=sizeof(id)};assert(!case_identity(&id));
+    char directory[96];expected_state_directory(&id,directory);
+    unsigned old_reads=reads,old_writes=writes;
+    assert(case_snapshot_load(0)==PS1_BLOB_BUSY&&case_snapshot_resume()==PS1_BLOB_BUSY);
+    assert(reads==old_reads&&writes==old_writes);
+    trace=(struct output_trace){0};
+    for(unsigned i=0;i<5;i++)assert(!case_frame(0x4018,0x2020));
+    struct output_trace expected=trace;memcpy(gold,reserved,0x200000);
+    assert(!case_reset());memcpy(before,reserved,0x200000);struct output_trace quiet=trace;
+    old_reads=reads;old_writes=writes;
+    assert(case_snapshot_load(10)==PS1_BLOB_ARGUMENT&&case_snapshot_load(UINT32_MAX)==PS1_BLOB_ARGUMENT);
+    assert(reads==old_reads&&writes==old_writes);
+    fail_reads=1;assert(case_snapshot_resume()==PS1_BLOB_IO);fail_reads=0;
+    assert(case_snapshot_load(9)==PS1_BLOB_IO);
+    /* An undersized manual file must reject while the separate suspend file
+     * stays usable. Offline fixture write detaches only reentry probes. */
+    int saved_owner=owner_mode,saved_worker=worker_mode;const struct ps1_blob_exports *saved_api=api;
+    api=NULL;owner_mode=worker_mode=0;
+    uint8_t short_file[16]={0};assert(!fat_wr_put(v,directory,"SLOT0.PS1",short_file,sizeof short_file));
+    api=saved_api;owner_mode=saved_owner;worker_mode=saved_worker;
+    old_writes=writes;
+    assert(case_snapshot_load(0)==PS1_BLOB_CHANGED);
+    assert(writes==old_writes&&case_retained()&&!case_card_dirty()&&
+        !memcmp(before,reserved,0x200000)&&!memcmp(&quiet,&trace,sizeof trace));
+    assert(!case_snapshot_resume()&&writes==old_writes&&!case_card_dirty());
+    assert(!memcmp(&quiet,&trace,sizeof trace));
+    trace=(struct output_trace){0};
+    for(unsigned i=0;i<5;i++)assert(!case_frame(0x4018,0x2020));
+    assert(!memcmp(gold,reserved,0x200000)&&!memcmp(&expected,&trace,sizeof trace));
+    assert(!case_snapshot_drop()&&!case_snapshot_capture()&&!case_snapshot_save(0));
+    memcpy(gold,reserved,0x200000);
+    assert(!case_reset());quiet=trace;old_writes=writes;
+    assert(!case_snapshot_load(0)&&writes==old_writes&&!memcmp(gold,reserved,0x200000)&&!memcmp(&quiet,&trace,sizeof trace));
+    assert(!case_snapshot_drop()&&!case_end(0));owner_released();
+    printf("PS1 actual KPA %s SD manual/suspend load after reset, read/missing/size failure retention and exact RAM-pixel-PCM replay passed\n",worker_mode?"worker":"owner");
+    free(gold);free(before);
 }
 static void owner_tests(fat_vol *v)
 {
@@ -836,6 +994,9 @@ static void owner_tests(fat_vol *v)
     assert(videos && samples && green && nonzero && *canary==0x71);
     if(worker_mode)assert(ps1_test_thread_starts==1 && ps1_test_thread_attempts==1 && hardware_closes==4);
     else assert(forwarded_puts && forwarded_paths);
+    owner_load_tests(v,reserved);
+    assert(*canary==0x71);
+    if(worker_mode)assert(ps1_test_thread_starts==1&&ps1_test_thread_attempts==1);
     free(gold);assert(!munmap(reserved,capacity));
 }
 #endif
@@ -849,12 +1010,13 @@ int main(int argc,char **argv)
     assert(argc==base_argc||argc==base_argc+1);
     int snapshot_only=argc>base_argc&&!strcmp(argv[base_argc],"snapshot");
     int reset_only=argc>base_argc&&!strcmp(argv[base_argc],"reset");
+    int import_only=argc>base_argc&&!strcmp(argv[base_argc],"import");
 #ifndef PS1_BLOB_LINKED
     int owner_only=argc>base_argc&&!strcmp(argv[base_argc],"owner");
     int worker_only=argc>base_argc&&!strcmp(argv[base_argc],"worker");
-    assert(argc==base_argc||snapshot_only||reset_only||owner_only||worker_only);
+    assert(argc==base_argc||snapshot_only||reset_only||import_only||owner_only||worker_only);
 #else
-    assert(argc==base_argc||snapshot_only||reset_only);
+    assert(argc==base_argc||snapshot_only||reset_only||import_only);
 #endif
     FILE *disk=fopen(argv[1],"r+b");assert(disk);fat_vol v;assert(!fat_mount(&v,rd,disk));fat_set_writer(&v,wr);
     fixture(&v);
@@ -867,8 +1029,8 @@ int main(int argc,char **argv)
     FILE *f=fopen(argv[2],"rb");assert(f);assert(!fseek(f,0,SEEK_END));long bytes=ftell(f);assert(bytes>20);rewind(f);
     void *blob=malloc((size_t)bytes);assert(blob&&fread(blob,1,(size_t)bytes,f)==(size_t)bytes);assert(!fclose(f));
     assert(!fat_wr_mkpath(&v,"/cores"));
-    /* Retain ABI 4 rejection; ABIs 5/6 lack the full identity/export table. */
-    for(unsigned old=4;old<=6;old++) {
+    /* Retain ABI 4 rejection; ABIs 5/6/7 lack the full identity/export/import table. */
+    for(unsigned old=4;old<=7;old++) {
         put32((uint8_t *)blob+4,old);
         assert(!fat_wr_put(&v,"/cores",delivered_name,blob,(uint32_t)bytes));
         assert(ps1_core_check(&v)==CORE_FILE_HEADER);
@@ -892,8 +1054,10 @@ int main(int argc,char **argv)
     struct ps1_blob_memory m={.size=sizeof(m),.cpu_bytes=r.cpu,.spu_bytes=r.spu,.gpu_bytes=r.gpu,.font_bytes=r.font};
     m.cpu=arena(r.cpu,&raw[0]);m.spu=arena(r.spu,&raw[1]);m.gpu=arena(r.gpu,&raw[2]);m.font=arena(r.font,&raw[3]);
     const struct ps1_blob_av av={sizeof(av),NULL,video,audio};
-    if(snapshot_only||reset_only) {
-        if(snapshot_only)snapshot_tests(&v,&m,&av,&r);else reset_tests(&v,&m,&av,&r);
+    if(snapshot_only||reset_only||import_only) {
+        if(snapshot_only)snapshot_tests(&v,&m,&av,&r);
+        else if(import_only)import_tests(&v,&m,&av,&r);
+        else reset_tests(&v,&m,&av,&r);
         for(unsigned i=0;i<4;i++) {free(raw[i]);}
         free(heap_raw);assert(!fclose(disk));return 0;
     }

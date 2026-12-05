@@ -3,7 +3,7 @@
 #define PICO_PS1_BLOB_ABI_H
 #include <stdint.h>
 #define PS1_BLOB_MAGIC 0x31585350u /* PSX1 */
-#define PS1_BLOB_VERSION 7u
+#define PS1_BLOB_VERSION 8u
 #define PS1_BLOB_VMA 0x4f000000u
 #define PS1_BLOB_SLOT_BYTES 0x01000000u
 #define PS1_BLOB_CARD_BYTES (128u * 1024u)
@@ -51,9 +51,10 @@ struct ps1_blob_av {
     void (*video)(void *, const struct ps1_blob_frame *);
     void (*audio)(void *, const int16_t *, uint32_t);
 };
-/* Version 7 adds checked framed export of the private trusted capture.
+/* Version 8 adds checked framed import and same-content reopened binding.
  * Region is explicit (0 NTSC, 1 PAL); no live clock/region switching occurs.
- * External/reopened-media restoration is not exposed by this boundary.
+ * Import requires matching build/media/profile, typed record/live checks and
+ * clean exact card images. It stages a capture; restore is a separate call.
  * Caller retains distinct aligned arenas, FAT volume and callback contexts.
  * Synchronous views expire on return. Reentry rejects; failed execution parks
  * until close. This is not a hardware driver or a complete KPA frontend. */
@@ -107,6 +108,15 @@ struct ps1_blob_exports {
      * Failure leaves destination and *used unchanged; capture remains leased.
      * An exported record is not authority for external/reopened-media restore. */
     int32_t (*snapshot_export)(void *,uint32_t,uint32_t *used);
+    /* No existing capture. Validate an exact framed file against the actual
+     * open build/media/options, all typed sections and live ROM/timing/cards.
+     * Dirty or exhausted card revisions refuse; enabled raw images must match.
+     * Rebind private identity/CD selection/FAT CRC and live card counters into disjoint caller record
+     * storage, then lease record/work and publish used only on success. No
+     * guest/device/card mutation, disk access, AV, allocation or restore here.
+     * Input stays unchanged. A rejected file never becomes a trusted capture;
+     * destination staging may change only after all initial checks pass. */
+    int32_t (*snapshot_import)(const void *,uint32_t,void *,uint32_t,void *,uint32_t,uint32_t *used);
 };
 typedef const struct ps1_blob_exports *(*ps1_blob_entry_fn)(void);
 const struct ps1_blob_exports *ps1_blob_entry(void);

@@ -21,6 +21,7 @@ static void reentry(void)
     assert(ps1_worker_snapshot_info(0)==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_export()==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_save(0)==PS1_BLOB_BUSY && ps1_worker_snapshot_suspend()==PS1_BLOB_BUSY);
+    assert(ps1_worker_snapshot_load(0)==PS1_BLOB_BUSY && ps1_worker_snapshot_resume()==PS1_BLOB_BUSY);
 }
 int ps1_lk_begin(const struct ps1_launch *q)
 {
@@ -62,6 +63,14 @@ int ps1_session_snapshot_export(void) {reentry();return held&&captured?0:PS1_BLO
 int ps1_session_snapshot_save(uint32_t slot)
 {reentry();return held&&captured&&slot<PS1_SESSION_MANUAL_SLOTS?0:PS1_BLOB_ARGUMENT;}
 int ps1_session_snapshot_suspend(void) {reentry();return held&&captured?0:PS1_BLOB_ARGUMENT;}
+int ps1_session_snapshot_load(uint32_t slot)
+{
+    reentry();if(!held||slot>=PS1_SESSION_MANUAL_SLOTS)return PS1_BLOB_ARGUMENT;
+    if(captured)return PS1_BLOB_BUSY;
+    if(dirty)return PS1_BLOB_DIRTY;
+    captured=1;dirty=launch_id.card_enabled;return 0;
+}
+int ps1_session_snapshot_resume(void) {return ps1_session_snapshot_load(0);}
 int main(int argc,char **argv)
 {
     assert(argc==2);fat_vol v={.mounted=1};char path[64]="/roms/ps1/TEST.EXE";
@@ -98,6 +107,12 @@ int main(int argc,char **argv)
     assert(ps1_worker_snapshot_info(&info)==PS1_BLOB_ARGUMENT&&!memcmp(&info,&old_info,sizeof info));
     assert(ps1_worker_snapshot_export()==PS1_BLOB_ARGUMENT);
     assert(ps1_worker_snapshot_save(0)==PS1_BLOB_ARGUMENT && ps1_worker_snapshot_suspend()==PS1_BLOB_ARGUMENT);
+    assert(ps1_worker_snapshot_load(10)==PS1_BLOB_ARGUMENT && ps1_worker_snapshot_load(UINT32_MAX)==PS1_BLOB_ARGUMENT);
+    assert(!ps1_worker_snapshot_load(0)&&captured&&dirty==3);
+    assert(ps1_worker_snapshot_resume()==PS1_BLOB_BUSY && !ps1_worker_snapshot_drop());
+    assert(ps1_worker_snapshot_resume()==PS1_BLOB_DIRTY);
+    assert(!ps1_worker_card_save(0)&&!ps1_worker_card_save(1)&&!ps1_worker_snapshot_resume()&&captured&&dirty==3);
+    assert(!ps1_worker_snapshot_drop()&&!ps1_worker_card_save(0)&&!ps1_worker_card_save(1));
     close_error=PS1_BLOB_ENGINE;assert(ps1_worker_end(0)==PS1_BLOB_ENGINE && ps1_worker_retained()==1);
     strcpy(path,"/roms/ps1/TEST.EXE");assert(ps1_worker_begin(&q)==PS1_BLOB_BUSY);
     close_error=0;assert(!ps1_worker_end(1) && !ps1_worker_retained());

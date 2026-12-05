@@ -29,6 +29,12 @@ int pcsx_pico_io_snapshot_context_check(const void *buffer, size_t bytes,
 	const void *config, size_t config_bytes, const void *hw, size_t hw_bytes);
 /* Current open slot mask must match the validated record; no state writes. */
 int pcsx_pico_io_snapshot_bound(const void *buffer, size_t bytes);
+struct pcsx_pico_io_binding { uint64_t revisions[2]; };
+/* Reopened-file admission: same enabled slots, clean live cards and exact raw
+ * card bytes. Refuse exhausted revisions and publish a disjoint plan with the
+ * live counters. Rebase candidate counters before restore advances them; a
+ * file cannot select a future ack revision. No live image/counter/ack changes. */
+int pcsx_pico_io_snapshot_reopen_check(const void *, size_t, struct pcsx_pico_io_binding *);
 int pcsx_pico_io_overlaps(const void *ptr, size_t bytes);
 /* Parked, exclusively owned CPU required for all calls. No host callbacks,
  * allocations or disk access occur here. Ports are zero based. Only digital

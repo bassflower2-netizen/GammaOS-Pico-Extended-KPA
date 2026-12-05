@@ -196,6 +196,25 @@ int pcsx_pico_cd_snapshot_compatible(const void *buffer, size_t bytes)
 		offsetof(PcsxNativeCdState, selection) - offsetof(PcsxNativeCdState, sectors))) return PCSX_CD_ARGUMENT;
 	return PCSX_CD_OK;
 }
+int pcsx_pico_cd_snapshot_reopen_check(const void *buffer, size_t bytes, struct pcsx_pico_cd_binding *out)
+{
+	PcsxNativeCdState h, current; void *token = NULL;
+	uintptr_t a = (uintptr_t)buffer, b = (uintptr_t)out;
+	if (state_blocked() || pcsx_pico_state_live()) return PCSX_CD_BUSY;
+	if (!state_ready() || !out || sizeof(*out) > (uintptr_t)-1 - b ||
+		!buffer || bytes > (uintptr_t)-1 - a ||
+		(a <= b ? b - a < bytes : a - b < sizeof(*out))) return PCSX_CD_ARGUMENT;
+	int rc = pcsx_pico_cd_snapshot_check(buffer, bytes);
+	if (rc) return rc;
+	memcpy(&h, buffer, sizeof(h)); native_header(&current);
+	if (h.boot_phase != PCSX_CD_BOOT_COMPLETE || current.boot_phase != PCSX_CD_BOOT_COMPLETE ||
+		memcmp(&h.sectors, &current.sectors, offsetof(PcsxNativeCdState, toc_crc) - offsetof(PcsxNativeCdState, sectors)) ||
+		memcmp(h.id, current.id, sizeof(h.id)) || memcmp(h.label, current.label, sizeof(h.label))) return PCSX_CD_ARGUMENT;
+	if (pcsx_pico_state_begin(out, sizeof(*out), PCSX_STATE_WRITE, &token)) return PCSX_CD_ARGUMENT;
+	if (pcsx_pico_state_abort(token)) return PCSX_CD_BUSY;
+	struct pcsx_pico_cd_binding plan = {current.selection, current.toc_crc};
+	memcpy(out, &plan, sizeof(plan)); return PCSX_CD_OK;
+}
 int pcsx_pico_cd_snapshot_restore(const void *buffer, size_t bytes)
 {
 	PcsxNativeCdState h;

@@ -9,7 +9,7 @@
 struct pcsx_pico_snapshot_id { uint8_t build[32], media[32]; };
 enum { PCSX_SNAPSHOT_OK = 0, PCSX_SNAPSHOT_ARGUMENT = -1, PCSX_SNAPSHOT_BUSY = -2,
 	PCSX_SNAPSHOT_ENGINE = -3, PCSX_SNAPSHOT_FORMAT = -4, PCSX_SNAPSHOT_IDENTITY = -5,
-	PCSX_SNAPSHOT_COLD = -6 };
+	PCSX_SNAPSHOT_COLD = -6, PCSX_SNAPSHOT_DIRTY = -7 };
 size_t pcsx_pico_snapshot_scratch_bytes(void);
 /* Parked owned HLE-ready interpreter, open GPU/SPU/CD/IO. Captures nine bounded
  * sections including the real interpreter cache into a caller-owned buffer
@@ -49,5 +49,15 @@ int pcsx_pico_snapshot_check(const void *buffer, size_t bytes, const struct pcsx
  * This is not an external-file loader or a reopened-media restore contract. */
 int pcsx_pico_snapshot_restore(const void *buffer, size_t bytes, void *scratch, size_t scratch_bytes,
 	const struct pcsx_pico_snapshot_id *identity);
+/* Same-build external-file coordinator, after the overlay verified actual
+ * complete-media identity and launch options. Validate every typed section,
+ * live ROM/timing/slots, clean exact card images and nonexhausted revisions.
+ * Copy into disjoint caller staging, rebind private identity/CD selection,
+ * FAT geometry CRC and card counters to the current clean bindings, then
+ * recheck. Never change guest/device/card state,
+ * execute, allocate or access media. The input is immutable. A successful
+ * candidate can be leased by the overlay and used by checked restore above. */
+int pcsx_pico_snapshot_rebind(void *destination, size_t capacity,
+	const void *source, size_t bytes, const struct pcsx_pico_snapshot_id *identity);
 int pcsx_pico_snapshot_overlaps(const void *ptr, size_t bytes);
 #endif

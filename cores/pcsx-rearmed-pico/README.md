@@ -1,21 +1,81 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked CI-green fallback is
-[`1634c5a7b1860fe44a2df78f6cdd877b1f6c4cfe`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/1634c5a7b1860fe44a2df78f6cdd877b1f6c4cfe).
-[Extended run 47450826073](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47450826073)
-passed all PS1 host/ARM/native framed-export, partial-write preservation/retry,
-captured-extent, identity, owner/worker, reset and snapshot profiles, embedded
-Geolith probes, full firmware, original cores, input sanitizers and both generated
-menu themes. The
-[standalone Geolith run 47450825962](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47450825962)
-also passed. The
-[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47450826073/artifacts/15903601370)
-contains 42,608,828 bytes. Preserve this fallback while distinct manual/suspend
-storage completes fresh CI. No hardware/game compatibility result is implied.
+[`1c16639f6de8a0210a4262aa2af2c3660c2e2f54`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/1c16639f6de8a0210a4262aa2af2c3660c2e2f54).
+[Extended run 47469389156](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47469389156)
+passed every PS1 host/ARM/native manual/suspend storage, partial-write preservation,
+captured-extent, identity, owner/worker, reset and snapshot gate, the embedded
+Geolith probes, original cores, input sanitizers, both menu themes and full
+firmware. Its
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47469389156/artifacts/15910998827)
+contains 42,610,085 bytes (SHA-256
+`6119704376a3b28ebe7cb65326738a3cf113c61754b59e05143065ef62d74ed1`).
+Preserve this fallback while reopened-file loading completes fresh CI.
+No hardware/game compatibility result is implied.
 
 ## Production integration
 
-### Separate manual-slot and suspend storage through the firmware worker
+### Checked PS1 file loading after reopen/reset, ABI 8
+
+`ps1_worker_snapshot_load(slot)` and `ps1_worker_snapshot_resume()` now execute
+the complete fixed-path read/import/restore sequence on the same reusable worker,
+owned arena and exclusive admission as frames. The first selects manual slots
+0..9; the second selects only the separate `SUSPEND.PS1` file. No caller path or
+recovery-archive name can redirect a load. An existing leased capture returns
+BUSY, invalid slots reject before callbacks and dirty live cards reject before
+filesystem reads. Missing, truncated, oversized or partially read files never
+reach the machine. The session checks the full envelope again before import.
+SD reads use bounded 32 KiB intervals and the existing output-free watchdog
+heartbeat, with both session/worker reentry guards held throughout.
+
+ABI 8 appends `snapshot_import` (72-byte ARM32 table). It verifies the actual
+object/source build, complete-media identity, exact launch options, header/body
+SHA-256 and every typed version-10 section. Recomputed public hashes and CRCs
+alone do not bypass native Config/event/cache/device validation. The coordinator
+also checks saved/live region and clock, the generated HLE ROM, CD geometry and
+ID/label, and the enabled card bindings. It copies into separate owned record
+staging and replaces only the private session identity, CD selection generation,
+FAT geometry CRC and card revision counters, then rechecks the candidate. Live CPU, RAM, devices,
+cards, revisions, AV and media stay untouched throughout import.
+
+Enabled cards must be clean and their complete raw images must exactly match
+the saved record. This intentionally refuses an older state that would replace
+different card data; a slot mask alone is insufficient. Saved/live exhausted
+revisions reject. Import rebases counters to the admitted clean live card, so a
+file cannot select an arbitrary future acknowledgement revision. Existing
+restore then advances those live counters before marking cards dirty; old save
+acknowledgements cannot clear the restored revision. Loading never writes or
+acknowledges a card. Save cards explicitly
+before reopening a state that includes the same card images.
+
+Only a fully checked rebound candidate receives the private capture SHA guard
+and a used-length publication. The existing checked restore then applies it;
+its COLD/failed-cleanup ownership rules remain in force. A rejected file leaves
+the healthy machine available and never replaces an existing capture. Staging
+may change after successful initial preflight; the persisted source is immutable.
+Successful load retains a reusable trusted capture and invalidates the firmware
+video cache. No automatic power/resume hook or new menu flow is enabled yet.
+Current snapshot support remains the HLE-booted CD path; EXE launching stays
+available but does not gain snapshots in this stage.
+
+Header/linker/builder/loader/SD packager require ABI 8 and reject ABIs 4/5/6/7.
+Format-1 envelope layout stays fixed, but its ABI and build fields must match;
+this does not promise old-build state compatibility. All prior checks, original
+FAT fixture sizes and timeouts remain. A separate 120-second import gate on
+host, ARM-Linux and the exact native overlay tests PAL/NTSC, card-disabled and
+two-card reopen, ISO/CUE equivalence, repaired-hash typed/geometry rejection,
+dirty/different cards and exact RAM/pixel/PCM replay without import/restore I/O.
+Native owner/worker FAT16/32 gates additionally load manual and suspend files
+after reset and preserve the machine on missing/read/size failures.
+
+Next executable step: connect these checked save/load operations to both PS1
+menu themes, define explicit replacement/drop behavior for an existing temporary
+capture, and integrate separate automatic suspend/resume ordering with clean
+card persistence and failure retention. Then implement Saturn. Hardware tests
+remain deferred until all agreed systems and the consolidated recovery package
+are complete.
+
+### Separate manual-slot and suspend storage through the firmware worker (ABI 7 stage)
 
 `ps1_worker_snapshot_save(slot)` and `ps1_worker_snapshot_suspend()` now dispatch
 storage of an existing trusted capture on the same reusable worker and owned
@@ -50,13 +110,9 @@ slot, then succeed on retry without changing capture metadata, AV or dirty cards
 Only test-owned files are removed between cases to retain the original 16 MiB
 fixture; production never deletes these saves automatically.
 
-Next executable step: add the validated reopened-media/card-image/revision rebind
-and external-record preflight coordinator, test rejection before guest mutation,
-then wire loadable slots and separate automatic suspend/resume into both menus.
-The inner record still has a private per-open binding. Filename and public SHA
-checks alone do not authorize a reopen or promise cross-build compatibility.
-Saturn integration follows; hardware testing remains deferred until all agreed
-systems are integrated.
+That save-only stage required the reopened-media/card-image/revision coordinator
+now implemented above. Filename and public SHA checks alone remain insufficient
+to authorize a reopen or promise cross-build compatibility.
 
 ### Checked framed recovery export through the real SD writer, ABI 7
 

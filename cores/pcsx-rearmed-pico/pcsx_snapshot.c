@@ -14,6 +14,7 @@
 #include "pcsx_cd.h"
 #include "pcsx_timing.h"
 #include "cd_state_layout.h"
+#include "io_state_layout.h"
 #include "r3000a.h"
 #include "psxinterpreter.h"
 #include "psxcounters.h"
@@ -222,6 +223,53 @@ failed:
 	if (token) (void)pcsx_pico_state_abort(token);
 	memset(out, 0, 4); /* no successful header/length after failure */
 	return rc;
+}
+int pcsx_pico_snapshot_rebind(void *destination, size_t capacity,
+	const void *source, size_t bytes, const struct pcsx_pico_snapshot_id *id)
+{
+	const uint8_t *p = source; uint8_t *out = destination;
+	struct pcsx_pico_snapshot_id saved;
+	struct pcsx_pico_cd_binding binding;
+	struct pcsx_pico_io_binding cards;
+	if (restoring || pcsx_pico_state_live() || pcsx_pico_runtime_busy() || pcsx_pico_cd_busy() || psxRegs.cpuInRecursion)
+		return PCSX_SNAPSHOT_BUSY;
+	if (bytes < HEADER || bytes > PCSX_STATE_MAX_BYTES || capacity < bytes || capacity > PCSX_STATE_MAX_BYTES ||
+		!range(source, bytes) || !range(destination, capacity) || !identity_ok(id) ||
+		overlap(source, bytes, destination, capacity) || overlap(source, bytes, id, sizeof(*id)) ||
+		overlap(destination, capacity, id, sizeof(*id)) ||
+		!pcsx_pico_memory_bound() || !pcsx_backend_cpu_bound() ||
+		pcsx_pico_bios_state() != PCSX_BIOS_READY || !Config.HLE || pcsx_pico_runtime_error() ||
+		pcsx_pico_cd_boot_status() != PCSX_CD_BOOT_COMPLETE ||
+		readable(source, bytes) || readable(id, sizeof(*id)) || preflight(destination, capacity))
+		return PCSX_SNAPSHOT_ARGUMENT;
+	memcpy(&saved, p + 32, sizeof(saved));
+	if (memcmp(saved.build, id->build, sizeof(saved.build))) return PCSX_SNAPSHOT_IDENTITY;
+	int rc = pcsx_pico_snapshot_check(source, bytes, &saved);
+	if (rc) return rc;
+	uint32_t cpu_at = get(p + DIR + 4), memory_at = get(p + DIR + 16 + 4);
+	uint32_t io_at = get(p + DIR + 7 * 16u + 4), cd_at = get(p + DIR + 8 * 16u + 4);
+	size_t io_bytes = get(p + DIR + 7 * 16u + 8), cd_bytes = get(p + DIR + 8 * 16u + 8);
+	PcsxConfig cfg; memcpy(&cfg, p + cpu_at + offsetof(psxRegisters, ptrs), sizeof(cfg));
+	int saved_fractional = cfg.FractionalFramerate < 0 ? cfg.hacks.fractional_Framerate : cfg.FractionalFramerate;
+	int live_fractional = Config.FractionalFramerate < 0 ? Config.hacks.fractional_Framerate : Config.FractionalFramerate;
+	if (cfg.PsxType != Config.PsxType || saved_fractional != live_fractional ||
+		memcmp(psxRegs.ptrs.psxR, p + memory_at + HW_OFFSET + 0x10000u, 0x80000u))
+		return PCSX_SNAPSHOT_IDENTITY;
+	rc = pcsx_pico_io_snapshot_reopen_check(p + io_at, io_bytes, &cards);
+	if (rc) return rc == PCSX_IO_DIRTY ? PCSX_SNAPSHOT_DIRTY : PCSX_SNAPSHOT_IDENTITY;
+	if (pcsx_pico_cd_snapshot_reopen_check(p + cd_at, cd_bytes, &binding)) return PCSX_SNAPSHOT_IDENTITY;
+	if (!pcsx_pico_gpu_snapshot_ready() || !pcsx_pico_spu_snapshot_ready()) return PCSX_SNAPSHOT_BUSY;
+	/* All source, live-state and writable-span checks precede this staging-only
+	 * copy. Private binding/CRC changes never touch the persisted source. */
+	memcpy(out, p, bytes); memcpy(out + 32, id, sizeof(*id));
+	memcpy(out + io_at + offsetof(PcsxNativeIoState, revisions), cards.revisions, sizeof(cards.revisions));
+	put(out + DIR + 7 * 16u + 12, crc32(0, out + io_at, (uInt)io_bytes));
+	memcpy(out + cd_at + offsetof(PcsxNativeCdState, selection), &binding.selection, sizeof(binding.selection));
+	memcpy(out + cd_at + offsetof(PcsxNativeCdState, toc_crc), &binding.toc_crc, sizeof(binding.toc_crc));
+	put(out + DIR + 8 * 16u + 12, crc32(0, out + cd_at, (uInt)cd_bytes));
+	put(out + 24, header_crc(out));
+	rc = pcsx_pico_snapshot_check(out, bytes, id);
+	return rc ? rc : pcsx_pico_cd_snapshot_compatible(out + cd_at, cd_bytes) ? PCSX_SNAPSHOT_IDENTITY : PCSX_SNAPSHOT_OK;
 }
 static int cold_close(void)
 {

@@ -205,6 +205,26 @@ int pcsx_pico_io_snapshot_bound(const void *buffer, size_t bytes)
 	memcpy(&s, buffer, sizeof(s));
 	return s.meta[2] == enabled ? PCSX_IO_OK : PCSX_IO_ARGUMENT;
 }
+int pcsx_pico_io_snapshot_reopen_check(const void *buffer, size_t bytes, struct pcsx_pico_io_binding *out)
+{
+	uintptr_t a = (uintptr_t)buffer, b = (uintptr_t)out; void *token = NULL;
+	if (!out || sizeof(*out) > (uintptr_t)-1 - b || !buffer || bytes > (uintptr_t)-1 - a ||
+		(a <= b ? b - a < bytes : a - b < sizeof(*out))) return PCSX_IO_ARGUMENT;
+	int rc = pcsx_pico_io_snapshot_bound(buffer, bytes);
+	if (rc) return rc;
+	if (dirty || exhausted) return PCSX_IO_DIRTY;
+	PcsxNativeIoState s; memcpy(&s, buffer, sizeof(s));
+	for (unsigned i = 0; i < 2; i++) {
+		if (revisions[i] == UINT64_MAX || s.revisions[i] == UINT64_MAX) return PCSX_IO_DIRTY;
+		if ((enabled & (1u << i)) && memcmp(card(i), (const uint8_t *)buffer + sizeof(s) + i * MCD_SIZE, MCD_SIZE))
+			return PCSX_IO_FORMAT;
+	}
+	if (pcsx_pico_state_begin(out, sizeof(*out), PCSX_STATE_WRITE, &token)) return PCSX_IO_ARGUMENT;
+	if (pcsx_pico_state_abort(token)) return PCSX_IO_BUSY;
+	struct pcsx_pico_io_binding plan = {{revisions[0], revisions[1]}};
+	memcpy(out, &plan, sizeof(plan));
+	return PCSX_IO_OK;
+}
 int pcsx_pico_io_snapshot_restore(const void *buffer, size_t bytes)
 {
 	PcsxNativeIoState s;

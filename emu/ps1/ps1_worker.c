@@ -3,7 +3,7 @@
 #include "../gba/emu_stack.h"
 #include <kernel/event.h>
 #include <string.h>
-enum { BEGIN=1,FRAME,PAUSE,PRESENT,RESET,DIRTY,SAVE,CAPTURE,RESTORE,DROP,RETAINED,END,IDENTITY,SNAPSHOT_INFO,EXPORT,STATE_SAVE,STATE_SUSPEND };
+enum { BEGIN=1,FRAME,PAUSE,PRESENT,RESET,DIRTY,SAVE,CAPTURE,RESTORE,DROP,RETAINED,END,IDENTITY,SNAPSHOT_INFO,EXPORT,STATE_SAVE,STATE_SUSPEND,STATE_LOAD,STATE_RESUME };
 static thread_t *worker;
 static event_t kick,done;
 static int requested,unavailable;
@@ -29,6 +29,8 @@ static int run(void *context)
         case EXPORT:rc=ps1_session_snapshot_export();break;
         case STATE_SAVE:rc=ps1_session_snapshot_save(request.argument);break;
         case STATE_SUSPEND:rc=ps1_session_snapshot_suspend();break;
+        case STATE_LOAD:rc=ps1_session_snapshot_load(request.argument);if(!rc)ps1_lk_invalidate();break;
+        case STATE_RESUME:rc=ps1_session_snapshot_resume();if(!rc)ps1_lk_invalidate();break;
         case DIRTY: rc=ps1_session_card_dirty(); break;
         case SAVE: rc=ps1_session_card_save(request.argument); break;
         case CAPTURE: rc=ps1_session_snapshot_capture(); break;
@@ -97,3 +99,5 @@ int ps1_worker_snapshot_info(struct ps1_session_snapshot_info *out) { return cal
 int ps1_worker_snapshot_export(void) { return call(EXPORT,0,0,0,0,0); }
 int ps1_worker_snapshot_save(uint32_t slot) { return call(STATE_SAVE,0,slot,0,0,0); }
 int ps1_worker_snapshot_suspend(void) { return call(STATE_SUSPEND,0,0,0,0,0); }
+int ps1_worker_snapshot_load(uint32_t slot) { return call(STATE_LOAD,0,slot,0,0,0); }
+int ps1_worker_snapshot_resume(void) { return call(STATE_RESUME,0,0,0,0,0); }

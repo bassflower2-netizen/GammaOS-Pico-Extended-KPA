@@ -61,6 +61,10 @@ for bits in 16 32; do
   # Independent reset/reopen fault gate; keep all existing limits unchanged.
   python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
   timeout 90 "${runner[@]}" "${args[@]}" reset
+  # Independent external-file preflight/reopened-media replay; preserve every
+  # existing timeout/gate and use a fresh original synthetic disk.
+  python3 cores/geolith-pico/frontend_fixture.py "$out/blob-fat$bits.img" "$bits"
+  timeout 120 "${runner[@]}" "${args[@]}" import
   if [[ "$mode" == flat ]]; then
     # Actual KPA owner/session/common admission, real FAT loader and native
     # image. Only the scheduler and already mapped physical arena are hosted.
