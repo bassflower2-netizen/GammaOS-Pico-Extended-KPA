@@ -45,6 +45,7 @@ static void worker_reentry(void)
     assert(ps1_worker_identity(NULL)==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_info(NULL)==PS1_BLOB_BUSY);
     assert(ps1_worker_snapshot_export()==PS1_BLOB_BUSY);
+    assert(ps1_worker_snapshot_save(0)==PS1_BLOB_BUSY && ps1_worker_snapshot_suspend()==PS1_BLOB_BUSY);
 }
 static void owner_excluded(void)
 {
@@ -74,6 +75,7 @@ static void reentry(void)
         assert(ps1_session_identity(NULL)==PS1_BLOB_BUSY);
         assert(ps1_session_snapshot_info(NULL)==PS1_BLOB_BUSY);
         assert(ps1_session_snapshot_export()==PS1_BLOB_BUSY);
+        assert(ps1_session_snapshot_save(0)==PS1_BLOB_BUSY && ps1_session_snapshot_suspend()==PS1_BLOB_BUSY);
         return;
     }
 #endif
@@ -636,19 +638,51 @@ static int case_snapshot_info(struct ps1_session_snapshot_info *info)
 {return worker_mode?ps1_worker_snapshot_info(info):ps1_session_snapshot_info(info);}
 static int case_snapshot_export(void)
 {return worker_mode?ps1_worker_snapshot_export():ps1_session_snapshot_export();}
+static int case_snapshot_save(uint32_t slot)
+{return worker_mode?ps1_worker_snapshot_save(slot):ps1_session_snapshot_save(slot);}
+static int case_snapshot_suspend(void)
+{return worker_mode?ps1_worker_snapshot_suspend():ps1_session_snapshot_suspend();}
 /* Independent offline FAT inspection while the production worker is idle.
  * Detach only test reentry probes, never the real common admission/lease. */
-static void check_export_file(fat_vol *v,const struct ps1_blob_identity *id,uint32_t record_bytes,uint8_t hash[32])
+static uint32_t check_state_file(fat_vol *v,const struct ps1_blob_identity *id,uint32_t record_bytes,
+    const char *directory,const char *name,uint8_t hash[32])
 {
     const struct ps1_blob_exports *saved_api=api;int saved_owner=owner_mode,saved_worker=worker_mode;
     api=NULL;owner_mode=worker_mode=0;
-    fat_file file;assert(!fat_open(v,PS1_STATE_FILE_DIRECTORY "/" PS1_STATE_FILE_EXPORT_NAME,&file));
+    char path[128];int n=snprintf(path,sizeof path,"%s/%s",directory,name);assert(n>0&&(unsigned)n<sizeof path);
+    fat_file file;assert(!fat_open(v,path,&file));
     assert(file.size==PS1_STATE_FILE_HEADER+record_bytes);uint8_t *bytes=malloc(file.size);assert(bytes);
     assert(fat_read(&file,0,bytes,file.size)==file.size);
     api=saved_api;owner_mode=saved_owner;worker_mode=saved_worker;
     assert(!ps1_state_file_check(bytes,file.size,id,record_bytes));
     Ps1BlobHash h;ps1_blob_hash_init(&h);ps1_blob_hash_update(&h,bytes,file.size);
-    memcpy(hash,ps1_blob_hash_final(&h),32);free(bytes);
+    memcpy(hash,ps1_blob_hash_final(&h),32);free(bytes);assert(file.first_clus);return file.first_clus;
+}
+static uint32_t check_export_file(fat_vol *v,const struct ps1_blob_identity *id,uint32_t record_bytes,uint8_t hash[32])
+{return check_state_file(v,id,record_bytes,PS1_STATE_FILE_DIRECTORY,PS1_STATE_FILE_EXPORT_NAME,hash);}
+/* Test-only cleanup keeps the existing 16 MiB FAT16 fixture and all timeouts.
+ * Production never removes manual, suspend or recovery files automatically. */
+static void remove_state_file(fat_vol *v,const char *directory,const char *name)
+{
+    const struct ps1_blob_exports *saved_api=api;int saved_owner=owner_mode,saved_worker=worker_mode;
+    api=NULL;owner_mode=worker_mode=0;
+    char path[128];int n=snprintf(path,sizeof path,"%s/%s",directory,name);assert(n>0&&(unsigned)n<sizeof path);
+    fat_file file;assert(!fat_open(v,path,&file));
+    assert(!fat_wr_delete(v,directory,name,file.first_clus));
+    api=saved_api;owner_mode=saved_owner;worker_mode=saved_worker;
+}
+static void expected_state_directory(const struct ps1_blob_identity *id,char directory[96])
+{
+    int n=snprintf(directory,96,"%s",PS1_STATE_FILE_DIRECTORY);assert(n>0);
+    /* Numeric groups independently check the production bytewise encoder. */
+    for(unsigned i=0;i<32;i+=4) {
+        uint32_t group=(uint32_t)id->media[i]<<24 | (uint32_t)id->media[i+1]<<16 |
+            (uint32_t)id->media[i+2]<<8 | id->media[i+3];
+        int used=snprintf(directory+n,96u-(unsigned)n,"/%08X",(unsigned)group);
+        assert(used==9);n+=used;
+    }
+    int used=snprintf(directory+n,96u-(unsigned)n,"/P%u%u%u%u",
+        id->cd,id->region,id->fractional,id->card_enabled);assert(used==6&&n+used==88);
 }
 static int case_frame(uint16_t a,uint16_t b) {return worker_mode ? ps1_worker_frame(a,b) : ps1_session_frame(a,b);}
 static int case_end(uint32_t discard) {return worker_mode ? ps1_worker_end(discard) : ps1_session_end(discard);}
@@ -745,6 +779,39 @@ static void owner_tests(fat_vol *v)
         assert(!memcmp(exported_hash,retry_hash,32)&&!memcmp(&trace,&export_trace,sizeof trace));
         assert(!case_snapshot_info(&info)&&!memcmp(&info,&captured_info,sizeof info));
         printf("PS1 actual KPA %s framed SD export/partial-write old-file preservation/retry/capture and dirty-card retention passed: PAL=%u bytes=%u\n",worker_mode?"worker":"owner",pal,PS1_STATE_FILE_HEADER+info.bytes);
+        if(!pal) {
+            query_reads=reads;query_writes=writes;
+            assert(case_snapshot_save(10)==PS1_BLOB_ARGUMENT && case_snapshot_save(UINT32_MAX)==PS1_BLOB_ARGUMENT);
+            assert(reads==query_reads&&writes==query_writes);
+            char directory[96];expected_state_directory(&id,directory);
+            assert(!case_snapshot_save(0));
+            uint32_t manual_cluster=check_state_file(v,&id,info.bytes,directory,"SLOT0.PS1",retry_hash);
+            assert(!memcmp(exported_hash,retry_hash,32));
+            assert(check_export_file(v,&id,info.bytes,retry_hash)!=manual_cluster);
+            assert(!memcmp(exported_hash,retry_hash,32));
+            remove_state_file(v,PS1_STATE_FILE_DIRECTORY,PS1_STATE_FILE_EXPORT_NAME);
+            fail_export_write=1;old_export_faults=export_write_faults;
+            assert(case_snapshot_save(0)==PS1_BLOB_IO&&export_write_faults==old_export_faults+1);fail_export_write=0;
+            check_state_file(v,&id,info.bytes,directory,"SLOT0.PS1",retry_hash);
+            assert(!memcmp(exported_hash,retry_hash,32)&&!case_snapshot_save(0));
+            assert(!case_snapshot_save(9));
+            uint32_t other_cluster=check_state_file(v,&id,info.bytes,directory,"SLOT9.PS1",retry_hash);
+            assert(!memcmp(exported_hash,retry_hash,32));
+            manual_cluster=check_state_file(v,&id,info.bytes,directory,"SLOT0.PS1",retry_hash);
+            assert(manual_cluster!=other_cluster);
+            assert(!memcmp(exported_hash,retry_hash,32));remove_state_file(v,directory,"SLOT9.PS1");
+            assert(!case_snapshot_suspend());
+            other_cluster=check_state_file(v,&id,info.bytes,directory,"SUSPEND.PS1",retry_hash);
+            assert(!memcmp(exported_hash,retry_hash,32));
+            assert(check_state_file(v,&id,info.bytes,directory,"SLOT0.PS1",retry_hash)!=other_cluster);
+            assert(!memcmp(exported_hash,retry_hash,32));
+            remove_state_file(v,directory,"SUSPEND.PS1");remove_state_file(v,directory,"SLOT0.PS1");
+            assert(!case_snapshot_export()&&case_card_dirty()==3&&case_retained());
+            check_export_file(v,&id,info.bytes,retry_hash);
+            assert(!memcmp(exported_hash,retry_hash,32)&&!memcmp(&trace,&export_trace,sizeof trace));
+            assert(!case_snapshot_info(&info)&&!memcmp(&info,&captured_info,sizeof info));
+            printf("PS1 actual KPA %s media/profile manual slots 0/9, separate suspend/recovery, invalid-slot no-I-O and partial-write preservation/retry passed\n",worker_mode?"worker":"owner");
+        }
         assert(!case_snapshot_restore() && case_card_dirty()==3);
         assert(!case_card_save(0) && !case_card_save(1) && !case_reset());
         assert(case_snapshot_restore()==PS1_BLOB_ARGUMENT && !case_card_dirty());

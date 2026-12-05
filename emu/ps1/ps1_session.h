@@ -76,9 +76,16 @@ struct ps1_session_snapshot_info {
 int ps1_session_snapshot_info(struct ps1_session_snapshot_info *);
 /* Explicit checked recovery export to /saves/ps1/EXPORT.PS1, using the owned
  * staging span and synchronized host writer. No automatic save, card ack,
- * manual-slot/suspend selection or external load. I/O failure retains the
+ * slot selection or external load. I/O failure retains the
  * capture and dirty cards for retry. Worker admission stays held throughout. */
 int ps1_session_snapshot_export(void);
+#define PS1_SESSION_MANUAL_SLOTS 10u
+/* Store the existing checked capture under its full media SHA-256 and exact
+ * CD/region/fractional/card profile. Manual SLOT0..9.PS1 and SUSPEND.PS1 are
+ * distinct from each other and the root recovery export. No new capture,
+ * shutdown hook, load, card acknowledgement or snapshot release occurs. */
+int ps1_session_snapshot_save(uint32_t slot);
+int ps1_session_snapshot_suspend(void);
 int ps1_session_snapshot_restore(void);
 int ps1_session_snapshot_drop(void);
 /* Dirty cards or incomplete cleanup retain the lease, overlay and all buffers.

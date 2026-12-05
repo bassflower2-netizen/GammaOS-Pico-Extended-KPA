@@ -1,16 +1,62 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked CI-green fallback is
-[`bf99c670e3056ef03396c2a903bc7b89776efacb`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/bf99c670e3056ef03396c2a903bc7b89776efacb).
-[Extended run 47445740117](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47445740117)
-passed all PS1 host/ARM/native captured-extent, identity, owner/worker, reset and
-snapshot profiles, embedded Geolith probes, full firmware, original cores,
-input sanitizers and both generated menu themes. Its
-[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47445740117/artifacts/15899489041)
-contains 42,604,513 bytes. Preserve this point while the checked framed SD export
-completes fresh CI. No hardware/game compatibility result is implied.
+[`1634c5a7b1860fe44a2df78f6cdd877b1f6c4cfe`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/1634c5a7b1860fe44a2df78f6cdd877b1f6c4cfe).
+[Extended run 47450826073](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47450826073)
+passed all PS1 host/ARM/native framed-export, partial-write preservation/retry,
+captured-extent, identity, owner/worker, reset and snapshot profiles, embedded
+Geolith probes, full firmware, original cores, input sanitizers and both generated
+menu themes. The
+[standalone Geolith run 47450825962](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47450825962)
+also passed. The
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47450826073/artifacts/15903601370)
+contains 42,608,828 bytes. Preserve this fallback while distinct manual/suspend
+storage completes fresh CI. No hardware/game compatibility result is implied.
 
 ## Production integration
+
+### Separate manual-slot and suspend storage through the firmware worker
+
+`ps1_worker_snapshot_save(slot)` and `ps1_worker_snapshot_suspend()` now dispatch
+storage of an existing trusted capture on the same reusable worker and owned
+session as recovery export. Manual slots are exactly 0 through 9, named
+`SLOT0.PS1` through `SLOT9.PS1`. Suspend uses only `SUSPEND.PS1`. The fixed root
+`/saves/ps1/EXPORT.PS1` remains a separate explicit recovery destination.
+
+The two new storage operations use a per-media and per-profile directory under
+`/saves/ps1`. All 32 media SHA-256 bytes are encoded as eight uppercase eight-digit
+hex directory components, followed by `P<cd><region><fractional><card-mask>`.
+Every component is 8.3-safe; the complete directory is 88 bytes. No user filename,
+FAT placement, abbreviated hash or unvalidated caller path selects a destination.
+Identical-content ISO/CUE aliases share a namespace; CD/EXE, clock/region and
+enabled card profiles stay distinct. The envelope retains the full build identity
+even though a new explicit save may replace an older build's file in its slot.
+
+All three destinations reuse the checked ABI-7 core copy, disjoint owned staging,
+header/body/profile verification and synchronized mkdir/whole-file writer. An
+out-of-range slot is rejected before identity/core/writer callbacks. Reentry stays
+BUSY, and I/O failure retains the capture, dirty cards and exclusive admission for
+retry. These operations do not capture again, advance a frame, acknowledge cards,
+drop a snapshot or close the machine. Core ABI, prior checks and all timeouts are
+unchanged. This is the save side only: no poweroff hook, automatic resume,
+external-file load or incomplete menu flow is exposed.
+
+Strict session/worker regressions cover all ten names, invalid/max-uint slots,
+reentry, failure retention and capture invalidation after reset/drop. Native
+owner/worker gates use real FAT16/32 storage for slots 0 and 9, separate suspend
+and recovery, independent full-file framing/hash checks and distinct allocated
+chains. A deliberately partial manual overwrite must preserve the complete old
+slot, then succeed on retry without changing capture metadata, AV or dirty cards.
+Only test-owned files are removed between cases to retain the original 16 MiB
+fixture; production never deletes these saves automatically.
+
+Next executable step: add the validated reopened-media/card-image/revision rebind
+and external-record preflight coordinator, test rejection before guest mutation,
+then wire loadable slots and separate automatic suspend/resume into both menus.
+The inner record still has a private per-open binding. Filename and public SHA
+checks alone do not authorize a reopen or promise cross-build compatibility.
+Saturn integration follows; hardware testing remains deferred until all agreed
+systems are integrated.
 
 ### Checked framed recovery export through the real SD writer, ABI 7
 
@@ -36,8 +82,8 @@ A separate aligned export staging span is partitioned from the existing 256 MiB
 owned arena, with overflow and overlap preflight and no fallback allocation.
 The session retains the synchronized host callbacks and writes only
 `/saves/ps1/EXPORT.PS1`, using checked mkdir/whole-file replacement on the worker.
-This explicit recovery archive is separate from future manual-slot and automatic
-suspend/resume files. Export does not acknowledge, save or discard dirty memory
+This explicit recovery archive is separate from the manual/suspend destinations
+above and future automatic suspend/resume hooks. Export does not acknowledge, save or discard dirty memory
 cards, advance frames, drop the capture or release admission. I/O failure leaves
 the capture and dirty cards available for retry. A malformed core-produced
 frame is rejected before any filesystem callback and parks the session for close.

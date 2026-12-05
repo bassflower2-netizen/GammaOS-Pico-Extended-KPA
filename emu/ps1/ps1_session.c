@@ -272,21 +272,46 @@ int ps1_session_snapshot_restore(void)
     if (rc==PS1_BLOB_ENGINE || rc==PS1_BLOB_COLD) {session.failed=1;session.snapshot_used=0;}
     session.busy=0; return rc;
 }
-int ps1_session_snapshot_export(void)
+static void snapshot_target(unsigned kind,uint32_t slot,char directory[96],char name[16])
+{
+    static const char hex[]="0123456789ABCDEF";
+    memcpy(directory,PS1_STATE_FILE_DIRECTORY,sizeof(PS1_STATE_FILE_DIRECTORY));
+    if(!kind) {memcpy(name,PS1_STATE_FILE_EXPORT_NAME,sizeof(PS1_STATE_FILE_EXPORT_NAME));return;}
+    unsigned n=sizeof(PS1_STATE_FILE_DIRECTORY)-1u;
+    /* Eight 8.3-safe components retain all 256 hash bits, independent of path,
+     * FAT placement and ISO/CUE aliases. The final profile is also 8.3-safe. */
+    for(unsigned i=0;i<32;i++) {
+        if(!(i&3u))directory[n++]='/';
+        directory[n++]=hex[session.identity.media[i]>>4];
+        directory[n++]=hex[session.identity.media[i]&15u];
+    }
+    directory[n++]='/';directory[n++]='P';
+    directory[n++]=(char)('0'+session.identity.cd);directory[n++]=(char)('0'+session.identity.region);
+    directory[n++]=(char)('0'+session.identity.fractional);directory[n++]=(char)('0'+session.identity.card_enabled);
+    directory[n]=0;
+    if(kind==2)memcpy(name,"SUSPEND.PS1",sizeof("SUSPEND.PS1"));
+    else {memcpy(name,"SLOT0.PS1",sizeof("SLOT0.PS1"));name[4]=(char)('0'+slot);}
+}
+static int snapshot_store(unsigned kind,uint32_t slot)
 {
     int rc=ready();if(rc)return rc;
-    if(!session.snapshot_used)return PS1_BLOB_ARGUMENT;
+    if(kind>2 || (kind==1 && slot>=PS1_SESSION_MANUAL_SLOTS) ||
+       (kind!=1 && slot) || !session.snapshot_used)return PS1_BLOB_ARGUMENT;
+    char directory[96],name[16];snapshot_target(kind,slot,directory,name);
     session.busy=1;uint32_t used=0;rc=identity_check(0);
     if(!rc)rc=session.api->snapshot_export(session.memory.export_buffer,session.memory.export_bytes,&used);
     if(!rc && (used!=PS1_STATE_FILE_HEADER+session.snapshot_used ||
        ps1_state_file_check(session.memory.export_buffer,used,&session.identity,session.snapshot_used))) {
         session.failed=1;rc=PS1_BLOB_ENGINE;
     }
-    if(!rc && (session.host.mkpath(session.volume,PS1_STATE_FILE_DIRECTORY) ||
-       session.host.put(session.volume,PS1_STATE_FILE_DIRECTORY,PS1_STATE_FILE_EXPORT_NAME,
+    if(!rc && (session.host.mkpath(session.volume,directory) ||
+       session.host.put(session.volume,directory,name,
            session.memory.export_buffer,used)))rc=PS1_BLOB_IO;
     session.busy=0;return rc;
 }
+int ps1_session_snapshot_export(void) {return snapshot_store(0,0);}
+int ps1_session_snapshot_save(uint32_t slot) {return snapshot_store(1,slot);}
+int ps1_session_snapshot_suspend(void) {return snapshot_store(2,0);}
 int ps1_session_snapshot_drop(void)
 {
     int rc=ready(); if (rc) return rc;
