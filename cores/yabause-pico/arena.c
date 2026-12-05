@@ -7,10 +7,19 @@ struct block { uint64_t magic; size_t bytes; };
 static unsigned char *base;
 static size_t capacity,used,live;
 static unsigned failed;
+#ifdef SATURN_ARENA_TESTING
+static size_t allocation_limit,allocation_calls;
+int saturn_arena_fail_after(size_t n)
+{ if(base)return -1;allocation_limit=n;return 0; }
+#endif
 int saturn_arena_begin(void *p,size_t n)
 {
     if(base || !p || ((uintptr_t)p&31u) || n<32 || n>UINTPTR_MAX-(uintptr_t)p)return -1;
-    base=p;capacity=n;used=live=failed=0;return 0;
+    base=p;capacity=n;used=live=failed=0;
+#ifdef SATURN_ARENA_TESTING
+    allocation_calls=0;
+#endif
+    return 0;
 }
 void saturn_arena_stats(struct saturn_arena_stats *out)
 { if(out)*out=(struct saturn_arena_stats){capacity,used,live,failed}; }
@@ -18,6 +27,9 @@ void saturn_arena_release(void) {base=0;capacity=used=live=failed=0;}
 static void *allocate(size_t n,size_t alignment)
 {
     if(!base || !alignment || (alignment&(alignment-1u)) || alignment<sizeof(void *))return 0;
+#ifdef SATURN_ARENA_TESTING
+    if(allocation_limit && ++allocation_calls>=allocation_limit)goto fail;
+#endif
     if(alignment<32)alignment=32;
     if(!n)n=1;
     uintptr_t b=(uintptr_t)base;
@@ -26,21 +38,21 @@ static void *allocate(size_t n,size_t alignment)
     if(p-b>capacity || n>capacity-(p-b))goto fail;
     struct block *h=(struct block *)(p-32);h->magic=LIVE;h->bytes=n;
     used=(size_t)(p-b)+n;++live;return (void *)p;
-fail: failed=1;return 0;
+fail: failed|=SATURN_ARENA_OOM;return 0;
 }
 static struct block *block(void *p)
 {
     uintptr_t a=(uintptr_t)p,b=(uintptr_t)base;
-    if(!base || a<b || a-b<32 || a-b>used || (a&((uintptr_t)sizeof(void *)-1u)))goto fail;
+    if(!base || a<b || a-b<32 || a-b>used || (a&31u))goto fail;
     struct block *h=(struct block *)(a-32);
     if(h->magic!=LIVE || h->bytes>used-(a-b))goto fail;
     return h;
-fail: failed=1;return 0;
+fail: failed|=SATURN_ARENA_OWNERSHIP;return 0;
 }
 void *__wrap_malloc(size_t n) {return allocate(n,32);}
 void *__wrap_calloc(size_t n,size_t m)
 {
-    if(m && n>SIZE_MAX/m){failed=1;return 0;}
+    if(m && n>SIZE_MAX/m){failed|=SATURN_ARENA_OOM;return 0;}
     size_t bytes=n*m;void *p=allocate(bytes,32);if(p)memset(p,0,bytes);return p;
 }
 void __wrap_free(void *p)
@@ -63,12 +75,12 @@ int __wrap_posix_memalign(void **out,size_t alignment,size_t n)
 }
 char *__wrap_strdup(const char *s)
 {
-    size_t n=strlen(s);if(n==SIZE_MAX){failed=1;return 0;}
+    size_t n=strlen(s);if(n==SIZE_MAX){failed|=SATURN_ARENA_OOM;return 0;}
     char *p=allocate(n+1,32);if(p)memcpy(p,s,n+1);return p;
 }
 char *__wrap_strndup(const char *s,size_t limit)
 {
     size_t n=0;while(n<limit && s[n])++n;
-    if(n==SIZE_MAX){failed=1;return 0;}
+    if(n==SIZE_MAX){failed|=SATURN_ARENA_OOM;return 0;}
     char *p=allocate(n+1,32);if(p){memcpy(p,s,n);p[n]=0;}return p;
 }

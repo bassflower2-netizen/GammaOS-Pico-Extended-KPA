@@ -53,6 +53,9 @@ int main(void)
         assert(videos>first_video&&audios>first_audio&&reentry);
         assert(saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u)==SATURN_ARGUMENT);
         uint32_t out=123;assert(saturn_engine_read32(0x060ffffdu,&out)==SATURN_ARGUMENT&&out==123);
+        uint8_t unaligned[8] __attribute__((aligned(4)));memset(unaligned,0xa5,sizeof unaligned);
+        assert(saturn_engine_read32(0x06008000u,(uint32_t *)(unaligned+1))==SATURN_ARGUMENT);
+        for(unsigned i=0;i<sizeof unaligned;i++)assert(unaligned[i]==0xa5);
         struct saturn_arena_stats stats;saturn_arena_stats(&stats);
         assert(stats.used>0&&!stats.failed&&stats.used<=bytes);
         printf("Saturn native dual SH-2 + software VDP + SCSP callbacks passed: PAL=%u RAM=%u/%u video=%u audio=%u arena=%zu\n",

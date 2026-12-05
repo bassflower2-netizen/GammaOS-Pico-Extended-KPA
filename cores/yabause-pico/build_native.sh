@@ -22,7 +22,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 python3 cores/yabause-pico/prepare_source.py "$source_dir" "$work/source"
 includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work/source/yabause/src/libretro/libretro-common/include")
-flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror)
+flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 "$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c "${supportlibs[@]}" -o "$out/arena-test"
 timeout 30 "${runner[@]}" "$out/arena-test"
@@ -45,6 +45,11 @@ PY
   cores/yabause-pico/engine.c cores/yabause-pico/native_test.c \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-native-test"
 timeout 60 "${runner[@]}" "$out/saturn-native-test"
+"$compiler" "${flags[@]}" -fsanitize=undefined \
+  cores/yabause-pico/engine.c cores/yabause-pico/failure_test.c "${includes[@]}" \
+  -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-failure-test"
+timeout 120 "${runner[@]}" "$out/saturn-failure-test"
+timeout 30 "${runner[@]}" "$out/saturn-failure-test" ownership
 # Deliver corresponding source and notices with the native inventory. Upstream
 # yabauseut disc/boot binaries are not engine dependencies and are not packaged.
 python3 - "$source_dir" "$work/reproduce" <<'PY'

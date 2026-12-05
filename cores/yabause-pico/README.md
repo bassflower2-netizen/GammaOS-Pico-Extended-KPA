@@ -57,38 +57,60 @@ reapply the checked port fixes and rebuild without downloading source. The exist
 packager and console menus deliberately remain at their current supported
 roster until a real checked LK loader/worker is ready.
 
+## Recoverable failed-start cleanup
+
+The adapter now tears down an attempted bootstrap when initialization fails and
+releases its lifetime arena, so the caller can retry in the same process.
+Backend destructor preparation also clears the renderer's two frame-buffer
+handles and the SMPC register alias, and releases/clears SCSP internal state and
+all three SH1 memory blocks. This prevents a partial retry from treating stale
+pointers as allocations of the new machine. Existing Titan teardown remains.
+
+Allocator faults distinguish exhausted capacity from invalid allocation
+ownership. OOM can roll back; a bad/double/interior free parks the instance and
+retains admission without running another guest frame or attempting unsafe
+teardown. Handles are checked for the allocator's actual 32-byte alignment
+before metadata access, including ARM32, and read32 rejects unaligned caller
+outputs before writing them. Reentrant callbacks still refuse commands.
+
+A native-only allocation-failure hook is enabled by SATURN_ARENA_TESTING in the
+probe builds and refuses changes while memory is admitted. Production allocator
+source has no hook unless explicitly compiled for these native regressions.
+The added failure gate forces every initialization allocation boundary in both
+NTSC and PAL. Each failure must emit no AV, release admission and arena state,
+then allow an immediate real SH-2 frame and checked close in the same process.
+The host baseline passes 54 failure positions per region (108 combined), plus
+the deliberately quarantined ownership-fault case. Existing dual-CPU/render/
+audio and guarded-span tests remain intact. Both probes now stop on any UBSan
+error; the original checks/timeouts remain and a separate 120-second failure
+matrix is added. ARM/QEMU and complete firmware results follow this push.
+
 ## Checked fallback and next executable integration
 
-The first Saturn push,
-[`55bd43e`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/55bd43e93ecf6cb918fe6b973de001f40e281f11),
-passed its native host engine and all PS1/Neo jobs. Its ARM job in
+The fully green fallback is
+[`4b971402ec1c4ffb9d0894ecf3796164306a1a58`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/4b971402ec1c4ffb9d0894ecf3796164306a1a58),
+with [Extended run 47497203279](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47497203279)
+and [Neo run 47497203276](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47497203276).
+It passed Saturn host/ARM/QEMU, PS1 host/ARM/native, Neo, original cores, both
+menu packs and full KPA firmware. Its complete firmware artifact has 42,618,403
+bytes and SHA-256
+`ea4139918af1c47f67eac0f365925f19be1318542a212987f1b29d74ca3e6435`.
+Preserve it while the new failed-initialization gates finish fresh CI.
+
+The initial Saturn ARM link failure at
 [run 47496732302](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47496732302)
-stopped at the allocator-test link: ARM32 `libubsan.so` requires
-`__atomic_load_8`. Both ARM probe executables now link their explicit
-`libatomic` provider with a scoped no-as-needed link state. UBSan, compiler
-warnings and every original test remain active; the full engine has to pass
-the new ARM/QEMU run before firmware can build.
+was repaired by explicitly retaining libatomic for ARM32 libubsan's
+__atomic_load_8 dependency. All sanitizer and warning checks remain active.
 
-The previous fully green integration is
-[`d193f0287c23516f75334286e3a612fa1d41fcf8`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/d193f0287c23516f75334286e3a612fa1d41fcf8),
-with [Extended run 47481092020](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47481092020)
-and [Neo run 47481092147](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47481092147).
-Its complete firmware artifact has 42,618,408 bytes and SHA-256
-`391a6aeae61f48fb35a0c9e76445b21a7e019173731087aa3fb1ddb28870fa4e`.
-That baseline already has PS1 manual slots and separate automatic CD suspend /
-resume in both menus. Preserve it while the new Saturn gates finish fresh CI.
-
-Next: inspect actual host/ARM/QEMU logs, fix the first concrete failure, then
-replace native file/time services with bounded caller-owned FAT CD/BIOS inputs
-and LK callbacks. Complete and fault-test partial-initialization cleanup before
-connecting shared KPA admission and the persistent worker: a failed partial
-initialization currently parks the native adapter and retains its span until
-the host process restarts. It is not safe to wire that failure mode into the
-handheld launcher yet. Subsequent steps are the checked executable overlay,
-input/video/audio, scanner and both menu themes, reset and separate manual /
-automatic persistence. Saturn is not yet a playable KPA menu system. Hardware
-tests, a consolidated download/recovery package and pausing the task follow
-completion of all agreed software integration. No device has been flashed.
+Next: inspect actual host/ARM/QEMU failure-matrix and firmware logs and fix the
+first concrete failure. Then replace native file/time services with bounded
+caller-owned read-only FAT CD/BIOS inputs and LK callbacks; connect the checked
+executable overlay, common KPA admission and guarded persistent worker once
+those service/lifecycle boundaries are verified. Input/video/audio, scanner,
+both menu themes, reset and separate manual/automatic persistence follow.
+Saturn is not yet a playable KPA menu system. Hardware tests, the consolidated
+download/recovery package and pausing the task follow all agreed software
+integration. No real ROM/BIOS or device flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 

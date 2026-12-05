@@ -18,8 +18,9 @@ struct saturn_engine_config {
  * caller's aligned lifetime arena. Context/callbacks remain borrowed through
  * successful end. This stage accepts only bootstrap=1 and NULL disc/bios:
  * the original no-BIOS CPU/device bring-up. Checked CD/BIOS inputs are next.
- * Failed partial initialization retains admission and requires process restart
- * in this stage; do not connect it to KPA until cleanup is fully integrated. */
+ * Failed initialization cleans up the attempted machine and releases admission.
+ * An allocator ownership fault retains its span for explicit recovery; OOM
+ * alone never authorizes retaining stale private backend pointers. */
 int saturn_engine_begin(void *,size_t,const struct saturn_engine_config *);
 int saturn_engine_retained(void);
 /* Bootstrap-only, before the first frame; big-endian SH-2 instructions in high

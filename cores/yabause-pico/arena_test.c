@@ -27,5 +27,8 @@ int main(void)
     saturn_arena_stats(&stats);assert(stats.failed);saturn_arena_release();
     assert(!saturn_arena_begin(memory,sizeof memory));assert(!__wrap_calloc(SIZE_MAX,2));
     saturn_arena_stats(&stats);assert(stats.failed);saturn_arena_release();
+    assert(!saturn_arena_begin(memory,sizeof memory));p=__wrap_malloc(32);assert(p);
+    __wrap_free(p+4);saturn_arena_stats(&stats);assert(stats.failed==SATURN_ARENA_OWNERSHIP&&stats.live==1);
+    __wrap_free(p);saturn_arena_stats(&stats);assert(!stats.live);saturn_arena_release();
     puts("Saturn lifetime allocator bounds, alignment, zeroing, overflow, realloc retention and ownership checks passed");return 0;
 }

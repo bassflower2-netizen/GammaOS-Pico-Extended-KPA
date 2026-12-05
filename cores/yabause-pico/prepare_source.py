@@ -73,4 +73,32 @@ replace("yabause/src/titan/titan.c", b"""int TitanDeInit()
    return 0;
 }
 """)
+# Clear every renderer handle even when initialization stopped before assigning
+# its replacement. Otherwise a retry can free another device's reused block.
+replace("yabause/src/vidsoft.c", b"""   if (vdp1framebuffer[0])
+      free(vdp1framebuffer[0]);
+
+   if (vdp1framebuffer[1])
+      free(vdp1framebuffer[1]);
+""", b"""   if (vdp1framebuffer[0])
+      free(vdp1framebuffer[0]);
+   vdp1framebuffer[0] = NULL;
+   if (vdp1framebuffer[1])
+      free(vdp1framebuffer[1]);
+   vdp1framebuffer[1] = NULL;
+""")
+replace("yabause/src/smpc.c", b"   SmpcRegsT = NULL;\r\n",
+        b"   SmpcRegsT = NULL;\r\n   SmpcRegs = NULL;\r\n")
+replace("yabause/src/scsp.c", b"  SoundRam = NULL;\r\n}\r\n",
+        b"  SoundRam = NULL;\r\n  free(ScspInternalVars);\r\n  ScspInternalVars = NULL;\r\n}\r\n")
+replace("yabause/src/yabause.c", b"   BupRam = NULL;\r\n\r\n   CartDeInit();",
+        b"""   BupRam = NULL;
+   if (SH1Rom) T2MemoryDeInit(SH1Rom);
+   SH1Rom = NULL;
+   if (SH1Dram) T2MemoryDeInit(SH1Dram);
+   SH1Dram = NULL;
+   if (SH1MpegRom) T2MemoryDeInit(SH1MpegRom);
+   SH1MpegRom = NULL;
+
+   CartDeInit();""".replace(b"\n", b"\r\n"))
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

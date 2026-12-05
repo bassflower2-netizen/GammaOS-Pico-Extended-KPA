@@ -43,6 +43,26 @@ static void poll(void) {}
 static int16_t input(unsigned p,unsigned d,unsigned i,unsigned k)
 {(void)p;(void)d;(void)i;(void)k;return 0;}
 int saturn_engine_retained(void) {return (int)admitted;}
+static int ready(void)
+{
+    if(!admitted || failed)return SATURN_ENGINE;
+    struct saturn_arena_stats stats;saturn_arena_stats(&stats);
+    if(stats.failed){failed=1;return SATURN_ENGINE;}
+    return 0;
+}
+/* No threads or native I/O handles exist in the admitted bootstrap profile.
+ * Prepared backend destructors tolerate every partial allocation boundary.
+ * OOM is recoverable; a broken allocation handle keeps admission parked. */
+static int close_owned(void)
+{
+    struct saturn_arena_stats before;saturn_arena_stats(&before);
+    if(before.failed&~SATURN_ARENA_OOM){failed=1;busy=0;return SATURN_ENGINE;}
+    YabauseDeInit();retro_deinit();
+    struct saturn_arena_stats stats;saturn_arena_stats(&stats);
+    if(stats.failed&~SATURN_ARENA_OOM){failed=1;busy=0;return SATURN_ENGINE;}
+    saturn_arena_release();admitted=busy=failed=frames=0;
+    arena=0;arena_bytes=0;memset(&host,0,sizeof host);return 0;
+}
 int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_config *cfg)
 {
     if(admitted || busy)return SATURN_BUSY;
@@ -70,13 +90,15 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
         scsp_set_use_new(0);
     }
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);
-    if(rc || stats.failed)failed=1;
-    busy=0;return failed?SATURN_ENGINE:0;
+    if(rc || stats.failed || failed) {
+        failed=1;(void)close_owned();return SATURN_ENGINE;
+    }
+    busy=0;return 0;
 }
 int saturn_engine_bootstrap(unsigned cpu,const void *image,size_t bytes,uint32_t address,uint32_t pc)
 {
     if(busy)return SATURN_BUSY;
-    if(!admitted || failed)return SATURN_ENGINE;
+    if(ready())return SATURN_ENGINE;
     if(!host.bootstrap || frames || cpu>1 || !image || !bytes || (bytes&1u) || (address&1u) || (pc&1u) ||
        address<0x06000000u || address>=0x06100000u || bytes>0x06100000u-address ||
        pc<address || pc-address>=bytes || overlaps(image,bytes,arena,arena_bytes))return SATURN_ARGUMENT;
@@ -90,15 +112,15 @@ int saturn_engine_bootstrap(unsigned cpu,const void *image,size_t bytes,uint32_t
 int saturn_engine_read32(uint32_t address,uint32_t *out)
 {
     if(busy)return SATURN_BUSY;
-    if(!admitted || failed)return SATURN_ENGINE;
-    if(!out || (address&3u) || address<0x06000000u || address>0x060ffffcu ||
+    if(ready())return SATURN_ENGINE;
+    if(!out || ((uintptr_t)out&3u) || (address&3u) || address<0x06000000u || address>0x060ffffcu ||
        overlaps(out,sizeof(*out),arena,arena_bytes))return SATURN_ARGUMENT;
     busy=1;*out=MappedMemoryReadLongNocache(MSH2,address);busy=0;return 0;
 }
 int saturn_engine_frame(void)
 {
     if(busy)return SATURN_BUSY;
-    if(!admitted || failed)return SATURN_ENGINE;
+    if(ready())return SATURN_ENGINE;
     busy=1;int rc=YabauseExec();++frames;
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);if(rc || stats.failed)failed=1;
     busy=0;return failed?SATURN_ENGINE:0;
@@ -106,9 +128,6 @@ int saturn_engine_frame(void)
 int saturn_engine_end(void)
 {
     if(busy)return SATURN_BUSY;
-    if(!admitted || failed)return SATURN_ENGINE;
-    busy=1;YabauseDeInit();retro_deinit();
-    struct saturn_arena_stats stats;saturn_arena_stats(&stats);
-    if(stats.failed){failed=1;busy=0;return SATURN_ENGINE;}
-    saturn_arena_release();admitted=busy=0;arena=0;arena_bytes=0;memset(&host,0,sizeof host);return 0;
+    if(!admitted)return SATURN_ENGINE;
+    busy=1;return close_owned();
 }
