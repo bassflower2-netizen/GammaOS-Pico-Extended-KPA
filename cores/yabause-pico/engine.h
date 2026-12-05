@@ -8,6 +8,7 @@
 #include "bios.h"
 #include "rtc.h"
 #include "ticks.h"
+#include "pad.h"
 #define SATURN_ENGINE_ARENA_MIN (64u*1024u*1024u)
 enum { SATURN_OK=0,SATURN_ARGUMENT=-1,SATURN_BUSY=-2,SATURN_ENGINE=-3 };
 struct saturn_engine_config {
@@ -20,6 +21,8 @@ struct saturn_engine_config {
     const struct saturn_bios *boot_rom;
     uint64_t rtc_unix_seconds;
     int (*monotonic_us)(void *,uint64_t *);
+    uint32_t pad_ports;
+    int (*digital_input)(void *,uint16_t [2]);
 };
 /* Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
  * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
@@ -35,6 +38,10 @@ struct saturn_engine_config {
  * Optional monotonic_us uses context and is sampled at guarded begin/frame
  * entry; zero return publishes microseconds. NULL selects exact virtual time.
  * Failed/backward samples park frames until close. Pacing belongs to caller.
+ * pad_ports bits 0/1 connect standard digital pads. digital_input(context,masks)
+ * returns zero and supplies pressed bits once per guarded frame; NULL releases
+ * all buttons. Invalid/failed input preserves both ports and parks frames until
+ * close. No native input frontend, multitap or analog devices are selected.
  * BIOS compatibility, LK services and the final overlay ABI are later stages.
  * Failed initialization cleans up the attempted machine and releases admission.
  * An allocator ownership fault retains its span for explicit recovery; OOM

@@ -4,6 +4,7 @@
 #include "yabause.h"
 #include "smpc.h"
 #include "vdp2.h"
+#include "peripheral.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -107,6 +108,100 @@ static void tick_tests(void *memory,size_t bytes)
     }
     puts("Saturn real scheduler owned microsecond callback, 64-bit/equal samples, reentry refusal, failed/backward no-guest/no-AV park, pacing isolation and reopen passed");
 }
+struct pad_source {uint16_t masks[2];unsigned reads,av,guarded;int fail;};
+static int read_pads(void *context,uint16_t out[2])
+{
+    struct pad_source *s=context;++s->reads;
+    if(s->guarded)assert(saturn_engine_frame()==SATURN_BUSY&&saturn_engine_end()==SATURN_BUSY);
+    out[0]=s->masks[0];out[1]=s->masks[1];return s->fail;
+}
+static void pad_video(void *context,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
+{struct pad_source *s=context;assert(p&&w&&h&&pitch);++s->av;}
+static size_t pad_audio(void *context,const int16_t *p,size_t n)
+{struct pad_source *s=context;assert(p&&n);++s->av;return n;}
+static void pad_status(unsigned ports,const uint16_t masks[2])
+{
+    /* Independent wire-byte expectations from the standard digital pad map. */
+    const uint8_t low[]={0x10,0x20,0x40,0x80,0x08,0x04,0x01,0x02,0,0,0,0,0};
+    const uint8_t high[]={0,0,0,0,0,0,0,0,0x40,0x20,0x10,0x08,0x80};
+    uint8_t expected[8];unsigned count=0;
+    for(unsigned port=0;port<2;port++) {
+        expected[count++]=(ports&(1u<<port))?0xf1:0xf0;
+        if(ports&(1u<<port)) {
+            uint8_t a=0xff,b=0xff;
+            for(unsigned bit=0;bit<13;bit++)if(masks[port]&(1u<<bit)){a&=(uint8_t)~low[bit];b&=(uint8_t)~high[bit];}
+            expected[count++]=0x02;expected[count++]=a;expected[count++]=b;
+        }
+    }
+    SmpcWriteByte(MSH2,0x01,0);SmpcWriteByte(MSH2,0x03,0x08);
+    SmpcWriteByte(MSH2,0x1f,0x10);
+    int line=yabsys.LineCount;yabsys.LineCount=207;SmpcExec(16001);yabsys.LineCount=line;
+    assert(SmpcRegs->OREG[31]==0x10&&!memcmp(SmpcRegs->OREG,expected,count));
+    SmpcWriteByte(MSH2,0x01,0x40); /* End peripheral continuation. */
+}
+static void pad_tests(void *memory,size_t bytes)
+{
+    const uint8_t loop[]={0xd1,0x03,0xe0,0x00,0x70,0x01,0x21,0x02,0xaf,0xfc,0x00,0x09,
+        0x00,0x09,0x00,0x09,0x06,0x00,0x80,0x00};
+    for(unsigned pal=0;pal<2;pal++)for(unsigned ports=0;ports<4;ports++) {
+        struct pad_source source={.guarded=1};
+        struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=pal,.pad_ports=ports,
+            .context=&source,.video=pad_video,.audio=pad_audio,.digital_input=read_pads};
+        cfg.pad_ports=4;assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!source.reads);
+        cfg.pad_ports=ports;assert(!saturn_engine_begin(memory,bytes,&cfg)&&!source.reads);
+        assert(PERCore&&PERCore->id==SATURN_PERCORE_OWNED);
+        assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+        uint16_t released[2]={0,0};pad_status(ports,released);
+        for(unsigned sample=0;sample<16;sample++) {
+            uint16_t a=sample<13?(uint16_t)(1u<<sample):sample==13?SATURN_PAD_ALL:sample==14?0x1555:0;
+            uint16_t b=sample<13?(uint16_t)(1u<<(12u-sample)):sample==13?SATURN_PAD_ALL:sample==14?0x0aaa:0;
+            source.masks[0]=(ports&1u)?a:0;source.masks[1]=(ports&2u)?b:0;
+            unsigned reads=source.reads,av=source.av;
+            assert(!saturn_engine_frame()&&source.reads==reads+1&&source.av>av);
+            uint16_t snapshot[2]={source.masks[0],source.masks[1]};
+            source.masks[0]=source.masks[1]=0; /* Callback storage is never borrowed. */
+            pad_status(ports,snapshot);pad_status(ports,snapshot);assert(source.reads==reads+1);
+        }
+        /* Isolate input sampling from renderer/SMPC interrupt allocations. */
+        struct saturn_arena_stats before,after;saturn_arena_stats(&before);
+        source.guarded=0;assert(!saturn_pad_sample());source.guarded=1;
+        saturn_arena_stats(&after);
+        assert(before.used==after.used&&before.live==after.live&&!after.failed);
+        /* Fail after one output is valid: neither port may be partially published. */
+        for(unsigned fault=0;fault<3;fault++) {
+            PortData_struct p1=PORTDATA1,p2=PORTDATA2;
+            uint32_t guest=MappedMemoryReadLongNocache(MSH2,0x06008000u);
+            uint8_t rtc[7],parked[7];SaturnOwnedRtc(rtc);
+            unsigned reads=source.reads,av=source.av;
+            source.masks[0]=(ports&1u)?SATURN_PAD_A:0;
+            source.masks[1]=fault==0?0:0x8000;source.fail=fault==0?-1:0;
+            if(fault==2) { /* Valid buttons on an explicitly disconnected port. */
+                source.masks[1]=0;
+                if(ports==3)source.masks[1]=0x8000;
+                else if(!(ports&1u))source.masks[0]=SATURN_PAD_A;
+                else source.masks[1]=SATURN_PAD_B;
+            }
+            assert(saturn_engine_frame()==SATURN_ENGINE&&source.reads==reads+1&&source.av==av);
+            assert(!memcmp(&PORTDATA1,&p1,sizeof p1)&&!memcmp(&PORTDATA2,&p2,sizeof p2));
+            assert(MappedMemoryReadLongNocache(MSH2,0x06008000u)==guest);
+            SaturnOwnedRtc(parked);assert(!memcmp(rtc,parked,7));
+            assert(saturn_engine_frame()==SATURN_ENGINE&&source.reads==reads+1);
+            assert(!saturn_engine_end()&&!saturn_engine_retained());
+            assert(PORTDATA1.size==1&&PORTDATA1.data[0]==0xf0&&PORTDATA2.size==1&&PORTDATA2.data[0]==0xf0);
+            source.fail=0;source.masks[0]=source.masks[1]=0;
+            assert(!saturn_engine_begin(memory,bytes,&cfg));pad_status(ports,released);
+            assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+            assert(!saturn_engine_frame());
+        }
+        assert(!saturn_engine_end());
+        cfg.digital_input=0;source.masks[0]=source.masks[1]=SATURN_PAD_ALL;
+        unsigned reads=source.reads;assert(!saturn_engine_begin(memory,bytes,&cfg));
+        assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+        assert(!saturn_engine_frame()&&source.reads==reads);pad_status(ports,released);
+        assert(!saturn_engine_end());
+    }
+    puts("Saturn real owned digital pads -> SMPC INTBACK all 13 buttons, both ports, disconnected/released/chords, atomic snapshots, allocation-free sampling, callback reentry/error/invalid masks, no-guest/no-AV park and reopen passed");
+}
 int main(void)
 {
     calendar_tests();
@@ -170,6 +265,7 @@ int main(void)
         for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     }
     tick_tests(memory,bytes);
+    pad_tests(memory,bytes);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     free(storage);return 0;
 }

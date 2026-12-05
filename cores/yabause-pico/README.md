@@ -87,7 +87,7 @@ the deliberately quarantined ownership-fault case. Existing dual-CPU/render/
 audio and guarded-span tests remain intact. Both probes now stop on any UBSan
 error; the original checks/timeouts remain and a separate 120-second failure
 matrix is added. These gates passed host/ARM/QEMU and complete firmware at the
-05668e2 fallback below; they remain required alongside the new media/BIOS tests.
+4e3753f fallback below; they remain required alongside the new media/BIOS tests.
 
 ## Read-only FAT CD controller integration
 
@@ -263,21 +263,57 @@ reopen at a lower epoch. All previous SMPC/BIOS/CDDA and 540 allocation-failure
 cases remain required. Native frontend file services still require removal
 before a freestanding LK overlay and KPA worker can be integrated.
 
+## Owned digital controller ports
+
+`engine_config.pad_ports` bits 0/1 explicitly connect digital pads to Saturn
+ports 1/2. Zero keeps both disconnected. The optional
+`digital_input(context, uint16_t masks[2])` callback supplies positive pressed
+bits for Up/Down/Left/Right, Start, A/B/C, X/Y/Z and L/R; it returns zero on
+success. NULL releases every button on connected pads. Analog devices and
+multitaps are outside this stage. KPA physical button assignment remains a
+frontend/worker task rather than leaking libretro button numbers into this API.
+
+The engine explicitly selects a new allocation-free peripheral core registered
+beside the preserved native cores. It publishes the actual standard digital-pad
+wire records (`F1 02` plus two active-low bytes, or `F0` disconnected) in the
+pinned peripheral ports. Reserved bits stay high. The real SMPC INTBACK path
+copies and consumes those records, including independent connected/disconnected
+port lengths. The native libretro input frontend is not selected.
+
+Input is sampled once at guarded frame entry after the monotonic sample and
+before guest execution. Both masks validate before either port publishes;
+unknown bits, pressed buttons on disconnected ports or callback errors preserve
+the previous records and park frames until checked close. Callback reentry
+refuses commands. Close and failed-start cleanup clear the callback/context,
+connection state and private port records; reopening starts released. No pad
+metadata or callback output storage is borrowed after a sample.
+
+The required engine gate exercises all 13 individual buttons on each port,
+chords including opposing directions, both PAL/NTSC formats, all four connection
+combinations, callback storage withdrawal, repeated real SMPC INTBACK reads,
+released defaults and immediate reopen. Failed/invalid callbacks must publish
+neither port, execute no guest instruction, emit no AV and advance no guest RTC.
+Input-only sampling must leave arena usage/live counts unchanged; renderer and
+SMPC interrupt activity are measured separately. Previous scheduler/UTC/BIOS/CDDA
+and all 540 allocation-failure cases remain required. This is native core input
+integration; the final LK overlay, KPA worker, menu and hardware mapping are still
+outstanding.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`05668e2f080be1cdb88a326109c2fa37d1bf4688`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/05668e2f080be1cdb88a326109c2fa37d1bf4688),
-with [Extended run 47561255942](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47561255942)
-and [Neo run 47561255929](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47561255929).
+[`4e3753f06ae4d8b9b2aa2949f062f11f882fa59f`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/4e3753f06ae4d8b9b2aa2949f062f11f882fa59f),
+with [Extended run 47566957286](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47566957286)
+and [Neo run 47566957263](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47566957263).
 The fresh logs passed Saturn host/ARM/QEMU FAT CD, all 16 CUE/CDDA and 16 BIOS
-profiles and 540 allocation failures per architecture, real SMPC UTC/PAL/NTSC checks, PS1 host/ARM/native,
+profiles and 540 allocation failures per architecture, real SMPC UTC/PAL/NTSC and monotonic scheduler checks, PS1 host/ARM/native,
 Neo, original cores, both menu packs and full KPA firmware. Its complete firmware
-artifact has 42,618,420 bytes and SHA-256
-`d7fc5fa78d295b86f9313a13e395e2ab676ce497c19315f9cff186774d4e40b5`.
-Preserve it while the new monotonic scheduler gates finish fresh CI. The earlier ARM32
+artifact has 42,618,410 bytes and SHA-256
+`1149905196cdb669d4085fcbfd60e960d7949ae59a01d1b85ffd929dbc4f6aa9`.
+Preserve it while the new digital input/SMPC gates finish fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU monotonic scheduler and firmware logs and fix the first
+Next: inspect actual host/ARM/QEMU digital input/SMPC and firmware logs and fix the first
 concrete failure. Remove the unused native frontend file services and supply LK callbacks and verify a freestanding import allowlist. Only then connect the
 executable overlay, common KPA admission and guarded persistent worker, hardware
 input/AV, scanner, both menus, reset and separate manual/automatic persistence.
