@@ -36,16 +36,17 @@ extern int gba_punch_ready;
 
 #define HELD(m,k) ((m)&(1u<<(k)))
 enum { LM_CARDS=20,LM_CAPTURE,LM_RESTORE,LM_RESET,LM_EXIT,LM_DISCARD,
-       LM_BRIGHT,LM_VOLUME,LM_ASPECT,LM_FILTER };
+       LM_BRIGHT,LM_VOLUME,LM_ASPECT,LM_FILTER,LM_SLOT,LM_STATE_SAVE,LM_STATE_LOAD,LM_DROP };
 static fat_vol *vol;
 static const gba_rom_entry *rom;
 static struct ps1_launch launch;
 static int requested,menu,rich_menu,selection,exit_game,fault,poweroff,dirty,card_dirty;
 static unsigned settings_age;
+static unsigned state_slot;
 static char status[96];
 static struct igm_core igm;
-static struct igm_row rows[12];
-static int simple[10],n_simple;
+static struct igm_row rows[16];
+static int simple[14],n_simple;
 
 static void note(const char *s) { snprintf(status,sizeof status,"%s",s); }
 static void result(const char *s,int rc)
@@ -89,7 +90,7 @@ static void cold_paint(unsigned *b,unsigned pitch,unsigned w,unsigned h)
         ayaneo_text(b,pitch,x+210,yy,2,0xffa0c8ffu,values[i]);
     }
     ayaneo_text(b,pitch,x+16,y+292,1,0xffffffffu,"New cards replace saved images only when Save cards is chosen.");
-    ayaneo_text(b,pitch,x+16,y+320,1,0xffffffffu,"CD snapshots are temporary. External save states are not enabled.");
+    ayaneo_text(b,pitch,x+16,y+320,1,0xffffffffu,"CD: capture/save a slot; load with the same build, options and saved cards.");
     ayaneo_text(b,pitch,x+16,y+352,2,0xffffffffu,"Left/Right Change   A Select   B Cancel");
 }
 static int cold_options(void)
@@ -133,6 +134,10 @@ static const char *label(int i)
     case LM_DISCARD:return poweroff?"Discard cards and power off":"Discard cards and exit";
     case LM_BRIGHT:return "Brightness"; case LM_VOLUME:return "Volume";
     case LM_ASPECT:return "Aspect Ratio"; case LM_FILTER:return "Filter";
+    case LM_SLOT:return "State slot";
+    case LM_STATE_SAVE:return "Save snapshot to slot";
+    case LM_STATE_LOAD:return "Load slot";
+    case LM_DROP:return "Release temporary snapshot";
     default:return "";
     }
 }
@@ -149,7 +154,23 @@ static const char *value(int i,char *b)
         snprintf(b,96,"%s",names[(unsigned)g_genesis_aspect<6u?g_genesis_aspect:1]);
     }
     if(i==LM_FILTER) snprintf(b,96,"%d",g_genesis_filter);
+    if(i==LM_SLOT) snprintf(b,96,"%u / %u",state_slot+1,PS1_SESSION_MANUAL_SLOTS);
     return b;
+}
+static int state_item(int i)
+{ return i==LM_CAPTURE || i==LM_RESTORE || i==LM_SLOT || i==LM_STATE_SAVE || i==LM_STATE_LOAD || i==LM_DROP; }
+static int state_storage_ready(void)
+{
+    card_writer_flush();
+    if(card_writer_pending()) { note("Card writer busy; retry after pending writes finish");return 0; }
+    return 1;
+}
+static void state_result(int rc)
+{
+    card_dirty=ps1_worker_card_dirty();
+    if(rc==PS1_BLOB_ENGINE || rc==PS1_BLOB_COLD || card_dirty<0) {
+        fault=1;menu=1;rich_menu=0;selection=0;
+    }
 }
 static void bind_input(void)
 { pico_input_game(vol,GBA_CONSOLE_PS1,rom->name,&igm,-1);pico_input_hold_back(); }
@@ -189,12 +210,39 @@ static int change(int i,int dir,int act)
         card_dirty=ps1_worker_card_dirty();
     } break;
     case LM_CAPTURE: if(act && launch.cd && !fault) {
-        rc=ps1_worker_snapshot_drop();if(!rc) rc=ps1_worker_snapshot_capture();
-        result(rc?"Snapshot failed":"Temporary snapshot captured",rc);
+        rc=ps1_worker_snapshot_capture();state_result(rc);
+        if(rc==PS1_BLOB_BUSY) note("Snapshot retained; release it before capturing a newer state");
+        else result(rc?"Snapshot failed":"Snapshot captured; restore it or save it to a slot",rc);
     } break;
     case LM_RESTORE: if(act && launch.cd && !fault) {
-        rc=ps1_worker_snapshot_restore();card_dirty=ps1_worker_card_dirty();
+        rc=ps1_worker_snapshot_restore();state_result(rc);
         result(rc?"No usable temporary snapshot":"Temporary snapshot restored",rc);
+    } break;
+    case LM_SLOT: if(launch.cd && !fault) {
+        int step=dir>0?1:dir<0?-1:act?1:0;
+        state_slot=(state_slot+PS1_SESSION_MANUAL_SLOTS+step)%PS1_SESSION_MANUAL_SLOTS;
+    } break;
+    case LM_STATE_SAVE: if(act && launch.cd && !fault && state_storage_ready()) {
+        rc=ps1_worker_snapshot_save(state_slot);state_result(rc);
+        if(!rc) snprintf(status,sizeof status,"Snapshot saved to slot %u",state_slot+1);
+        else if(rc==PS1_BLOB_ARGUMENT) note("Capture a snapshot before saving a slot");
+        else if(rc==PS1_BLOB_IO) note("Slot write failed; snapshot retained for retry");
+        else result("Slot save failed; snapshot retained",rc);
+    } break;
+    case LM_STATE_LOAD: if(act && launch.cd && !fault) {
+        if(poweroff) {note("Power off requested; slot loading is disabled");break;}
+        if(!state_storage_ready())break;
+        rc=ps1_worker_snapshot_load(state_slot);state_result(rc);
+        if(!rc) snprintf(status,sizeof status,"Slot %u loaded; snapshot retained for restore",state_slot+1);
+        else if(rc==PS1_BLOB_BUSY) note("Release the temporary snapshot before loading a slot");
+        else if(rc==PS1_BLOB_DIRTY) note("Save cards before loading a slot");
+        else if(rc==PS1_BLOB_CHANGED) note("Slot does not match this build, game, options or card images");
+        else if(rc==PS1_BLOB_IO) note("Slot missing or unreadable; current game retained");
+        else result("Slot load failed",rc);
+    } break;
+    case LM_DROP: if(act && launch.cd && !fault) {
+        rc=ps1_worker_snapshot_drop();state_result(rc);
+        result(rc?"Snapshot release failed":"Temporary snapshot released; saved slots kept",rc);
     } break;
     case LM_RESET: if(act && !fault) {
         rc=ps1_worker_reset();card_dirty=ps1_worker_card_dirty();
@@ -222,14 +270,17 @@ static void setup_menu(void)
         {IGM_DISPLAY,IGM_TOP,IGM_LINK},{IGM_SOUND,IGM_TOP,IGM_LINK},
         {LM_RESET,IGM_TOP,IGM_ACTION},{LM_EXIT,IGM_TOP,IGM_ACTION},{LM_DISCARD,IGM_TOP,IGM_ACTION},
         {LM_BRIGHT,IGM_DISPLAY,IGM_VALUE},{LM_ASPECT,IGM_DISPLAY,IGM_VALUE},
-        {LM_FILTER,IGM_DISPLAY,IGM_VALUE},{LM_VOLUME,IGM_SOUND,IGM_VALUE}
+        {LM_FILTER,IGM_DISPLAY,IGM_VALUE},{LM_VOLUME,IGM_SOUND,IGM_VALUE},
+        {LM_SLOT,IGM_TOP,IGM_VALUE},{LM_STATE_SAVE,IGM_TOP,IGM_ACTION},
+        {LM_STATE_LOAD,IGM_TOP,IGM_ACTION},{LM_DROP,IGM_TOP,IGM_ACTION}
     };
-    static const int items[]={LM_CARDS,LM_CAPTURE,LM_RESTORE,LM_BRIGHT,LM_VOLUME,LM_ASPECT,LM_FILTER,LM_RESET,LM_EXIT,LM_DISCARD};
+    static const int items[]={LM_CARDS,LM_CAPTURE,LM_RESTORE,LM_BRIGHT,LM_VOLUME,LM_ASPECT,LM_FILTER,LM_RESET,LM_EXIT,LM_DISCARD,
+        LM_SLOT,LM_STATE_SAVE,LM_STATE_LOAD,LM_DROP};
     memset(&igm,0,sizeof igm);n_simple=0;
     for(unsigned i=0;i<sizeof all/sizeof all[0];i++)
-        if(launch.cd || (all[i].item!=LM_CAPTURE && all[i].item!=LM_RESTORE)) rows[igm.nrows++]=all[i];
+        if(launch.cd || !state_item(all[i].item)) rows[igm.nrows++]=all[i];
     for(unsigned i=0;i<sizeof items/sizeof items[0];i++)
-        if(launch.cd || (items[i]!=LM_CAPTURE && items[i]!=LM_RESTORE)) simple[n_simple++]=items[i];
+        if(launch.cd || !state_item(items[i])) simple[n_simple++]=items[i];
     igm.rows=rows;igm.slot_item=igm.save_item=igm.load_item=-1;
     igm.reset_item=LM_RESET;igm.exit_item=LM_EXIT;
     igm.label=label;igm.value=value;igm.change=change;igm.status=status;
@@ -240,8 +291,11 @@ static void paint(unsigned *b,unsigned pitch,unsigned w,unsigned h)
     int x=((int)w-600)/2,y=((int)h-460)/2;char s[96];
     ayaneo_fill(b,pitch,x,y,600,460,0xf010141cu);
     ayaneo_text(b,pitch,x+16,y+12,3,0xffffffffu,"PS1");
-    for(int i=0;i<n_simple;i++) {
-        int yy=y+52+30*i;
+    snprintf(s,sizeof s,"%d / %d",selection+1,n_simple);
+    ayaneo_text(b,pitch,x+504,y+20,1,0xffa0c8ffu,s);
+    int first=selection>=10?selection-9:0;
+    for(int i=first;i<n_simple && i<first+10;i++) {
+        int yy=y+52+30*(i-first);
         if(i==selection) ayaneo_fill(b,pitch,x+8,yy-2,584,28,0xff304c70u);
         ayaneo_text(b,pitch,x+16,yy,2,0xffffffffu,label(simple[i]));
         ayaneo_text(b,pitch,x+446,yy,2,0xffa0c8ffu,value(simple[i],s));
@@ -272,8 +326,9 @@ static void session_body(void)
     memset(&launch,0,sizeof launch);launch.volume=vol;launch.path=path;
     exit_game=menu=rich_menu=selection=fault=poweroff=dirty=card_dirty=0;
     settings_age=0;status[0]=0;
-    /* No external PS1 state reader exists. Consume a stale request rather than
-     * passing another core's suspend extension into this session. */
+    state_slot=0;
+    /* Manual slots use the checked worker loader. Automatic resume ordering
+     * is a separate stage; never consume another core's suspend file here. */
     (void)gba_launch_state(extension);
     if(ps1_cart_path(vol,gba_sd_rom_dir(rom),rom->first_clus,rom->size,rom->ex_nofat,
                      path,sizeof path,&launch.cd)) { gba_rom_set_error(RA_ERR_START);return; }

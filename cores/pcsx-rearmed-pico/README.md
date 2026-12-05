@@ -15,6 +15,53 @@ No hardware/game compatibility result is implied.
 
 ## Production integration
 
+### Manual CD snapshot slots in both PS1 menu variants
+
+The PS1 menu now connects the checked worker storage/load operations to shared
+IGM rows and the simple overlay. On a healthy CD session, choose **Capture
+temporary snapshot**, **State slot** (1..10), then **Save snapshot to slot**.
+Slots map to the existing `SLOT0.PS1`..`SLOT9.PS1` filenames; the frontend never
+constructs paths or invokes a core on its own thread. Selection is local to the
+launch and wraps in both directions. No other core's save-slot setting changes.
+
+A capture is retained until explicit **Release temporary snapshot**, successful
+reset or close. Capture no longer drops an existing snapshot implicitly. Save
+writes the captured point, and failed writes retain it for retry. Release frees
+only that temporary capture; persisted slot files remain. To load a file, release
+the temporary snapshot first, choose a slot, then **Load slot**. Dirty cards must
+be saved explicitly first. Successful load retains a reusable snapshot and makes
+enabled cards dirty through the existing checked restore. No card is silently
+acknowledged, overwritten, discarded or reformatted by the menu.
+
+Filesystem actions flush/check the existing card writer before dispatch. A busy
+writer, retained capture, missing/incompatible state or I/O error keeps the game
+and menu available. ENGINE/COLD or an unavailable session parks guest execution
+for checked exit. Poweroff requests block loading. EXE launches keep their prior
+non-state rows and do not expose unsupported snapshot operations. The cold menu
+and packaged SD guide explain the build/options/card-image requirement.
+
+The shared row arrays now hold 16 entries and the simple list 14. The simple
+panel shows a scrolling ten-row window plus a position indicator, keeping state
+controls above its status/footer. Rendering reads frontend metadata only and
+never dispatches worker commands from a cached-video callback. No new asset or
+shared menu renderer change is required: both generated themes use the same
+existing row contract, labels and ASCII glyphs.
+
+Strict local UBSan tests execute actual button paths through both
+menu variants: capture/save, blocked load, explicit release, successful load and
+exit. Additional cases cover all slot bounds/wraps, pending writer, failed save,
+missing/incompatible files, dirty cards, fatal load retention, poweroff refusal,
+EXE row filtering, unchanged old lifecycle cases and bounded read-only painting.
+The core import/restore gates remain unchanged; parent 31a314d's host/ARM/native
+jobs already prove real FAT16/32 import and SD load/replay. Its full firmware
+run is tracked below before selecting a newer green fallback.
+
+Next executable step: connect separate automatic suspend/resume to the checked
+worker APIs, with explicit card persistence ordering, matching cold options,
+resume indexing and failed-save/failed-close retention. Keep automatic files
+separate from manual slots; then implement Saturn and the consolidated test and
+recovery package. No automatic resume or hardware flashing is added here.
+
 ### Checked PS1 file loading after reopen/reset, ABI 8
 
 `ps1_worker_snapshot_load(slot)` and `ps1_worker_snapshot_resume()` now execute
@@ -76,12 +123,10 @@ dirty/different cards and exact RAM/pixel/PCM replay without import/restore I/O.
 Native owner/worker FAT16/32 gates additionally load manual and suspend files
 after reset and preserve the machine on missing/read/size failures.
 
-Next executable step: connect these checked save/load operations to both PS1
-menu themes, define explicit replacement/drop behavior for an existing temporary
-capture, and integrate separate automatic suspend/resume ordering with clean
-card persistence and failure retention. Then implement Saturn. Hardware tests
-remain deferred until all agreed systems and the consolidated recovery package
-are complete.
+The manual save/load/drop menu connection is implemented above. Separate
+automatic suspend/resume ordering with clean card persistence and failure
+retention remains next, followed by Saturn. Hardware tests remain deferred
+until all agreed systems and the consolidated recovery package are complete.
 
 ### Separate manual-slot and suspend storage through the firmware worker (ABI 7 stage)
 

@@ -147,8 +147,10 @@ def main():
                     "Card 1/2: Off, Use saved (raw 128 KiB CARD1.MCD/CARD2.MCD here), or explicit New.\n"
                     "Save cards writes shared card images. New replaces a prior image only on explicit save.\n"
                     "Exit refuses unsaved card changes; save/retry or explicitly discard.\n"
-                    "Menu snapshots are temporary; checked per-game manual/suspend file loading is implemented on the worker.\n"
-                    "File load requires this exact build/profile and clean matching card images; menu/automatic resume hooks follow.\n"
+                    "CD menu: Capture temporary snapshot, select State slot 1..10, then Save snapshot to slot.\n"
+                    "Release temporary snapshot before Load slot or a new capture; saved slot files remain.\n"
+                    "Save cards explicitly before loading; exact build/profile and matching card images are required.\n"
+                    "Write failure retains the snapshot for retry. Automatic suspend/resume hooks remain separate.\n"
                     "Hardware and general game compatibility remain untested.\n")
     for name, (data, ver) in cores.items():
         with open(os.path.join(a.out, "cores", name + ".blob"), "wb") as f:
