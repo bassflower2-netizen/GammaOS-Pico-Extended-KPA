@@ -9,6 +9,7 @@
 #include "ps1_cart_path.h"
 #include "ps1_cards.h"
 #include "ps1_worker.h"
+#include "ps1_resume_profile.h"
 #include "../gba/rom_archive.h"
 #include "../gba/pico_input.h"
 #include "../gba/pico_igm.h"
@@ -27,7 +28,7 @@ extern int ayaneo_brightness_pct(void),ayaneo_brightness_step(int);
 extern int ayaneo_gbc_audio_get_volume(void);
 extern void ayaneo_gbc_audio_set_volume(int),ayaneo_gbc_osd_show(int,int);
 extern void ayaneo_menu_settings_persist(void),ayaneo_settings_persist_flush(void);
-extern void ayaneo_resume_clear(void);
+extern void ayaneo_resume_clear(void),ayaneo_resume_mark(const char *);
 extern int gba_launch_state(char *),ayaneo_power_hold(int,int);
 extern void ayaneo_power_off_now(void),ayaneo_fps_tick(void);
 extern int priamry_display_wait_for_vsync(void);
@@ -43,6 +44,9 @@ static struct ps1_launch launch;
 static int requested,menu,rich_menu,selection,exit_game,fault,poweroff,dirty,card_dirty;
 static unsigned settings_age;
 static unsigned state_slot;
+/* No frames or manual state/reset mutation once automatic shutdown starts.
+ * Stages retain the fresh capture/file across write or close retries. */
+static unsigned auto_stopping,auto_stage;
 static char status[96];
 static struct igm_core igm;
 static struct igm_row rows[16];
@@ -89,7 +93,7 @@ static void cold_paint(unsigned *b,unsigned pitch,unsigned w,unsigned h)
         ayaneo_text(b,pitch,x+16,yy,2,0xffffffffu,names[i]);
         ayaneo_text(b,pitch,x+210,yy,2,0xffa0c8ffu,values[i]);
     }
-    ayaneo_text(b,pitch,x+16,y+292,1,0xffffffffu,"New cards replace saved images only when Save cards is chosen.");
+    ayaneo_text(b,pitch,x+16,y+292,1,0xffffffffu,"New cards replace saved images on Save cards or automatic CD suspend/exit.");
     ayaneo_text(b,pitch,x+16,y+320,1,0xffffffffu,"CD: capture/save a slot; load with the same build, options and saved cards.");
     ayaneo_text(b,pitch,x+16,y+352,2,0xffffffffu,"Left/Right Change   A Select   B Cancel");
 }
@@ -174,13 +178,64 @@ static void state_result(int rc)
 }
 static void bind_input(void)
 { pico_input_game(vol,GBA_CONSOLE_PS1,rom->name,&igm,-1);pico_input_hold_back(); }
+static int prepare_suspend(void)
+{
+    if(auto_stage==3)return 0;
+    if(!state_storage_ready())return PS1_BLOB_BUSY;
+    int rc=0;
+    if(!auto_stage) {
+        int cards=ps1_worker_card_dirty();if(cards<0)return cards;
+        for(unsigned k=0;k<2;k++)if((unsigned)cards&(1u<<k)) {
+            rc=ps1_worker_card_save(k);if(rc)return rc;mtk_wdt_restart();
+        }
+        cards=ps1_worker_card_dirty();if(cards)return cards<0?cards:PS1_BLOB_DIRTY;
+        /* A manually retained capture can predate the final frames/cards.
+         * Replace it only after successful card persistence, never a slot. */
+        rc=ps1_worker_snapshot_drop();if(rc)return rc;
+        rc=ps1_worker_snapshot_capture();if(rc)return rc;
+        auto_stage=1;
+    }
+    if(auto_stage==1) {
+        rc=ps1_worker_snapshot_suspend();if(rc)return rc;
+        auto_stage=2;mtk_wdt_restart();
+    }
+    if(auto_stage==2) {
+        struct ps1_resume_profile profile={launch.region,launch.fractional,launch.card_enabled};
+        rc=ps1_resume_profile_write(vol,launch.path,&profile);if(rc)return rc;
+        auto_stage=3;
+    }
+    return 0;
+}
+static int stop_failed(const char *message,int rc)
+{
+    menu=1;rich_menu=0;selection=0;
+    pico_igm_overlay(0);ayaneo_menu_audio_silence();
+    (void)ps1_worker_pause(1);state_result(rc);result(message,rc);
+    return 0;
+}
 /* Keep input/overlay teardown inside the held admission. If close refuses,
  * rebind and stay in the menu; never return to another core with a live arena. */
 static int finish(unsigned discard)
 {
+    int rc=0;
+    if(launch.cd && !discard && (!fault || auto_stopping)) {
+        auto_stopping=1;
+        if(auto_stage!=3) {
+            if(ps1_worker_pause(1))return stop_failed("Pause failed; retry exit or discard",PS1_BLOB_ENGINE);
+            menu=1;ayaneo_menu_audio_silence();
+            rc=prepare_suspend();
+            if(rc)return stop_failed("Suspend failed: retry exit or explicitly discard",rc);
+        }
+    }
+    if(discard && launch.cd) {
+        if(!state_storage_ready())return stop_failed("Writer busy; retry discard",PS1_BLOB_BUSY);
+        rc=ps1_resume_profile_clear(vol,launch.path);
+        if(rc)return stop_failed("Resume index clear failed; retry discard",rc);
+        auto_stage=0;ayaneo_resume_clear();
+    }
     pico_input_game_end();pico_igm_overlay(0);ayaneo_menu_overlay(0,0);
     persist();card_writer_flush();
-    int rc=card_writer_pending()?PS1_BLOB_BUSY:ps1_worker_end(discard);
+    rc=card_writer_pending()?PS1_BLOB_BUSY:ps1_worker_end(discard);
     if(rc) {
         if(rc!=PS1_BLOB_DIRTY) fault=1; /* partial cleanup cannot resume guest execution */
         bind_input();menu=1;rich_menu=0;selection=0;
@@ -191,6 +246,10 @@ static int finish(unsigned discard)
     }
     exit_game=1;
     if(poweroff) {
+        /* Publish the boot marker only after checked state/index writes and
+         * successful worker close. A failed close keeps its prepared stage. */
+        if(auto_stage==3 && !discard)ayaneo_resume_mark(rom->name);
+        else ayaneo_resume_clear();
         ayaneo_menu_settings_persist();card_writer_flush();ayaneo_settings_persist_flush();
         ayaneo_power_off_now();
     }
@@ -199,6 +258,9 @@ static int finish(unsigned discard)
 static int change(int i,int dir,int act)
 {
     int rc=0;
+    if((auto_stopping || poweroff) && (state_item(i) || i==LM_RESET)) {
+        note("Suspend/exit requested; state changes disabled. Retry exit or discard.");return 0;
+    }
     switch(i) {
     case LM_CARDS: if(act) {
         card_writer_flush();
@@ -301,8 +363,10 @@ static void paint(unsigned *b,unsigned pitch,unsigned w,unsigned h)
         ayaneo_text(b,pitch,x+446,yy,2,0xffa0c8ffu,value(simple[i],s));
     }
     ayaneo_text(b,pitch,x+16,y+378,1,0xffa0e0a0u,status);
-    ayaneo_text(b,pitch,x+16,y+412,1,0xffffffffu,"A Select   B Resume   Discard permanently loses unsaved card changes.");
-    if(fault || poweroff) ayaneo_text(b,pitch,x+16,y+438,1,0xffffffffu,"Choose save/exit or explicit discard. Resume is unavailable.");
+    ayaneo_text(b,pitch,x+16,y+412,1,0xffffffffu,
+        fault || poweroff || auto_stopping?"A Select   Discard permanently loses unsaved card changes.":
+        "A Select   B Resume   Discard permanently loses unsaved card changes.");
+    if(fault || poweroff || auto_stopping) ayaneo_text(b,pitch,x+16,y+438,1,0xffffffffu,"Choose save/exit or explicit discard. Resume is unavailable.");
 }
 static void open_menu(void)
 {
@@ -314,7 +378,7 @@ static void open_menu(void)
 }
 static void resume_game(void)
 {
-    if(fault || poweroff || exit_game) return;
+    if(fault || poweroff || auto_stopping || exit_game) return;
     int rc=ps1_worker_pause(0);
     if(rc) { fault=1;rich_menu=0;result("Resume failed",rc);return; }
     menu=0;pico_input_hold_back();persist();
@@ -326,19 +390,40 @@ static void session_body(void)
     memset(&launch,0,sizeof launch);launch.volume=vol;launch.path=path;
     exit_game=menu=rich_menu=selection=fault=poweroff=dirty=card_dirty=0;
     settings_age=0;status[0]=0;
-    state_slot=0;
-    /* Manual slots use the checked worker loader. Automatic resume ordering
-     * is a separate stage; never consume another core's suspend file here. */
-    (void)gba_launch_state(extension);
+    state_slot=auto_stopping=auto_stage=0;
+    int resume=gba_launch_state(extension),automatic=0;
     if(ps1_cart_path(vol,gba_sd_rom_dir(rom),rom->first_clus,rom->size,rom->ex_nofat,
                      path,sizeof path,&launch.cd)) { gba_rom_set_error(RA_ERR_START);return; }
-    if(!cold_options()) return;
+    /* Common settings decide resume-on-boot/open. B consumes the request but
+     * starts fresh through the explicit cold menu. Only our checked path index
+     * can supply launch options; no persisted card_create bit exists. */
+    if(resume && launch.cd && !HELD(pico_input_raw(),PB_B) && !strcmp(extension,"sus")) {
+        struct ps1_resume_profile profile;
+        card_writer_flush();
+        if(!card_writer_pending() && !ps1_resume_profile_read(vol,path,&profile)) {
+            launch.region=profile.region;launch.fractional=profile.fractional;
+            launch.card_enabled=profile.card_enabled;automatic=1;
+        }
+    }
+    if(!automatic && !cold_options()) return;
     gba_punch_ready=0;setup_menu();
     int rc=ps1_worker_begin(&launch);
     if(rc && ps1_worker_retained()<=0) { gba_rom_set_error(RA_ERR_START);return; }
     bind_input();ayaneo_resume_clear();
     card_dirty=ps1_worker_card_dirty();
     if(rc) { fault=1;open_menu();result("Start failed; retry exit to release session",rc); }
+    else if(automatic) {
+        rc=ps1_worker_snapshot_resume();state_result(rc);
+        if(rc) {
+            fault=1;open_menu();
+            result("Suspend load refused; exit/reopen, or hold B at launch for a fresh game",rc);
+        } else {
+            /* The restored point becomes ordinary live execution. A fresh
+             * capture at the next exit is independent of manual snapshots. */
+            rc=ps1_worker_snapshot_drop();state_result(rc);
+            if(rc) {fault=1;open_menu();result("Resume capture release failed; retry exit",rc);}
+        }
+    }
     while(!exit_game) {
         ayaneo_joypad_poll();
         unsigned raw=pico_input_raw();
@@ -381,7 +466,9 @@ static void session_body(void)
         if(dirty && ++settings_age>=75) persist();
         mtk_wdt_restart();
         if(ayaneo_power_hold(menu,1)) {
-            poweroff=1;open_menu();note("Save cards, then Power off; or explicitly discard.");
+            poweroff=1;open_menu();
+            if(launch.cd && !fault)(void)finish(0);
+            else note("Save cards, then Power off; or explicitly discard.");
         }
     }
     persist();

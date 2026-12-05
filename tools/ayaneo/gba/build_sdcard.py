@@ -145,12 +145,17 @@ def main():
                     "BIN tracks belong beside their CUE; archives, CHD and subfolders are not enabled.\n"
                     "Choose NTSC/PAL and timing before Start. No real BIOS is included or required.\n"
                     "Card 1/2: Off, Use saved (raw 128 KiB CARD1.MCD/CARD2.MCD here), or explicit New.\n"
-                    "Save cards writes shared card images. New replaces a prior image only on explicit save.\n"
-                    "Exit refuses unsaved card changes; save/retry or explicitly discard.\n"
+                    "Save cards and automatic CD exit/poweroff write shared card images; New authorizes replacement.\n"
+                    "CD exit/Power: save cards, capture current state, write SUSPEND.PS1, then publish launch options.\n"
+                    "Resume on boot/open uses those options and saved cards; hold B at launch for a fresh game.\n"
+                    "Resume requires the exact core build, media/profile and matching card images; never creates cards.\n"
+                    "Failed save/close stays paused: retry exit/poweroff or explicitly discard; state changes are blocked.\n"
+                    "Discard invalidates the automatic profile; a failed invalidation stays paused for retry.\n"
                     "CD menu: Capture temporary snapshot, select State slot 1..10, then Save snapshot to slot.\n"
                     "Release temporary snapshot before Load slot or a new capture; saved slot files remain.\n"
                     "Save cards explicitly before loading; exact build/profile and matching card images are required.\n"
-                    "Write failure retains the snapshot for retry. Automatic suspend/resume hooks remain separate.\n"
+                    "Write failure retains the snapshot for retry. Automatic suspend never writes manual slots.\n"
+                    "EXE launches have no snapshots or automatic resume. PS1 screenshot Suspend Point List is not enabled.\n"
                     "Hardware and general game compatibility remain untested.\n")
     for name, (data, ver) in cores.items():
         with open(os.path.join(a.out, "cores", name + ".blob"), "wb") as f:

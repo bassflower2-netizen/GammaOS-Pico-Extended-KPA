@@ -1,19 +1,75 @@
 # PCSX-ReARMed PS1 port: CPU, GPU, SPU, HLE, SIO/cards, MDEC, data CD and ISO boot
 
 The checked CI-green fallback is
-[`1c16639f6de8a0210a4262aa2af2c3660c2e2f54`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/1c16639f6de8a0210a4262aa2af2c3660c2e2f54).
-[Extended run 47469389156](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47469389156)
-passed every PS1 host/ARM/native manual/suspend storage, partial-write preservation,
-captured-extent, identity, owner/worker, reset and snapshot gate, the embedded
-Geolith probes, original cores, input sanitizers, both menu themes and full
-firmware. Its
-[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47469389156/artifacts/15910998827)
-contains 42,610,085 bytes (SHA-256
-`6119704376a3b28ebe7cb65326738a3cf113c61754b59e05143065ef62d74ed1`).
-Preserve this fallback while reopened-file loading completes fresh CI.
+[`fca4a0a57f5fd2b039249138bb0bbf89b38e36fb`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/fca4a0a57f5fd2b039249138bb0bbf89b38e36fb).
+[Extended run 47478013905](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47478013905)
+passed the native host/ARM/QEMU file import/replay, owner/worker and state gates,
+both-menu manual slot lifecycle, original cores, input sanitizers, both generated
+themes and full firmware. The separate Neo workflow passed too. Its
+[firmware artifact](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47478013905/artifacts/15914717801)
+contains 42,615,777 bytes (SHA-256
+`1fa0a3cddd30d13a88bca326a47fcf5ce5457be96b7bae08424a30923181490f`).
+Preserve this fallback while automatic suspend/resume completes fresh CI.
 No hardware/game compatibility result is implied.
 
 ## Production integration
+
+### Automatic CD suspend/resume, separate from manual slots
+
+Healthy CD **Exit Game** and long Power press now pause the worker, flush/check
+the background writer, save all dirty raw cards and check that they are clean.
+Only then does the frontend replace any temporary capture with the current
+machine, write the existing checked `SUSPEND.PS1`, and publish a small checked
+launch profile. The state still lives under the full media SHA and exact
+CD/region/timing/card-mask directory. Automatic operation never writes a manual
+`SLOT0.PS1`..`SLOT9.PS1` or recovery `EXPORT.PS1`.
+
+The profile is `/saves/ps1/RESUME/<eight full path-SHA components>/PROFILE.DAT`.
+Its 96-byte versioned/hashed record binds the exact canonical selected path and
+bounded NTSC/PAL, Standard/Native and enabled-card values. It cannot authorize
+new cards, choose an arbitrary state path or bypass the core's separate full
+build/media/typed-state/card-image checks. Publication uses the existing checked
+FAT copy-on-write replacement. Missing or invalid profile metadata uses the
+ordinary cold menu. This path index is not the Classic filesystem screenshot
+Suspend Point List; manual PS1 slots remain inside both in-game menus.
+
+Common Resume on Power On / Resume on Game Open settings request restoration.
+Holding B consumes the request and opens the cold menu for a fresh launch.
+A valid profile opens saved cards with `card_create=0`, restores the separate
+suspend state through the worker before any frontend guest frame, then releases
+the imported temporary capture. Failed state validation/read parks the session
+without running a fresh frame; exit/reopen to retry, or hold B at the next launch.
+EXE launches retain their earlier non-state flow and never publish a PS1 marker.
+
+Each completed shutdown stage is retained across retries. A failed card save
+keeps the old temporary capture; failed state/profile writes keep the current
+capture and ownership. No guest frames, reset or manual state changes are
+allowed after automatic shutdown begins. Retry **Exit Game/Power off**, or use
+explicit **Discard cards and exit/power off**. Discard must successfully tombstone
+the automatic profile before closing; a failed invalidation stays admitted for
+retry. Card images, suspend payload and manual files are not deleted by the
+tombstone. Discard does not roll back card writes already completed. A failed
+close keeps its completed profile stage and retries close
+without another capture or pause of partially torn-down output. The boot resume
+marker is published only after successful state/profile writes and checked
+worker close; settings/writer flushes precede physical poweroff. Normal exit
+saves the per-game profile without requesting an immediate boot back into it.
+
+Strict UBSan frontend tests execute both-menu/Power paths, all sixteen restored
+profiles, B-fresh/disabled/foreign requests, pre-frame load refusal, writer/card/
+state/index/close failures, retry retention, discard invalidation and unchanged
+manual-slot actions. Actual FAT16/32 tests exercise all profiles, selection and
+hash binding, repaired-hash invalid fields, long/path bounds, short reads,
+failed replacement preservation and checked tombstones. Required native worker
+and real-machine suspend/reopen/replay gates remain enabled without timeout or
+validation changes. Full ARM-QEMU/firmware results follow this commit's push.
+
+Next executable step: inspect those new native/firmware results and fix the first
+concrete failure; once green, start Saturn with a pinned/licensed core, bounded
+caller-owned memory and a real host/ARM boot fixture before KPA worker/menu
+integration. Keep PCE/Lynx/Neo Geo and original cores. Only after all agreed
+systems are integrated, assemble the consolidated test candidate and recovery
+instructions; hardware testing and flashing remain deferred.
 
 ### Manual CD snapshot slots in both PS1 menu variants
 
@@ -25,7 +81,7 @@ constructs paths or invokes a core on its own thread. Selection is local to the
 launch and wraps in both directions. No other core's save-slot setting changes.
 
 A capture is retained until explicit **Release temporary snapshot**, successful
-reset or close. Capture no longer drops an existing snapshot implicitly. Save
+reset, automatic suspend or close. Explicit Capture no longer drops an existing snapshot implicitly. Save
 writes the captured point, and failed writes retain it for retry. Release frees
 only that temporary capture; persisted slot files remain. To load a file, release
 the temporary snapshot first, choose a slot, then **Load slot**. Dirty cards must
@@ -36,7 +92,7 @@ acknowledged, overwritten, discarded or reformatted by the menu.
 Filesystem actions flush/check the existing card writer before dispatch. A busy
 writer, retained capture, missing/incompatible state or I/O error keeps the game
 and menu available. ENGINE/COLD or an unavailable session parks guest execution
-for checked exit. Poweroff requests block loading. EXE launches keep their prior
+for checked exit. Shutdown requests block manual state changes. EXE launches keep their prior
 non-state rows and do not expose unsupported snapshot operations. The cold menu
 and packaged SD guide explain the build/options/card-image requirement.
 
@@ -56,11 +112,9 @@ The core import/restore gates remain unchanged; parent 31a314d's host/ARM/native
 jobs already prove real FAT16/32 import and SD load/replay. Its full firmware
 run is tracked below before selecting a newer green fallback.
 
-Next executable step: connect separate automatic suspend/resume to the checked
-worker APIs, with explicit card persistence ordering, matching cold options,
-resume indexing and failed-save/failed-close retention. Keep automatic files
-separate from manual slots; then implement Saturn and the consolidated test and
-recovery package. No automatic resume or hardware flashing is added here.
+Automatic suspend/resume is connected above. The following ABI/device sections
+record earlier integration stages; their historical limitations are superseded
+by the current production sections and remaining-work list.
 
 ### Checked PS1 file loading after reopen/reset, ABI 8
 
@@ -109,7 +163,7 @@ its COLD/failed-cleanup ownership rules remain in force. A rejected file leaves
 the healthy machine available and never replaces an existing capture. Staging
 may change after successful initial preflight; the persisted source is immutable.
 Successful load retains a reusable trusted capture and invalidates the firmware
-video cache. No automatic power/resume hook or new menu flow is enabled yet.
+video cache. The frontend hooks are described above.
 Current snapshot support remains the HLE-booted CD path; EXE launching stays
 available but does not gain snapshots in this stage.
 
@@ -123,9 +177,9 @@ dirty/different cards and exact RAM/pixel/PCM replay without import/restore I/O.
 Native owner/worker FAT16/32 gates additionally load manual and suspend files
 after reset and preserve the machine on missing/read/size failures.
 
-The manual save/load/drop menu connection is implemented above. Separate
-automatic suspend/resume ordering with clean card persistence and failure
-retention remains next, followed by Saturn. Hardware tests remain deferred
+The manual save/load/drop and separate automatic suspend/resume connection with
+clean card persistence and failure retention are implemented above. Saturn is
+next after fresh CI. Hardware tests remain deferred
 until all agreed systems and the consolidated recovery package are complete.
 
 ### Separate manual-slot and suspend storage through the firmware worker (ABI 7 stage)
@@ -410,7 +464,7 @@ screen. Choose NTSC/PAL and Standard/Native fractional timing before Start.
 Each card independently offers Off, Use saved, or explicit **New (overwrite on
 save)**. An existing file defaults to Use saved; a missing/unreadable file never
 authorizes formatting. The worker validates existing raw 128 KiB cards before
-CPU boot. New creates a dirty RAM card; only **Save cards** writes/replaces
+CPU boot. New creates a dirty RAM card; **Save cards** and automatic CD exit/poweroff write/replace
 `/saves/ps1/CARD1.MCD` or `CARD2.MCD`. Both images are shared across games, as
 physical memory cards would be; choose the appropriate saved images yourself.
 No card, game ROM or real BIOS is bundled. HLE boot remains experimental.
@@ -427,16 +481,14 @@ cleanup failures cannot resume guest execution. Input/overlay teardown occurs
 before successful close releases ownership, including power-off. A failed
 start with a retained lease enters recovery instead of returning to another core.
 
-CD games expose Capture/Restore **temporary snapshot**, usable only during the
-same open session. EXE games hide those rows. This is not a manual slot or an
-automatic suspend file; Classic offers no PS1 filesystem suspend points. Stale
-launch-state requests are consumed and PS1 never writes a false resume marker.
-External state files and automatic cross-session resume remain the next step.
+CD games expose checked manual slots and separate automatic suspend/resume as
+described above. EXE games hide state rows. Classic's filesystem screenshot
+Suspend Point List remains hidden for PS1; both in-game menus expose its slots.
 
 The full workflow fetches this run's exact QEMU-tested PS1 blob, packages it as
 `/cores/pcsx-rearmed-pico.blob`, verifies it byte for byte and includes GPL,
 embedded font and zlib notices plus the pinned source inventory. The SD builder
-checks exact ABI 5/load/entry/span before replacing any output. Firmware object
+checks exact ABI 8/load/entry/span before replacing any output. Firmware object
 checks cover both new path/session files. Actual pack decoding checks Neo Geo
 and PS1 resources in both generated themes; the raw Current pack retains its
 16 MiB limit. Existing native/ARM/host, original-core and Neo checks remain.
@@ -2886,31 +2938,22 @@ ISO executable boot, cooked Mode-1 reconstruction, bounded multi-file mixed
 CUE/CDDA selection, declared later-audio pregaps and managed ROM bootstrap now
 work. Initial/combined gaps, XA Form-2 and other sector formats
 remain unsupported; general game/homebrew compatibility is unclaimed.
-State replay here uses only state just
-produced by the same backend; it is not external save-file validation, complete
-machine persistence or a cross-build state format. Native callbacks now use the
-KPA video/audio bridge on the worker; physical hardware testing is still pending.
+Version-10 typed state files now have checked same-build import/rebind and
+restore after reopened media, with full media identity and matching clean card
+images. Native host/ARM/QEMU tests cover successful replay and rejected damaged,
+wrong-media/build/options/cards, dirty-card and partial-read candidates. General
+cross-emulator or cross-build savestate compatibility is not provided. The KPA
+frontend now exposes manual slots and separate automatic CD suspend/resume
+through the reusable worker, with the persistence ordering described above.
 
-Next: verify checked framed SD export on the actual ARM-QEMU worker and full
-firmware, then implement the separately validated reopened-media state/rebind
-coordinator with card image/revision binding before PS1 manual slots and
-automatic suspend/resume persistence. Keep temporary snapshots restricted to
-the same open session; a stable content digest alone does not authorize loading
-external records. Preserve dirty-card refusal, explicit creation/discard,
-retained launch/close recovery and all original cores. Saturn follows PS1.
-External-file persistence still requires the separate media identity
-and rebind work below. Preserve the trusted coordinated load, its card-write/serial,
-CD and MDEC continuations and preflight/cold-failure checks while adding KPA
-ownership and worker services. Queued-sector/playback CD phases and further
-CPU/HW/device agreement still need coverage; canonical external-state validation
-is unclaimed. Add explicit reopened-media identity/rebind before
-claiming persistence across sessions or accepting external state files. Preserve
-the current supported/trusted in-memory load and its preflight/cold-failure tests.
-Complete PS1 validated manual/suspend persistence after the input, memory-card UI
-and both menu themes now integrated here. Neo Geo's worker/scanner/AES-MVS menus/suspend integration and all existing
-PCE/Lynx/other cores remain intact. Saturn follows PS1; then deliver the
-consolidated software test candidate with download and recovery notes. Hardware
-tests remain deferred until full software integration; no device was flashed.
+Next: inspect this push's full native/firmware jobs and address its first concrete
+failure. Once green, begin the Saturn port with pinned source/licences, bounded
+caller-owned memory and executable host/ARM fixtures, then its KPA worker,
+scanner/menu/input/video/audio and separate persistence. Preserve the existing
+PCE/Lynx/Neo Geo integration and original cores. After every agreed system has
+software integration, assemble a single test candidate with download hashes and
+recovery instructions, then pause automation for the deferred hardware tests.
+No device has been flashed and general game/hardware compatibility is unclaimed.
 
 Reproduce on Linux with the exact source revision from `upstream.json`:
 

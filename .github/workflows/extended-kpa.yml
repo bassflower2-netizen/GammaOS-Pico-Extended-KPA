@@ -149,7 +149,7 @@ jobs:
         run: bash emu/pce/test_sd_io.sh
       - name: Test Neo Geo frontend scanning and mode persistence
         run: bash cores/geolith-pico/test_frontend.sh
-      - name: Test PS1 scanner, selected path and frontend lifecycle
+      - name: Test PS1 scanner, manual slots and automatic suspend/resume on FAT16/32
         run: bash cores/pcsx-rearmed-pico/test_frontend.sh
       - name: Test all input mappings including Neo Geo and PS1
         run: bash emu/gba/pico_input_test.sh
@@ -209,6 +209,7 @@ jobs:
           test -s out/sdcard/licences/pcsx-rearmed-pico/zlib-license-and-api.h
           test -s build-k85v1_64_kpa/emu/ps1/ps1_cart_path.o
           test -s build-k85v1_64_kpa/emu/ps1/ps1_sd_run.o
+          test -s build-k85v1_64_kpa/emu/ps1/ps1_resume_profile.o
           test -d out/sdcard/roms/neo
           for mode in MVS AES; do
             test -d "out/sdcard/saves/neo/$mode"

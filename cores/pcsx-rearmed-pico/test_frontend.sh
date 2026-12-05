@@ -10,6 +10,14 @@ flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined)
 "${CC:-cc}" "${flags[@]}" -I"$work/include" -Icores/pcsx-rearmed-pico/test_headers \
   cores/pcsx-rearmed-pico/frontend_lifecycle_test.c -o "$work/lifecycle"
 timeout 30 "$work/lifecycle"
+"${CC:-cc}" "${flags[@]}" -ffunction-sections -fdata-sections \
+  cores/pcsx-rearmed-pico/resume_profile_test.c cores/pcsx-rearmed-pico/blob_hash.c \
+  emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c \
+  -Wl,--gc-sections -o "$work/resume-profile"
+for bits in 16 32; do
+  python3 cores/geolith-pico/frontend_fixture.py "$work/profile.img" "$bits"
+  timeout 30 "$work/resume-profile" "$work/profile.img"
+done
 for board in kpa other; do
   defs=();if [ "$board" = kpa ]; then defs+=(-DKONKR_KPA);fi
   "${CC:-cc}" "${flags[@]}" -Wno-unused-parameter -Wno-unused-function \

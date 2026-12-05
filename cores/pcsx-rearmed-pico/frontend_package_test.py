@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory() as work:
     assert not list((out / "saves/ps1").glob("*.MCD"))
     text = (out / "saves/ps1/README.txt").read_text()
     assert "temporary" in text and "discard" in text and "EXE/ISO/CUE" in text
+    assert "SUSPEND.PS1" in text and "hold B" in text and "never creates cards" in text
+    assert "never writes manual slots" in text and "EXE launches have no snapshots" in text
     if len(sys.argv) > 1:
         delivered = list((out / "cores").glob("*.blob"))
         assert len(delivered) == 1
