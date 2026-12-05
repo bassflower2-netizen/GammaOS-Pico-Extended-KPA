@@ -61,7 +61,7 @@ static int close_owned(void)
     YabauseDeInit();retro_deinit();
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);
     if(stats.failed&~SATURN_ARENA_OOM){failed=1;busy=0;return SATURN_ENGINE;}
-    saturn_bios_release();saturn_fat_cd_release();saturn_arena_release();admitted=busy=failed=frames=0;
+    saturn_rtc_release();saturn_bios_release();saturn_fat_cd_release();saturn_arena_release();admitted=busy=failed=frames=0;
     arena=0;arena_bytes=0;memset(&host,0,sizeof host);return 0;
 }
 int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_config *cfg)
@@ -69,7 +69,7 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
     if(admitted || busy)return SATURN_BUSY;
     if(!memory || ((uintptr_t)memory&31u) || bytes<SATURN_ENGINE_ARENA_MIN || bytes>256u*1024u*1024u ||
        bytes>UINTPTR_MAX-(uintptr_t)memory || !cfg || cfg->size!=sizeof(*cfg) || cfg->pal>1 || cfg->bootstrap>1 ||
-       (!cfg->bootstrap && !cfg->boot_rom) ||
+       (!cfg->bootstrap && !cfg->boot_rom) || cfg->rtc_unix_seconds>SATURN_RTC_MAX ||
        overlaps(memory,bytes,cfg,sizeof(*cfg)) || overlaps(memory,bytes,&host,sizeof(host)) ||
        (cfg->context && overlaps(memory,bytes,cfg->context,1)) ||
        cfg->disc || cfg->bios || (cfg->cd &&
@@ -89,6 +89,7 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
         memset(&host,0,sizeof host);return SATURN_ARGUMENT;
     }
     host.cd=0;host.boot_rom=0; /* copied selections, no borrowed metadata */
+    saturn_rtc_begin(host.rtc_unix_seconds);
     retro_set_environment(environment);retro_set_video_refresh(video);
     retro_set_audio_sample_batch(audio);retro_set_input_poll(poll);retro_set_input_state(input);retro_init();
     yabauseinit_struct init;memset(&init,0,sizeof init);
@@ -139,6 +140,7 @@ int saturn_engine_frame(void)
     if(ready())return SATURN_ENGINE;
     busy=1;int rc=YabauseExec();++frames;
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);if(rc || stats.failed || saturn_bios_fault() || saturn_fat_cd_fault())failed=1;
+    if(!failed)saturn_rtc_frame(yabsys.IsPal!=0);
     busy=0;return failed?SATURN_ENGINE:0;
 }
 int saturn_engine_end(void)

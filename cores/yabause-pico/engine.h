@@ -6,6 +6,7 @@
 #include "arena.h"
 #include "fat_cd.h"
 #include "bios.h"
+#include "rtc.h"
 #define SATURN_ENGINE_ARENA_MIN (64u*1024u*1024u)
 enum { SATURN_OK=0,SATURN_ARGUMENT=-1,SATURN_BUSY=-2,SATURN_ENGINE=-3 };
 struct saturn_engine_config {
@@ -16,6 +17,7 @@ struct saturn_engine_config {
     size_t (*audio)(void *,const int16_t *,size_t);
     const struct saturn_fat_cd *cd;
     const struct saturn_bios *boot_rom;
+    uint64_t rtc_unix_seconds;
 };
 /* Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
  * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
@@ -25,8 +27,10 @@ struct saturn_engine_config {
  * starts the actual SH-2 ROM reset vectors. Optional cd is a checked read-only
  * FAT data/audio selection, copied at begin; its volume/card stay borrowed through
  * checked close. boot_rom metadata is copied and its volume is borrowed only
- * during begin; complete ROM bytes live in the owned arena thereafter. BIOS
- * compatibility, LK services and the final overlay ABI are later stages.
+ * during begin; complete ROM bytes live in the owned arena thereafter.
+ * rtc_unix_seconds seeds the UTC SMPC clock (1970..9999); successful frames
+ * advance it at the actual PAL/NTSC rate, independent of OS time and timezone.
+ * BIOS compatibility, LK services and the final overlay ABI are later stages.
  * Failed initialization cleans up the attempted machine and releases admission.
  * An allocator ownership fault retains its span for explicit recovery; OOM
  * alone never authorizes retaining stale private backend pointers. */

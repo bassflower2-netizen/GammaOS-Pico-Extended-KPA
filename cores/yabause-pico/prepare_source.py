@@ -133,4 +133,13 @@ replace("yabause/src/scsp.c", b"ScspReset (void)\r\n{\r\n  scsp_reset();\r\n}",
 replace("yabause/src/memory.c",
         b"int LoadBios(const char *filename)\n{\n   return T123Load(BiosRom, 0x80000, 2, filename);\n}",
         b"extern int SaturnOwnedBiosLoad(const char *, void *, u32);\nint LoadBios(const char *filename)\n{\n   return SaturnOwnedBiosLoad(filename, BiosRom, 0x80000);\n}")
+# Route the selected SMPC clock through owned UTC/frame state. No native time_t
+# conversion or local timezone participates in the emulated RTC.
+replace("yabause/src/smpc.c",
+        b"   SmpcInternalVars->basetime = basetime ? basetime : time(NULL);",
+        b"   SmpcInternalVars->basetime = basetime;")
+replace("yabause/src/smpc.c",
+        b"   struct tm times;\r\n   u8 year[4];\r\n   time_t tmp;",
+        b"   u8 year[4];\r\n   extern void SaturnOwnedRtc(unsigned char *);")
+replace("yabause/src/smpc.c", b'   // write time data in OREG1-7\r\n   if (SmpcInternalVars->clocksync) {\r\n      tmp = SmpcInternalVars->basetime + ((u64)framecounter * 1001 / 60000);\r\n   } else {\r\n      tmp = time(NULL);\r\n   }\r\n#ifdef WIN32\r\n   memcpy(&times, localtime(&tmp), sizeof(times));\r\n#elif defined(_arch_dreamcast) || defined(PSP)\r\n   internal_localtime_r(&tmp, &times);\r\n#else\r\n   localtime_r(&tmp, &times);\r\n#endif\r\n   year[0] = (1900 + times.tm_year) / 1000;\r\n   year[1] = ((1900 + times.tm_year) % 1000) / 100;\r\n   year[2] = (((1900 + times.tm_year) % 1000) % 100) / 10;\r\n   year[3] = (((1900 + times.tm_year) % 1000) % 100) % 10;\r\n   SmpcRegs->OREG[1] = (year[0] << 4) | year[1];\r\n   SmpcRegs->OREG[2] = (year[2] << 4) | year[3];\r\n   SmpcRegs->OREG[3] = (times.tm_wday << 4) | (times.tm_mon + 1);\r\n   SmpcRegs->OREG[4] = ((times.tm_mday / 10) << 4) | (times.tm_mday % 10);\r\n   SmpcRegs->OREG[5] = ((times.tm_hour / 10) << 4) | (times.tm_hour % 10);\r\n   SmpcRegs->OREG[6] = ((times.tm_min / 10) << 4) | (times.tm_min % 10);\r\n   SmpcRegs->OREG[7] = ((times.tm_sec / 10) << 4) | (times.tm_sec % 10);\r\n', b"   SaturnOwnedRtc(&SmpcRegs->OREG[1]);\r\n")
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later; original SH-2 fixture, no BIOS/ROM. */
 #define _POSIX_C_SOURCE 200112L
 #include "engine.h"
+#include "yabause.h"
+#include "smpc.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,15 +15,64 @@ static void show(void *ctx,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
 }
 static size_t sound(void *ctx,const int16_t *p,size_t n)
 {assert(ctx==&videos&&p&&n&&n<=4096);audios+=(unsigned)n;return n;}
+static void calendar_tests(void)
+{
+    static const struct {uint64_t seconds;uint8_t bytes[7];} cases[]={
+        {0,{0x19,0x70,0x41,0x01,0,0,0}},
+        {951868799,{0x20,0x00,0x22,0x29,0x23,0x59,0x59}},
+        {951868800,{0x20,0x00,0x33,0x01,0,0,0}},
+        {4107542399ULL,{0x21,0x00,0x02,0x28,0x23,0x59,0x59}},
+        {4107542400ULL,{0x21,0x00,0x13,0x01,0,0,0}},
+        {253402300799ULL,{0x99,0x99,0x5c,0x31,0x23,0x59,0x59}}
+    };
+    uint8_t out[7],expected[7];
+    for(unsigned i=0;i<sizeof cases/sizeof(*cases);i++) {
+        assert(!saturn_rtc_encode(cases[i].seconds,out));assert(!memcmp(out,cases[i].bytes,7));
+    }
+    memset(out,0xa5,7);assert(saturn_rtc_encode(SATURN_RTC_MAX+1,out)==-1);
+    for(unsigned i=0;i<7;i++)assert(out[i]==0xa5);
+    assert(saturn_rtc_encode(0,0)==-1);
+    for(unsigned pal=0;pal<2;pal++) {
+        saturn_rtc_begin(951868799);
+        unsigned frames=pal?50:60;
+        for(unsigned i=1;i<frames;i++)saturn_rtc_frame(pal);
+        SaturnOwnedRtc(out);assert(!memcmp(out,cases[1].bytes,7));
+        saturn_rtc_frame(pal);SaturnOwnedRtc(out);assert(!memcmp(out,cases[2].bytes,7));
+    }
+    saturn_rtc_begin(0);
+    for(unsigned i=0;i<60000;i++)saturn_rtc_frame(0);
+    assert(!saturn_rtc_encode(1001,expected));SaturnOwnedRtc(out);assert(!memcmp(out,expected,7));
+    /* Changing video format retains the common fractional second. */
+    saturn_rtc_begin(0);for(unsigned i=0;i<30;i++)saturn_rtc_frame(0);
+    for(unsigned i=0;i<25;i++)saturn_rtc_frame(1);
+    assert(!saturn_rtc_encode(1,expected));SaturnOwnedRtc(out);assert(!memcmp(out,expected,7));
+    saturn_rtc_begin(SATURN_RTC_MAX);for(unsigned i=0;i<120;i++)saturn_rtc_frame(0);
+    SaturnOwnedRtc(out);assert(!memcmp(out,cases[5].bytes,7));
+    saturn_rtc_release();SaturnOwnedRtc(out);assert(!memcmp(out,cases[0].bytes,7));
+    puts("Saturn owned UTC calendar leap/century/9999 bounds, PAL50/NTSC60000-1001 cadence, format switch and release passed");
+}
+static void rtc_status(uint64_t expected_seconds)
+{
+    uint8_t expected[7];assert(!saturn_rtc_encode(expected_seconds,expected));
+    SmpcWriteByte(MSH2,0x01,1);SmpcWriteByte(MSH2,0x03,0);
+    SmpcWriteByte(MSH2,0x1f,0x10);SmpcExec(100000);
+    assert(SmpcRegs->OREG[31]==0x10);
+    assert(!memcmp(&SmpcRegs->OREG[1],expected,7));
+}
 int main(void)
 {
+    calendar_tests();
     const size_t bytes=SATURN_ENGINE_ARENA_MIN;
     unsigned char *storage;assert(!posix_memalign((void **)&storage,32,bytes+64));
     unsigned char *memory=storage+32;
     for(unsigned profile=0;profile<4;profile++) {
         memset(storage,0xa5,32);memset(memory+bytes,0x5a,32);
         struct saturn_engine_config config={.size=sizeof config,.pal=profile&1u,.bootstrap=1,
-            .context=&videos,.video=show,.audio=sound};
+            .context=&videos,.video=show,.audio=sound,
+            .rtc_unix_seconds=profile<2?951868799ULL:4107542399ULL};
+        uint64_t epoch=config.rtc_unix_seconds;config.rtc_unix_seconds=SATURN_RTC_MAX+1;
+        assert(saturn_engine_begin(memory,bytes,&config)==SATURN_ARGUMENT&&!saturn_engine_retained());
+        config.rtc_unix_seconds=epoch;
         config.pal=2;assert(saturn_engine_begin(memory,bytes,&config)==SATURN_ARGUMENT&&!saturn_engine_retained());
         config.pal=profile&1u;
         config.bootstrap=0;assert(saturn_engine_begin(memory,bytes,&config)==SATURN_ARGUMENT);
@@ -31,6 +82,7 @@ int main(void)
         assert(saturn_engine_begin(memory+1,bytes-1,&config)==SATURN_ARGUMENT);
         assert(!saturn_engine_begin(memory,bytes,&config));assert(saturn_engine_retained());
         assert(saturn_engine_begin(memory,bytes,&config)==SATURN_BUSY);
+        rtc_status(epoch);
         /* mov.l @(3,PC),r1; mov #0,r0; add #1,r0; mov.l r0,@r1;
          * bra add; nop; padding; 0x06008000. Delay slot included. */
         uint8_t program[]={0xd1,0x03,0xe0,0x00,0x70,0x01,0x21,0x02,0xaf,0xfc,0x00,0x09,
@@ -42,8 +94,10 @@ int main(void)
         program[19]=4;
         assert(!saturn_engine_bootstrap(1,program,sizeof program,0x06002000u,0x06002000u));
         uint32_t previous[2]={0};unsigned first_video=videos,first_audio=audios;
-        for(unsigned frame=0;frame<3;frame++) {
+        unsigned frame_count=config.pal?50:60;
+        for(unsigned frame=0;frame<frame_count;frame++) {
             assert(!saturn_engine_frame());
+            rtc_status(epoch+(uint64_t)(frame+1u)*(config.pal?1200u:1001u)/60000u);
             for(unsigned cpu=0;cpu<2;cpu++) {
                 uint32_t n=0;assert(!saturn_engine_read32(0x06008000u+cpu*4u,&n));
                 if(n<=previous[cpu])fprintf(stderr,"profile=%u frame=%u cpu=%u value=%u old=%u\n",profile,frame,cpu,n,previous[cpu]);
@@ -62,7 +116,9 @@ int main(void)
             profile&1u,previous[0],previous[1],videos-first_video,audios-first_audio,stats.used);
         assert(!saturn_engine_end()&&!saturn_engine_retained());
         assert(saturn_engine_frame()==SATURN_ENGINE);
+        uint8_t reset[7],zero[7];SaturnOwnedRtc(reset);assert(!saturn_rtc_encode(0,zero)&&!memcmp(reset,zero,7));
         for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     }
+    puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     free(storage);return 0;
 }

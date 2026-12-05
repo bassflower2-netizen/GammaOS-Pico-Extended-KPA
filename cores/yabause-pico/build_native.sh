@@ -25,7 +25,7 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
-for source in cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+for source in cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
   "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"
@@ -39,6 +39,16 @@ make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
   HAVE_SSE=0 HAVE_THREADS=0 HAVE_MUSASHI=1 ENABLE_CHD=0 ENABLE_ZLIB=0 \
   FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 \
   TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} -lm -fsanitize=undefined ${supportlibs[*]}"
+"$nmtool" --undefined-only "$work/source/yabause/src/smpc.c.o" > "$out/smpc-imports.txt"
+python3 - "$out/smpc-imports.txt" <<'PY'
+from pathlib import Path
+import sys
+names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
+assert 'SaturnOwnedRtc' in names, 'SMPC must consume the owned RTC'
+forbidden = {'time','time64','__time64','localtime','localtime_r','__localtime64_r','gmtime','gmtime_r','gettimeofday','clock_gettime'}
+assert not (names & forbidden), f'SMPC still imports native RTC services: {names & forbidden}'
+print('Saturn actual SMPC object consumes owned RTC without native time/calendar imports')
+PY
 "$nmtool" -D --undefined-only "$out/yabause-native-NOT-FOR-FLASHING.so" > "$out/imports.txt"
 python3 - "$out/imports.txt" <<'PY'
 from pathlib import Path

@@ -42,8 +42,8 @@ prepared source tree, and makes the private `SH2BreakNow` header helper inline s
 compile with `-Wall -Wextra -Werror` without relaxing warnings. The reopen
 regression fails before the renderer fix and passes after it.
 
-The host baseline executes both CPUs, three video frames and 2,205 NTSC / 2,646
-PAL stereo frames per open. The actual engine's lifetime allocation is about
+The host baseline executes both CPUs, 50 PAL / 60 NTSC frames per open, with actual stereo PCM
+and SMPC clock progression. The actual engine's lifetime allocation is about
 23.4 MB, including all normal initialization allocation/replacement overhead,
 inside the tested minimum 64 MiB span. This measures the synthetic bring-up
 fixture, not general game memory needs, performance or compatibility.
@@ -87,7 +87,7 @@ the deliberately quarantined ownership-fault case. Existing dual-CPU/render/
 audio and guarded-span tests remain intact. Both probes now stop on any UBSan
 error; the original checks/timeouts remain and a separate 120-second failure
 matrix is added. These gates passed host/ARM/QEMU and complete firmware at the
-39603e6 fallback below; they remain required alongside the new media/BIOS tests.
+95441fb fallback below; they remain required alongside the new media/BIOS tests.
 
 ## Read-only FAT CD controller integration
 
@@ -201,23 +201,50 @@ existing timeouts. Successful original-fixture execution does not establish
 commercial BIOS/game compatibility. LK services, the executable overlay and
 the Saturn launcher remain outstanding.
 
+## Owned UTC SMPC clock
+
+The caller now seeds `engine_config.rtc_unix_seconds` with an unsigned UTC Unix
+second from 1970-01-01 through 9999-12-31 (zero means the Unix epoch). Oversized
+values reject before admission. `rtc.c` performs Gregorian calendar and seven-byte
+SMPC BCD encoding without `time_t`, libc timezone, DST, allocation or host-clock
+reads. The checked SMPC patch routes the actual INTBACK status command to this
+owned state and removes its `time`/`localtime_r` path. It preserves unrelated
+status/peripheral behavior and the unused native movie override.
+
+Each successful full-machine frame advances the clock by 1/50 second for PAL
+or 1001/60000 second for NTSC, using the actual video format. A common fractional
+unit retains the remainder across format changes; paused/rejected/failed calls
+add no time. The last second of 9999 saturates. Checked close and failed-start
+cleanup clear this state; each open receives its own seed. Native scheduling
+`YabauseGetTicks` and other frontend OS services still need LK replacements.
+This does not implement a battery-backed RTC writer or the final overlay ABI.
+
+The mandatory native engine gate verifies fixed calendar bytes for epoch,
+2000 leap day, the non-leap 2100 century and the last representable second,
+output preservation, 60,000 NTSC frames equaling 1001 seconds, fractional PAL/NTSC
+switching and saturation. Real SMPC INTBACK commands verify the response register
+bytes before and after each of 50 PAL / 60 NTSC executed frames at leap/century
+rollovers, while both SH-2 loops, software video, audio, arena guards and callback
+reentry remain required. Reopens must reset the seed and release clears the RTC.
+The existing BIOS, CDDA and all 540 allocation-failure cases remain required.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`39603e63c905f2e5889ba2d18ad7658f0bf2aa87`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/39603e63c905f2e5889ba2d18ad7658f0bf2aa87),
-with [Extended run 47538656715](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47538656715)
-and [Neo run 47538656658](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47538656658).
-The fresh logs passed Saturn host/ARM/QEMU FAT CD, all 16 CUE/CDDA profiles and 324 allocation failures,
-PS1 host/ARM/native, Neo,
-original cores, both menu packs and full KPA firmware. Its complete firmware
-artifact has 42,618,413 bytes and SHA-256
-`12edcdfdf739c988632eeb18b15964b54a70dcc72ee9b3580ed0a1077ab95933`.
-Preserve it while the new BIOS/reset-vector gates finish fresh CI. The earlier 4b971402
-ARM32 libubsan/libatomic repair and every original firmware gate are preserved.
+[`95441fb0a79f918f1785f085e3f23fc299402ede`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/95441fb0a79f918f1785f085e3f23fc299402ede),
+with [Extended run 47555356033](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47555356033)
+and [Neo run 47555356016](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47555356016).
+The fresh logs passed Saturn host/ARM/QEMU FAT CD, all 16 CUE/CDDA and 16 BIOS
+profiles and 540 allocation failures per architecture, PS1 host/ARM/native,
+Neo, original cores, both menu packs and full KPA firmware. Its complete firmware
+artifact has 42,618,415 bytes and SHA-256
+`90411f3013743bc8e66fadd0176f71e9810664801e57a02a24b89dca532f300d`.
+Preserve it while the new SMPC RTC gates finish fresh CI. The earlier ARM32
+libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU BIOS/reset-vector and firmware logs and fix the first
-concrete failure. Replace the remaining native
-file/time services with LK callbacks and verify a freestanding import allowlist. Only then connect the
+Next: inspect actual host/ARM/QEMU SMPC RTC and firmware logs and fix the first
+concrete failure. Replace native host scheduling ticks and the remaining frontend
+file services with LK callbacks and verify a freestanding import allowlist. Only then connect the
 executable overlay, common KPA admission and guarded persistent worker, hardware
 input/AV, scanner, both menus, reset and separate manual/automatic persistence.
 Saturn is not yet a playable KPA menu system. Hardware tests, the consolidated
