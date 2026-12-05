@@ -8,6 +8,7 @@
 #include "memory.h"
 #include "vidsoft.h"
 #include "scsp.h"
+#include "vdp2.h"
 #include "libretro.h"
 #include <string.h>
 static struct saturn_engine_config host;
@@ -48,7 +49,7 @@ static int ready(void)
 {
     if(!admitted || failed)return SATURN_ENGINE;
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);
-    if(stats.failed || saturn_bios_fault() || saturn_fat_cd_fault()){failed=1;return SATURN_ENGINE;}
+    if(stats.failed || saturn_bios_fault() || saturn_fat_cd_fault() || saturn_ticks_fault()){failed=1;return SATURN_ENGINE;}
     return 0;
 }
 /* No threads or native I/O handles exist in the admitted bootstrap profile.
@@ -61,7 +62,7 @@ static int close_owned(void)
     YabauseDeInit();retro_deinit();
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);
     if(stats.failed&~SATURN_ARENA_OOM){failed=1;busy=0;return SATURN_ENGINE;}
-    saturn_rtc_release();saturn_bios_release();saturn_fat_cd_release();saturn_arena_release();admitted=busy=failed=frames=0;
+    saturn_ticks_release();saturn_rtc_release();saturn_bios_release();saturn_fat_cd_release();saturn_arena_release();admitted=busy=failed=frames=0;
     arena=0;arena_bytes=0;memset(&host,0,sizeof host);return 0;
 }
 int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_config *cfg)
@@ -90,6 +91,12 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
     }
     host.cd=0;host.boot_rom=0; /* copied selections, no borrowed metadata */
     saturn_rtc_begin(host.rtc_unix_seconds);
+    saturn_ticks_bind(host.context,host.monotonic_us);
+    if(saturn_ticks_sample()) {
+        /* No backend initialization has happened: release only our services. */
+        saturn_ticks_release();saturn_rtc_release();saturn_bios_release();saturn_fat_cd_release();saturn_arena_release();
+        admitted=busy=0;arena=0;arena_bytes=0;memset(&host,0,sizeof host);return SATURN_ENGINE;
+    }
     retro_set_environment(environment);retro_set_video_refresh(video);
     retro_set_audio_sample_batch(audio);retro_set_input_poll(poll);retro_set_input_state(input);retro_init();
     yabauseinit_struct init;memset(&init,0,sizeof init);
@@ -101,13 +108,16 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
     init.biospath=saturn_bios_present()?SATURN_BIOS_TOKEN:0;init.cdpath=host.disc;
     init.skip_load=(int)host.bootstrap;
     int rc=YabauseInit(&init);
+    /* Pacing belongs to the caller; native spin-waits cannot consume a
+     * frame-entry clock snapshot. Disable both paths on every admission. */
+    DisableAutoFrameSkip();SpeedThrottleDisable();
     /* skip_load intentionally returns before upstream's final renderer policy. */
     if(!rc && host.bootstrap) {
         VIDSoftSetVdp1ThreadEnable(0);VIDSoftSetNumLayerThreads(0);VIDSoftSetNumPriorityThreads(0);
         scsp_set_use_new(0);
     }
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);
-    if(rc || stats.failed || failed || saturn_bios_fault() || saturn_fat_cd_fault()) {
+    if(rc || stats.failed || failed || saturn_bios_fault() || saturn_fat_cd_fault() || saturn_ticks_fault()) {
         failed=1;(void)close_owned();return SATURN_ENGINE;
     }
     busy=0;return 0;
@@ -138,9 +148,12 @@ int saturn_engine_frame(void)
 {
     if(busy)return SATURN_BUSY;
     if(ready())return SATURN_ENGINE;
-    busy=1;int rc=YabauseExec();++frames;
+    busy=1;
+    if(saturn_ticks_sample()){failed=1;busy=0;return SATURN_ENGINE;}
+    DisableAutoFrameSkip();SpeedThrottleDisable();
+    int rc=YabauseExec();++frames;
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);if(rc || stats.failed || saturn_bios_fault() || saturn_fat_cd_fault())failed=1;
-    if(!failed)saturn_rtc_frame(yabsys.IsPal!=0);
+    if(!failed){saturn_rtc_frame(yabsys.IsPal!=0);saturn_ticks_frame(yabsys.IsPal!=0);}
     busy=0;return failed?SATURN_ENGINE:0;
 }
 int saturn_engine_end(void)

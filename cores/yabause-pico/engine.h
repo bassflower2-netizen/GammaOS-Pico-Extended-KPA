@@ -7,6 +7,7 @@
 #include "fat_cd.h"
 #include "bios.h"
 #include "rtc.h"
+#include "ticks.h"
 #define SATURN_ENGINE_ARENA_MIN (64u*1024u*1024u)
 enum { SATURN_OK=0,SATURN_ARGUMENT=-1,SATURN_BUSY=-2,SATURN_ENGINE=-3 };
 struct saturn_engine_config {
@@ -18,6 +19,7 @@ struct saturn_engine_config {
     const struct saturn_fat_cd *cd;
     const struct saturn_bios *boot_rom;
     uint64_t rtc_unix_seconds;
+    int (*monotonic_us)(void *,uint64_t *);
 };
 /* Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
  * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
@@ -30,6 +32,9 @@ struct saturn_engine_config {
  * during begin; complete ROM bytes live in the owned arena thereafter.
  * rtc_unix_seconds seeds the UTC SMPC clock (1970..9999); successful frames
  * advance it at the actual PAL/NTSC rate, independent of OS time and timezone.
+ * Optional monotonic_us uses context and is sampled at guarded begin/frame
+ * entry; zero return publishes microseconds. NULL selects exact virtual time.
+ * Failed/backward samples park frames until close. Pacing belongs to caller.
  * BIOS compatibility, LK services and the final overlay ABI are later stages.
  * Failed initialization cleans up the attempted machine and releases admission.
  * An allocator ownership fault retains its span for explicit recovery; OOM

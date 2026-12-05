@@ -3,6 +3,7 @@
 #include "engine.h"
 #include "yabause.h"
 #include "smpc.h"
+#include "vdp2.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,6 +60,53 @@ static void rtc_status(uint64_t expected_seconds)
     assert(SmpcRegs->OREG[31]==0x10);
     assert(!memcmp(&SmpcRegs->OREG[1],expected,7));
 }
+struct tick_source {uint64_t value;unsigned reads,av;int fail;};
+static int read_ticks(void *context,uint64_t *out)
+{
+    struct tick_source *s=context;++s->reads;
+    assert(saturn_engine_frame()==SATURN_BUSY&&saturn_engine_end()==SATURN_BUSY);
+    if(s->fail)return -1;
+    *out=s->value;return 0;
+}
+static void tick_video(void *context,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
+{struct tick_source *s=context;assert(p&&w&&h&&pitch);++s->av;}
+static size_t tick_audio(void *context,const int16_t *p,size_t n)
+{struct tick_source *s=context;assert(p&&n);++s->av;return n;}
+static void tick_tests(void *memory,size_t bytes)
+{
+    const uint8_t loop[]={0xd1,0x03,0xe0,0x00,0x70,0x01,0x21,0x02,0xaf,0xfc,0x00,0x09,
+        0x00,0x09,0x00,0x09,0x06,0x00,0x80,0x00};
+    for(unsigned pal=0;pal<2;pal++)for(unsigned fault=0;fault<2;fault++) {
+        struct tick_source source={.value=UINT64_MAX-1};
+        struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=pal,
+            .context=&source,.video=tick_video,.audio=tick_audio,.monotonic_us=read_ticks};
+        source.fail=1;
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ENGINE&&!saturn_engine_retained());
+        assert(source.reads==1&&!source.av&&SaturnOwnedTicks()==0);
+        source.fail=0;assert(!saturn_engine_begin(memory,bytes,&cfg));
+        assert(yabsys.tickfreq==1000000&&YabauseGetTicks()==UINT64_MAX-1&&source.reads==2);
+        assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+        /* Even stale native frontend pacing flags cannot spin on this snapshot. */
+        EnableAutoFrameSkip();SpeedThrottleEnable();
+        assert(!saturn_engine_frame()&&source.reads==3&&source.av);
+        assert(YabauseGetTicks()==UINT64_MAX-1&&source.reads==3); /* getter is pure */
+        source.value=UINT64_MAX;assert(!saturn_engine_frame()&&source.reads==4);
+        assert(YabauseGetTicks()==UINT64_MAX);
+        uint32_t before=0,after=0;assert(!saturn_engine_read32(0x06008000u,&before)&&before);
+        unsigned av=source.av;source.value=0;source.fail=(int)fault;
+        assert(saturn_engine_frame()==SATURN_ENGINE&&source.reads==5&&source.av==av);
+        /* The guest did not execute on a failed/backward sample. */
+        after=MappedMemoryReadLongNocache(MSH2,0x06008000u);assert(after==before);
+        assert(YabauseGetTicks()==UINT64_MAX&&source.reads==5);
+        assert(saturn_engine_frame()==SATURN_ENGINE&&source.reads==5&&source.av==av);
+        assert(!saturn_engine_end()&&!saturn_engine_retained()&&SaturnOwnedTicks()==0);
+        source.fail=0;source.value=17;
+        assert(!saturn_engine_begin(memory,bytes,&cfg)&&YabauseGetTicks()==17);
+        assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+        assert(!saturn_engine_frame()&&!saturn_engine_end());
+    }
+    puts("Saturn real scheduler owned microsecond callback, 64-bit/equal samples, reentry refusal, failed/backward no-guest/no-AV park, pacing isolation and reopen passed");
+}
 int main(void)
 {
     calendar_tests();
@@ -83,6 +131,7 @@ int main(void)
         assert(!saturn_engine_begin(memory,bytes,&config));assert(saturn_engine_retained());
         assert(saturn_engine_begin(memory,bytes,&config)==SATURN_BUSY);
         rtc_status(epoch);
+        assert(yabsys.tickfreq==1000000&&YabauseGetTicks()==0);
         /* mov.l @(3,PC),r1; mov #0,r0; add #1,r0; mov.l r0,@r1;
          * bra add; nop; padding; 0x06008000. Delay slot included. */
         uint8_t program[]={0xd1,0x03,0xe0,0x00,0x70,0x01,0x21,0x02,0xaf,0xfc,0x00,0x09,
@@ -97,6 +146,7 @@ int main(void)
         unsigned frame_count=config.pal?50:60;
         for(unsigned frame=0;frame<frame_count;frame++) {
             assert(!saturn_engine_frame());
+            assert(YabauseGetTicks()==(uint64_t)(frame+1u)*(config.pal?20000u:1001000u)/(config.pal?1u:60u));
             rtc_status(epoch+(uint64_t)(frame+1u)*(config.pal?1200u:1001u)/60000u);
             for(unsigned cpu=0;cpu<2;cpu++) {
                 uint32_t n=0;assert(!saturn_engine_read32(0x06008000u+cpu*4u,&n));
@@ -119,6 +169,7 @@ int main(void)
         uint8_t reset[7],zero[7];SaturnOwnedRtc(reset);assert(!saturn_rtc_encode(0,zero)&&!memcmp(reset,zero,7));
         for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     }
+    tick_tests(memory,bytes);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     free(storage);return 0;
 }

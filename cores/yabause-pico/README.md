@@ -87,7 +87,7 @@ the deliberately quarantined ownership-fault case. Existing dual-CPU/render/
 audio and guarded-span tests remain intact. Both probes now stop on any UBSan
 error; the original checks/timeouts remain and a separate 120-second failure
 matrix is added. These gates passed host/ARM/QEMU and complete firmware at the
-95441fb fallback below; they remain required alongside the new media/BIOS tests.
+05668e2 fallback below; they remain required alongside the new media/BIOS tests.
 
 ## Read-only FAT CD controller integration
 
@@ -215,8 +215,8 @@ Each successful full-machine frame advances the clock by 1/50 second for PAL
 or 1001/60000 second for NTSC, using the actual video format. A common fractional
 unit retains the remainder across format changes; paused/rejected/failed calls
 add no time. The last second of 9999 saturates. Checked close and failed-start
-cleanup clear this state; each open receives its own seed. Native scheduling
-`YabauseGetTicks` and other frontend OS services still need LK replacements.
+cleanup clear this state; each open receives its own seed. The scheduler snapshot service below replaces native `YabauseGetTicks`; other
+frontend OS services still need LK replacements.
 This does not implement a battery-backed RTC writer or the final overlay ABI.
 
 The mandatory native engine gate verifies fixed calendar bytes for epoch,
@@ -228,23 +228,57 @@ rollovers, while both SH-2 loops, software video, audio, arena guards and callba
 reentry remain required. Reopens must reset the seed and release clears the RTC.
 The existing BIOS, CDDA and all 540 allocation-failure cases remain required.
 
+## Guarded monotonic scheduler service
+
+`engine_config.monotonic_us` optionally supplies microseconds through the engine
+context. It returns zero and writes a full unsigned 64-bit sample. The engine
+samples once at guarded begin and once before each requested frame. Reentrant
+frame/end commands refuse while the callback runs. The real `YabauseGetTicks`
+now reads the cached owned sample without invoking the host, and the prepared
+scheduler uses an explicit 1,000,000 Hz frequency on host and ARM32. Object-level
+import checks require this binding and reject native clock imports in the actual
+scheduler object, alongside the prior SMPC calendar import gate.
+
+Equal samples are valid; callback errors and backward samples latch a fault.
+A failed first sample releases services before backend initialization. A failed
+frame-entry sample executes no guest instructions and emits no AV; further
+frames park until checked close. Close drops the callback/context and a fresh
+open may start at an unrelated lower timestamp. The callback remains borrowed
+only through checked close, including any ownership-fault quarantine.
+
+NULL selects virtual microseconds starting at zero. Successful machine frames
+advance by exactly 20,000 us PAL or 1001000/60 us NTSC; thirds of a microsecond
+retain the fraction across format changes and addition saturates. This clock is
+separate from the guest UTC RTC. Caller pacing owns the execution cadence:
+engine admission and frame entry disable native automatic frame skipping and
+speed-throttle flags so those backend spin loops cannot wait on a cached sample.
+This changes the native Saturn port only; no existing KPA core gate is disabled.
+
+The required engine gate checks the actual scheduler getter/frequency through
+50 PAL/60 NTSC full-machine frames. Additional real-engine profiles exercise
+callback reentry, first-sample failure, values above 32 bits through UINT64_MAX,
+equal samples, pure getters, failed/backward frame samples with unchanged guest
+RAM and AV counts, fault parking, deliberate stale pacing flags and immediate
+reopen at a lower epoch. All previous SMPC/BIOS/CDDA and 540 allocation-failure
+cases remain required. Native frontend file services still require removal
+before a freestanding LK overlay and KPA worker can be integrated.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`95441fb0a79f918f1785f085e3f23fc299402ede`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/95441fb0a79f918f1785f085e3f23fc299402ede),
-with [Extended run 47555356033](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47555356033)
-and [Neo run 47555356016](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47555356016).
+[`05668e2f080be1cdb88a326109c2fa37d1bf4688`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/05668e2f080be1cdb88a326109c2fa37d1bf4688),
+with [Extended run 47561255942](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47561255942)
+and [Neo run 47561255929](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47561255929).
 The fresh logs passed Saturn host/ARM/QEMU FAT CD, all 16 CUE/CDDA and 16 BIOS
-profiles and 540 allocation failures per architecture, PS1 host/ARM/native,
+profiles and 540 allocation failures per architecture, real SMPC UTC/PAL/NTSC checks, PS1 host/ARM/native,
 Neo, original cores, both menu packs and full KPA firmware. Its complete firmware
-artifact has 42,618,415 bytes and SHA-256
-`90411f3013743bc8e66fadd0176f71e9810664801e57a02a24b89dca532f300d`.
-Preserve it while the new SMPC RTC gates finish fresh CI. The earlier ARM32
+artifact has 42,618,420 bytes and SHA-256
+`d7fc5fa78d295b86f9313a13e395e2ab676ce497c19315f9cff186774d4e40b5`.
+Preserve it while the new monotonic scheduler gates finish fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU SMPC RTC and firmware logs and fix the first
-concrete failure. Replace native host scheduling ticks and the remaining frontend
-file services with LK callbacks and verify a freestanding import allowlist. Only then connect the
+Next: inspect actual host/ARM/QEMU monotonic scheduler and firmware logs and fix the first
+concrete failure. Remove the unused native frontend file services and supply LK callbacks and verify a freestanding import allowlist. Only then connect the
 executable overlay, common KPA admission and guarded persistent worker, hardware
 input/AV, scanner, both menus, reset and separate manual/automatic persistence.
 Saturn is not yet a playable KPA menu system. Hardware tests, the consolidated
