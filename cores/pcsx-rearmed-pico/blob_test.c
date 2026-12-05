@@ -562,7 +562,13 @@ static void import_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct
         put32(copy+112+7*16+12,fixture_crc(copy+io_at,io_bytes));
         put32(copy+24,0);put32(copy+24,fixture_crc(copy,256));
         uint32_t candidate_bytes=0;assert(!ps1_state_file_pack(mutant,capacity,&id,copy,used,&candidate_bytes));
-        assert(!api->snapshot_import(mutant,candidate_bytes,record,r->snapshot_min,work,r->snapshot_work,&imported));
+        int import_rc=api->snapshot_import(mutant,candidate_bytes,record,r->snapshot_min,work,r->snapshot_work,&imported);
+        if(import_rc) {
+            int original_rc=api->snapshot_import(image,bytes,record,r->snapshot_min,work,r->snapshot_work,&imported);
+            fprintf(stderr,"PS1 reopened import rejected: counter-rebased=%d original=%d PAL=%u cards=%u bytes=%u\n",
+                import_rc,original_rc,pal,cards,candidate_bytes);
+        }
+        assert(!import_rc);
         assert(!ps1_state_file_check(mutant,candidate_bytes,&id,used));
         assert(word(record+io_at+offsetof(PcsxNativeIoState,revisions))!=0xfffffffeu);
         assert(imported==used&&memcmp(record+32,image+PS1_STATE_FILE_HEADER+32,64));
