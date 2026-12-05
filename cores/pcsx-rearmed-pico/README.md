@@ -27,6 +27,14 @@ filesystem reads. Missing, truncated, oversized or partially read files never
 reach the machine. The session checks the full envelope again before import.
 SD reads use bounded 32 KiB intervals and the existing output-free watchdog
 heartbeat, with both session/worker reentry guards held throughout.
+Cold open drains the HLE bootstrap's queued complete GPU commands through the
+normal parked renderer before publishing the session. The explicit-present
+gate remains off, so this emits no frontend AV or guest frame. Import and
+restore retain their existing quiescent-GPU checks. This fixes the immediate
+reopened-import BUSY result observed in runs
+[47475857534](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47475857534)
+and [47476281407](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47476281407);
+the success/rejection/replay assertions remain enabled.
 
 ABI 8 appends `snapshot_import` (72-byte ARM32 table). It verifies the actual
 object/source build, complete-media identity, exact launch options, header/body

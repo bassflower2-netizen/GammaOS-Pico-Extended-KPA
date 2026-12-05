@@ -508,7 +508,9 @@ static void import_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct
         cm.card_enabled=cm.card_create=cards?3:0;
         const struct ps1_blob_memory *mem=cards?&cm:m;
         const char *path=pal?"/roms/ps1/MODE2.BIN":"/roms/ps1/BOOT.CUE";
+        struct output_trace cold_trace=trace;
         assert(!api->open_cd(v,path,mem,av,pal,pal));
+        assert(!memcmp(&cold_trace,&trace,sizeof trace));
         if(cards)assert(!api->card_save(0)&&!api->card_save(1));
         for(unsigned i=0;i<3;i++)assert(!api->frame(0x4018,0x2020));
         uint32_t used=0,bytes=0;assert(!api->snapshot_capture(record,r->snapshot_min,work,r->snapshot_work,&used));
@@ -520,7 +522,9 @@ static void import_tests(fat_vol *v,const struct ps1_blob_memory *m,const struct
         if(cards)memcpy(cards_image,cm.card_work,r->card_work);
         assert(!api->close(0));cm.card_create=0;
         const char *reopened=pal?path:"/roms/ps1/BOOT.ISO";
+        cold_trace=trace;
         assert(!api->open_cd(v,reopened,mem,av,pal,pal));
+        assert(!memcmp(&cold_trace,&trace,sizeof trace));
         memcpy(before,m->cpu,r->cpu);struct output_trace quiet=trace;
         unsigned old_reads=reads,old_writes=writes;uint32_t imported=0xabcdef01u;
         memset(record,0xa5,r->snapshot_min);

@@ -212,6 +212,14 @@ static int32_t open_owned(void *volume, const char *path, const struct ps1_blob_
         }
     } else if (!rc) rc=pcsx_pico_load_exe(&file);
     psxRegs.stop=1;
+    /* HLE bootstrap queues complete GPU commands before the first guest
+     * frame. Drain them through the normal parked renderer before publishing
+     * a cold session, so immediate import/restore sees a quiescent GPU. The
+     * explicit-present gate stays off: no frontend AV callback is emitted. */
+    if(!rc && !pcsx_pico_gpu_snapshot_ready()) {
+        rc=pcsx_pico_gpu_present();
+        if(!rc && !pcsx_pico_gpu_snapshot_ready())rc=PCSX_GPU_ENGINE;
+    }
     if (rc) {
         int cleanup=pcsx_pico_machine_close(1);
         opened=cleanup!=0; failed=opened;
