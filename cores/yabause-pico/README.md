@@ -87,7 +87,7 @@ the deliberately quarantined ownership-fault case. Existing dual-CPU/render/
 audio and guarded-span tests remain intact. Both probes now stop on any UBSan
 error; the original checks/timeouts remain and a separate 120-second failure
 matrix is added. These gates passed host/ARM/QEMU and complete firmware at the
-4e3753f fallback below; they remain required alongside the new media/BIOS tests.
+3c90b6d fallback below; they remain required alongside the new media/BIOS tests.
 
 ## Read-only FAT CD controller integration
 
@@ -299,22 +299,62 @@ and all 540 allocation-failure cases remain required. This is native core input
 integration; the final LK overlay, KPA worker, menu and hardware mapping are still
 outstanding.
 
+## Owned internal backup RAM and checked publication
+
+`engine_config.backup_ram`/`backup_bytes` optionally supply an exact raw 64 KiB
+T1 backup image, matching the pinned core's full internal RAM layout including
+both byte lanes. NULL/zero requests the original blank format. Bad lengths,
+span overflow and arena aliases reject before engine initialization. The real
+`LoadBackupRam` copies the selected image once into the existing owned allocation
+and drops the borrowed source. The token is internal and never opened as a native
+filename. No allocation or file access is needed for this load.
+
+The prepared native `YabFlushBackups` and destructor no longer invoke `T123Save`
+for internal backup RAM. The scheduler-object gate rejects that import. Export
+and publication belong to the checked engine API: `backup_copy` copies exact
+bytes into disjoint caller storage, preserving dirty state. `backup_dirty`
+reports the core's real dirty flag. `backup_flush` calls optional
+`save_backup(context, bytes, size)` while commands are guarded; only a zero
+return acknowledges successful publication and clears that flag. The callback
+borrows the image only for the call. Atomic on-card replacement and failure
+preservation are the frontend's responsibility, not an implicit stdio fallback.
+
+Normal `end` flushes dirty RAM before teardown. With no writer it returns
+`SATURN_DIRTY`; writer failure returns `SATURN_IO`. Both retain the machine,
+backup bytes and admission for retry or continued execution. A successful manual
+flush followed by new guest writes becomes dirty again. Explicit
+`end_discard_backup` permits a deliberate discard; allocator ownership faults
+still quarantine memory as before. Failed initialization does not publish an
+unstarted machine's backup. Export/flush remain available after an ordinary
+parked input/media fault when ownership is healthy. This internal backup is
+separate from later manual save-state slots and automatic suspend snapshots.
+
+The mandatory native engine gate covers PAL/NTSC, supplied/blank RAM and
+writer/no-writer profiles. It checks every loaded/exported byte, the original
+blank-format header, source withdrawal, argument/alias rejection and output
+guards. Original SH-2 instructions write through the real backup bus and verify
+its odd-byte-lane/dirty semantics. Tests then exercise native flush suppression,
+callback reentry, failed manual save/close retention, continued execution,
+retry, later writes after acknowledgement, successful dirty close, explicit
+discard and exact image reopen. Existing controller/clock/BIOS/CDDA and all 540
+allocation-failure cases remain required. No real backup, BIOS or ROM is bundled.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`4e3753f06ae4d8b9b2aa2949f062f11f882fa59f`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/4e3753f06ae4d8b9b2aa2949f062f11f882fa59f),
-with [Extended run 47566957286](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47566957286)
-and [Neo run 47566957263](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47566957263).
+[`3c90b6dc9a81be54c08b96a5ae3b6fab3f2e9674`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/3c90b6dc9a81be54c08b96a5ae3b6fab3f2e9674),
+with [Extended run 47583910281](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47583910281)
+and [Neo run 47583910314](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47583910314).
 The fresh logs passed Saturn host/ARM/QEMU FAT CD, all 16 CUE/CDDA and 16 BIOS
-profiles and 540 allocation failures per architecture, real SMPC UTC/PAL/NTSC and monotonic scheduler checks, PS1 host/ARM/native,
+profiles and 540 allocation failures per architecture, real SMPC UTC/PAL/NTSC, monotonic scheduler and two-port digital input checks, PS1 host/ARM/native,
 Neo, original cores, both menu packs and full KPA firmware. Its complete firmware
-artifact has 42,618,410 bytes and SHA-256
-`1149905196cdb669d4085fcbfd60e960d7949ae59a01d1b85ffd929dbc4f6aa9`.
-Preserve it while the new digital input/SMPC gates finish fresh CI. The earlier ARM32
+artifact has 42,618,419 bytes and SHA-256
+`e2a77dc372ef1ddbf5c122807b29d1bef8423ef894148b072141086f8a9d3701`.
+Preserve it while the new backup RAM/publication gates finish fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU digital input/SMPC and firmware logs and fix the first
-concrete failure. Remove the unused native frontend file services and supply LK callbacks and verify a freestanding import allowlist. Only then connect the
+Next: inspect actual host/ARM/QEMU backup RAM/publication and firmware logs and fix the first
+concrete failure. Remove the remaining unused native frontend file services and supply LK callbacks and verify a freestanding import allowlist. Only then connect the
 executable overlay, common KPA admission and guarded persistent worker, hardware
 input/AV, scanner, both menus, reset and separate manual/automatic persistence.
 Saturn is not yet a playable KPA menu system. Hardware tests, the consolidated

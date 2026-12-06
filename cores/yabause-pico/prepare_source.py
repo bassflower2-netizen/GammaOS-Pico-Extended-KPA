@@ -150,4 +150,15 @@ replace("yabause/src/yabause.c", b'#ifdef WIN32\r\n   QueryPerformanceFrequency(
 replace("yabause/src/libretro/libretro.c",
         b"PerInterface_struct *PERCoreList[] = {\n    &PERDummy,\n    &PERLIBRETROJoy,\n    NULL\n};",
         b"extern PerInterface_struct SaturnOwnedPad;\nPerInterface_struct *PERCoreList[] = {\n    &PERDummy,\n    &PERLIBRETROJoy,\n    &SaturnOwnedPad,\n    NULL\n};")
+# Selected backup RAM uses the owned image; checked engine close handles save
+# acknowledgement. No implicit native file write occurs on flush/destruction.
+replace("yabause/src/memory.c",
+        b"int LoadBackupRam(const char *filename)\n{\n   return T123Load(BupRam, 0x10000, 1, filename);\n}",
+        b"extern int SaturnOwnedBackupLoad(const char *, void *, u32);\nint LoadBackupRam(const char *filename)\n{\n   return SaturnOwnedBackupLoad(filename, BupRam, 0x10000);\n}")
+replace("yabause/src/yabause.c",
+        b"      if (T123Save(BupRam, 0x10000, 1, bupfilename) != 0)\r\n         YabSetError(YAB_ERR_FILEWRITE, (void *)bupfilename);\r\n   }",
+        b"      /* Owned engine publishes backup before checked close. */\r\n   }")
+replace("yabause/src/yabause.c",
+        b"      if (T123Save(BupRam, 0x10000, 1, bupfilename) != 0)\r\n         YabSetError(YAB_ERR_FILEWRITE, (void *)bupfilename);\r\n\r\n      T1MemoryDeInit(BupRam);",
+        b"      /* Owned engine publishes backup before checked close. */\r\n      T1MemoryDeInit(BupRam);")
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

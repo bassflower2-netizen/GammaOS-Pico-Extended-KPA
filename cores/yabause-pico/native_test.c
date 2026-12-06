@@ -202,6 +202,91 @@ static void pad_tests(void *memory,size_t bytes)
     }
     puts("Saturn real owned digital pads -> SMPC INTBACK all 13 buttons, both ports, disconnected/released/chords, atomic snapshots, allocation-free sampling, callback reentry/error/invalid masks, no-guest/no-AV park and reopen passed");
 }
+struct backup_sink {uint8_t *saved;void *arena;unsigned writes,av;int fail;};
+static int save_backup(void *context,const uint8_t *data,size_t bytes)
+{
+    struct backup_sink *s=context;++s->writes;
+    assert(bytes==SATURN_BACKUP_BYTES&&(uintptr_t)data>=(uintptr_t)s->arena&&
+        (uintptr_t)data-(uintptr_t)s->arena<=SATURN_ENGINE_ARENA_MIN-bytes);
+    assert(saturn_engine_frame()==SATURN_BUSY&&saturn_engine_end()==SATURN_BUSY&&
+        saturn_engine_end_discard_backup()==SATURN_BUSY&&saturn_engine_backup_flush()==SATURN_BUSY);
+    assert(saturn_engine_backup_dirty()==SATURN_BUSY&&saturn_engine_backup_copy(s->saved,bytes)==SATURN_BUSY);
+    if(s->fail)return -1;
+    memcpy(s->saved,data,bytes);return 0;
+}
+static void backup_video(void *context,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
+{struct backup_sink *s=context;assert(p&&w&&h&&pitch);++s->av;}
+static size_t backup_audio(void *context,const int16_t *p,size_t n)
+{struct backup_sink *s=context;assert(p&&n);++s->av;return n;}
+static void backup_tests(void *memory,size_t bytes)
+{
+    /* Actual SH-2 MOV.B through the backup bus: even address writes odd lane. */
+    const uint8_t program[]={0xd1,0x03,0xe0,0x5a,0x21,0x00,0xaf,0xfe,0x00,0x09,
+        0x00,0x09,0x00,0x09,0x00,0x09,0x00,0x18,0x00,0x00};
+    uint8_t *seed=malloc(SATURN_BACKUP_BYTES),*expected=malloc(SATURN_BACKUP_BYTES);
+    uint8_t *copy=malloc(SATURN_BACKUP_BYTES+64),*saved=malloc(SATURN_BACKUP_BYTES);
+    assert(seed&&expected&&copy&&saved);
+    for(unsigned pal=0;pal<2;pal++)for(unsigned seeded=0;seeded<2;seeded++)for(unsigned writer=0;writer<2;writer++) {
+        for(unsigned i=0;i<SATURN_BACKUP_BYTES;i++)seed[i]=(uint8_t)(i*31u+17u);
+        struct backup_sink sink={.saved=saved,.arena=memory};
+        struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=pal,
+            .context=&sink,.video=backup_video,.audio=backup_audio,.save_backup=writer?save_backup:0};
+        cfg.backup_ram=seed;cfg.backup_bytes=SATURN_BACKUP_BYTES-1;
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained());
+        cfg.backup_ram=memory;cfg.backup_bytes=SATURN_BACKUP_BYTES;
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained());
+        cfg.backup_ram=(void *)(UINTPTR_MAX-31u);
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained());
+        cfg.backup_ram=0;cfg.backup_bytes=1;
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained());
+        cfg.backup_ram=seeded?seed:0;cfg.backup_bytes=seeded?SATURN_BACKUP_BYTES:0;
+        assert(!saturn_engine_begin(memory,bytes,&cfg)&&!saturn_engine_backup_dirty()&&!sink.writes);
+        if(seeded)memcpy(expected,seed,SATURN_BACKUP_BYTES);
+        else {
+            const uint8_t text[]="BackUpRam Format";
+            for(unsigned i=0;i<SATURN_BACKUP_BYTES;i++)expected[i]=(i&1u)?0:0xff;
+            for(unsigned repeat=0;repeat<4;repeat++)for(unsigned i=0;i<16;i++)expected[repeat*32u+i*2u+1u]=text[i];
+        }
+        memset(seed,0,SATURN_BACKUP_BYTES); /* Source withdrawn after begin. */
+        memset(copy,0xa5,SATURN_BACKUP_BYTES+64);
+        assert(saturn_engine_backup_copy(copy+32,SATURN_BACKUP_BYTES-1)==SATURN_ARGUMENT);
+        assert(saturn_engine_backup_copy(memory,SATURN_BACKUP_BYTES)==SATURN_ARGUMENT);
+        for(unsigned i=0;i<SATURN_BACKUP_BYTES+64;i++)assert(copy[i]==0xa5);
+        assert(!saturn_engine_backup_copy(copy+32,SATURN_BACKUP_BYTES)&&!memcmp(copy+32,expected,SATURN_BACKUP_BYTES));
+        assert(!saturn_engine_backup_flush()&&!sink.writes);
+        assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+        assert(!saturn_engine_frame()&&sink.av&&saturn_engine_backup_dirty()==1);
+        expected[1]=0x5a;assert(BupRamMemoryReadByte(1)==0x5a&&BupRamMemoryReadByte(0)==expected[0]);
+        assert(!saturn_engine_backup_copy(copy+32,SATURN_BACKUP_BYTES)&&!memcmp(copy+32,expected,SATURN_BACKUP_BYTES));
+        assert(saturn_engine_backup_dirty()==1); /* Copy is not persistence acknowledgement. */
+        YabFlushBackups();assert(!sink.writes&&saturn_engine_backup_dirty()==1);
+        if(writer) {
+            sink.fail=1;
+            assert(saturn_engine_backup_flush()==SATURN_IO&&sink.writes==1&&saturn_engine_backup_dirty()==1);
+            assert(saturn_engine_end()==SATURN_IO&&sink.writes==2&&saturn_engine_retained());
+            assert(!saturn_engine_frame());sink.fail=0;
+            assert(!saturn_engine_backup_flush()&&sink.writes==3&&!saturn_engine_backup_dirty());
+            assert(!memcmp(saved,expected,SATURN_BACKUP_BYTES));
+            MappedMemoryWriteByteNocache(MSH2,0x00180100u,0x6b);expected[0x101]=0x6b;
+            sink.fail=1;assert(saturn_engine_end()==SATURN_IO&&sink.writes==4&&saturn_engine_retained());
+            assert(!saturn_engine_backup_copy(copy+32,SATURN_BACKUP_BYTES)&&!memcmp(copy+32,expected,SATURN_BACKUP_BYTES));
+            sink.fail=0;assert(!saturn_engine_end()&&sink.writes==5&&!saturn_engine_retained());
+            assert(!memcmp(saved,expected,SATURN_BACKUP_BYTES));
+        } else {
+            assert(saturn_engine_backup_flush()==SATURN_DIRTY&&saturn_engine_end()==SATURN_DIRTY&&saturn_engine_retained());
+            assert(!saturn_engine_frame()&&saturn_engine_backup_dirty()==1);
+            assert(!saturn_engine_end_discard_backup()&&!saturn_engine_retained()&&!sink.writes);
+            memcpy(saved,copy+32,SATURN_BACKUP_BYTES);
+        }
+        cfg.backup_ram=saved;cfg.backup_bytes=SATURN_BACKUP_BYTES;
+        assert(!saturn_engine_begin(memory,bytes,&cfg)&&!saturn_engine_backup_dirty());
+        assert(!saturn_engine_backup_copy(copy+32,SATURN_BACKUP_BYTES)&&!memcmp(copy+32,expected,SATURN_BACKUP_BYTES));
+        assert(!saturn_engine_end());
+        for(unsigned i=0;i<32;i++)assert(copy[i]==0xa5&&copy[SATURN_BACKUP_BYTES+32+i]==0xa5);
+    }
+    free(seed);free(expected);free(copy);free(saved);
+    puts("Saturn owned exact backup RAM load/default format, source withdrawal, SH-2 odd-lane write/dirty flag, guarded export, writer reentry/failure retention/retry, dirty-close refusal, explicit discard and exact reopen passed");
+}
 int main(void)
 {
     calendar_tests();
@@ -266,6 +351,7 @@ int main(void)
     }
     tick_tests(memory,bytes);
     pad_tests(memory,bytes);
+    backup_tests(memory,bytes);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     free(storage);return 0;
 }

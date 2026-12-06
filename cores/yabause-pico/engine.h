@@ -9,8 +9,9 @@
 #include "rtc.h"
 #include "ticks.h"
 #include "pad.h"
+#include "backup.h"
 #define SATURN_ENGINE_ARENA_MIN (64u*1024u*1024u)
-enum { SATURN_OK=0,SATURN_ARGUMENT=-1,SATURN_BUSY=-2,SATURN_ENGINE=-3 };
+enum { SATURN_OK=0,SATURN_ARGUMENT=-1,SATURN_BUSY=-2,SATURN_ENGINE=-3,SATURN_DIRTY=-4,SATURN_IO=-5 };
 struct saturn_engine_config {
     uint32_t size,pal,bootstrap;
     const char *disc,*bios;
@@ -23,6 +24,9 @@ struct saturn_engine_config {
     int (*monotonic_us)(void *,uint64_t *);
     uint32_t pad_ports;
     int (*digital_input)(void *,uint16_t [2]);
+    const void *backup_ram;
+    size_t backup_bytes;
+    int (*save_backup)(void *,const uint8_t *,size_t);
 };
 /* Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
  * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
@@ -42,6 +46,11 @@ struct saturn_engine_config {
  * returns zero and supplies pressed bits once per guarded frame; NULL releases
  * all buttons. Invalid/failed input preserves both ports and parks frames until
  * close. No native input frontend, multitap or analog devices are selected.
+ * Optional backup_ram is an exact raw 64 KiB image borrowed only during begin.
+ * save_backup uses context, returns zero only after successful publication and
+ * borrows the image only during its guarded call. Failed saves retain dirty
+ * RAM/admission for retry. Normal end refuses unpersisted data; discard-end is
+ * explicit. File publication and atomic replacement belong to the caller.
  * BIOS compatibility, LK services and the final overlay ABI are later stages.
  * Failed initialization cleans up the attempted machine and releases admission.
  * An allocator ownership fault retains its span for explicit recovery; OOM
@@ -62,4 +71,8 @@ int saturn_engine_cd_read(uint32_t,void *,size_t);
 int saturn_engine_cd_audio(uint32_t);
 int saturn_engine_frame(void);
 int saturn_engine_end(void);
+int saturn_engine_backup_dirty(void);
+int saturn_engine_backup_copy(void *,size_t);
+int saturn_engine_backup_flush(void);
+int saturn_engine_end_discard_backup(void);
 #endif
