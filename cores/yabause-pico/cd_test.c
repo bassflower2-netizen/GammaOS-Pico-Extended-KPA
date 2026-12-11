@@ -98,6 +98,39 @@ static uint32_t image_hash(const struct disk *disk)
     for(size_t i=0;i<(size_t)disk->sectors*512u;i++)hash=(hash^disk->bytes[i])*16777619u;
     return hash;
 }
+static void ip_window_tests(struct disk *disk)
+{
+    uint8_t *header=disk->bytes+(size_t)cluster_lba(disk,disk->first)*512u;
+    uint8_t saved[256];memcpy(saved,header,sizeof saved);
+    uint32_t free_blocks=Cs2Area->blockfreespace;
+    memset(header+0x20,' ',10);memcpy(header+0x2a,"VGUARD",6);
+    memset(header+0x38,' ',8);memset(header+0x40,' ',16);memset(header+0x50,' ',16);
+    memcpy(header+0x60,"GUARD GAME NAME",15);
+    assert(Cs2GetIP(1)==0);
+    all_bytes((uint8_t *)cdip->itemnum,sizeof cdip->itemnum,0);
+    all_bytes((uint8_t *)cdip->cdinfo,sizeof cdip->cdinfo,0);
+    all_bytes((uint8_t *)cdip->region,sizeof cdip->region,0);
+    all_bytes((uint8_t *)cdip->peripheral,sizeof cdip->peripheral,0);
+    assert(!memcmp(cdip->version,"VGUARD",7)&&!memcmp(cdip->date,"12/11/2026",11));
+    assert(!memcmp(cdip->gamename,"GUARD GAME NAME",15)&&Cs2Area->blockfreespace==free_blocks);
+    memcpy(header+0x20,"\t AB CDE",8);memcpy(header+0x38,"\v\fD\n",4);
+    memcpy(header+0x40,"\r\n U \t",6);memcpy(header+0x50,"\t P\r",4);
+    assert(Cs2GetIP(1)==4);
+    assert(!strcmp(cdip->itemnum,"AB")&&!strcmp(cdip->cdinfo,"D"));
+    assert(!strcmp(cdip->region,"U")&&!strcmp(cdip->peripheral,"P"));
+    all_bytes((uint8_t *)cdip->itemnum+3,sizeof cdip->itemnum-3,0);
+    all_bytes((uint8_t *)cdip->region+2,sizeof cdip->region-2,0);
+    memset(header+0x20,'X',10);memset(header+0x38,'D',8);
+    memset(header+0x40,'J',16);memset(header+0x50,0x80,16);
+    assert(Cs2GetIP(1)==1);
+    assert(strlen(cdip->itemnum)==10&&strlen(cdip->cdinfo)==8&&strlen(cdip->region)==10&&strlen(cdip->peripheral)==16);
+    all_bytes((uint8_t *)cdip->itemnum,10,'X');all_bytes((uint8_t *)cdip->region,10,'J');
+    all_bytes((uint8_t *)cdip->peripheral,16,0x80);
+    assert(cdip->itemnum[10]==0&&cdip->region[10]==0&&cdip->peripheral[16]==0);
+    memcpy(header,saved,sizeof saved);assert(Cs2GetIP(1)==1&&Cs2Area->blockfreespace==free_blocks);
+    assert(!memcmp(cdip->date,"12/11/2026",11));
+    printf("Saturn real FAT%u CS2 IP windows passed: blank-field isolation, no neighbor leakage, ASCII whitespace, clipped/full/high-byte tokens, cleared stale tails, exact date, region and block release\n",disk->fat32?32:16);
+}
 static void run_frame(void *memory,size_t bytes,struct disk *disk,struct saturn_engine_config *cfg)
 {
     unsigned first_video=video_callbacks,first_audio=audio_callbacks;
@@ -423,6 +456,7 @@ int main(void)
             assert(Cs2GetIP(1)==1&&cdip);
             assert(!memcmp(cdip->date,"12/11/2026",11));
             assert(strlen(cdip->itemnum)==10&&strlen(cdip->cdinfo)==8&&strlen(cdip->region)==10&&strlen(cdip->peripheral)==16);
+            ip_window_tests(&d);
             uint8_t data[2048+64];memset(data,0xa5,sizeof data);d.guard=1;
             reads=d.reads;assert(saturn_engine_cd_read(CD_SECTORS,data+32,2048)==SATURN_ARGUMENT);
             assert(saturn_engine_cd_read(0,&vol,2048)==SATURN_ARGUMENT);

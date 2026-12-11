@@ -114,12 +114,14 @@ replace("yabause/src/cs2.c",
         rufspartition->blocknum[rufspartition->numblocks] = 0xFF;
         return NULL;
      }""".replace(b"\n", b"\r\n"))
-# The first real medium exposes this parser to untrusted IP fields. Preserve
-# the pinned layouts, but reserve each destination's NUL byte before sscanf.
-for field, width in [("itemnum", 10), ("cdinfo", 8), ("region", 10), ("peripheral", 16)]:
-    suffix = f'", cdip->{field});'.encode()
-    replace("yabause/src/cs2.c", b'"%s' + suffix,
-            f'"%{width}s'.encode() + suffix)
+# Parse fixed IP windows without native scanf or cross-field whitespace scans.
+replace("yabause/src/cs2.c", b'#include "cs2.h"',
+        b'#include "cs2.h"\nextern void SaturnOwnedIPToken(char *, size_t, const char *, size_t);')
+for field, offset, span in [("itemnum", 0x20, 10), ("cdinfo", 0x38, 8),
+                            ("region", 0x40, 16), ("peripheral", 0x50, 16)]:
+    original = f'sscanf(buf+0x{offset:X}, "%s", cdip->{field});'.encode()
+    replacement = f'SaturnOwnedIPToken(cdip->{field}, sizeof cdip->{field}, buf+0x{offset:X}, {span});'.encode()
+    replace("yabause/src/cs2.c", original, replacement)
 # This drive knows each track's declared type; valid PCM can start with the CD
 # sync pattern too. Preserve legacy detection only for other CD interfaces.
 replace("yabause/src/cs2.c", b"extern CDInterface *CDCoreList[];\r\n",

@@ -549,24 +549,53 @@ PAL/NTSC frames, NULL sinks and close/reopen. All prior 760 allocation-failure
 cases, BIOS/CDDA/backup/input/clocks/noise/error and original core gates remain
 mandatory with unchanged timeouts.
 
+## Field-bounded owned IP tokens
+
+Actual Cs2GetIP now consumes a strict owned token helper instead of native
+sscanf. Source windows are 10 bytes for item number (0x20), 8 for CD info
+(0x38), 16 for region (0x40) and 16 for peripherals (0x50). Existing destination
+capacities remain 11, 9, 11 and 17 bytes. Leading ASCII whitespace is skipped
+only inside that field; copying stops at NUL, ASCII whitespace, source-window
+end or destination capacity minus one. The complete destination is zeroed first,
+so empty/short fields cannot retain stale text or consume neighboring version,
+region, peripheral or game-name data. High bytes are copied literally, without
+locale or ctype dependencies. Internal source/destination windows are disjoint.
+
+A required actual CS2-object gate verifies the owned helper and bans formatted
+input. The full linked engine also bans scanf/sscanf/fscanf, variadic families
+and libc aliases, alongside all prior native output/file/clock/PRNG bans. The
+helper is hidden inside the native profile; the existing 101-probe export set
+is unchanged. Math/string and native instrumentation/runtime imports remain;
+this is not yet a freestanding LK overlay.
+
+A strict helper regression tests every source span 0..32 and destination capacity
+1..32 with canaries, no source terminator, clipping, six ASCII whitespace bytes,
+high bytes, cleared tails and empty arguments. The real fragmented FAT16/32
+CD/CS2 regression repeatedly parses adversarial headers under PAL/NTSC: blank
+fields beside nonblank guard data, whitespace tokens, maximum/high-byte fields,
+region selection, exact date, zeroed stale tails and controller block release.
+The synthetic backing image is restored and its existing hash/write checks remain
+required. All previous 760 allocation-failure cases and original core/firmware
+gates still run with their existing timeouts. No real ROM/BIOS data is added.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`da4dff0a2f6cbf62f6f9a288b19e09035bd43a1c`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/da4dff0a2f6cbf62f6f9a288b19e09035bd43a1c),
-with [Extended run 48881143361](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48881143361)
-and [Neo run 48881143377](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48881143377).
+[`16ffd23a8dc7cd546e5ff0c81d1425e3952e301d`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/16ffd23a8dc7cd546e5ff0c81d1425e3952e301d),
+with [Extended run 48891693777](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48891693777)
+and [Neo run 48891693825](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48891693825).
 Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
 allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
 Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,394 bytes and SHA-256
-`29dd75ec643fedf732ef0039f9223ef58600c061c9bdb40dde4ccceed7fb26e3`.
-Preserve it while the owned status/output closure finishes fresh CI. The earlier ARM32
+artifact has 42,618,406 bytes and SHA-256
+`7831c0aefd0ccea67e57d4d362956e08defb3c88065725ca4bb5242a6d09a427`.
+Preserve it while the field-bounded IP integration finishes fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU OSD/date and firmware logs and
-fix the first concrete failure. Replace the remaining native sscanf IP token parser with field-bounded owned
-parsing, supply math/string runtime services and the LK adapter, then verify the
-freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
+Next: inspect actual host/ARM/QEMU IP-window and firmware logs and
+fix the first concrete failure. Inventory the freestanding ARM math/string requirements, supply explicit
+runtime services and the LK adapter, then verify the freestanding import
+allowlist. Only then connect the executable overlay, common KPA admission and
 guarded persistent worker, hardware input/AV, scanner, both menus, reset and
 separate manual/automatic persistence. Saturn is not yet a playable KPA menu
 system. Hardware tests, the consolidated download/recovery package and pausing

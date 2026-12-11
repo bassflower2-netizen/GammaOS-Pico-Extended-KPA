@@ -25,7 +25,7 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
-for source in cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+for source in cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
   "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"
@@ -41,6 +41,17 @@ make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
   FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 \
   DEBUG=0 \
   TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} -lm -fsanitize=undefined ${supportlibs[*]}"
+"$nmtool" --undefined-only "$work/source/yabause/src/cs2.c.o" > "$out/ip-imports.txt"
+python3 - "$out/ip-imports.txt" <<'PYIP'
+from pathlib import Path
+import sys
+names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
+assert 'SaturnOwnedIPToken' in names, 'actual CS2 must consume field-bounded owned IP tokens'
+assert not (names & {'scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf'}), 'native formatted IP input survived'
+print('Saturn actual CS2 object consumes field-bounded owned IP tokens without native formatted input')
+PYIP
+"$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/ip_token.c cores/yabause-pico/ip_token_test.c "${supportlibs[@]}" -o "$out/ip-token-test"
+timeout 30 "${runner[@]}" "$out/ip-token-test"
 "$nmtool" --undefined-only "$work/source/yabause/src/osdcore.c.o" > "$out/osd-imports.txt"
 python3 - "$out/osd-imports.txt" <<'PYOSD'
 from pathlib import Path
@@ -109,7 +120,7 @@ import sys
 names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
 forbidden = {'malloc','calloc','realloc','free','memalign','aligned_alloc','posix_memalign','strdup','strndup','__strdup','__libc_malloc','__libc_calloc','__libc_realloc','__libc_free'}
 assert not (names & forbidden), f'unwrapped engine allocator: {names & forbidden}'
-native_frontend = {'printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
+native_frontend = {'scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf','__isoc99_scanf','__isoc99_fscanf','__isoc99_vsscanf','printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
 assert not (names & native_frontend), f'unused native frontend imports survived: {names & native_frontend}'
 exports = {line.split()[-1].split('@')[0] for line in Path(sys.argv[2]).read_text().splitlines() if line.split()}
 expected = set(re.findall(r'^\s+([A-Za-z_][A-Za-z_0-9]*);$', Path(sys.argv[3]).read_text(), re.M))
