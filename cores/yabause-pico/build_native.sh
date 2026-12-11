@@ -22,7 +22,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 python3 cores/yabause-pico/prepare_source.py "$source_dir" "$work/source"
 includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work/source/yabause/src/libretro/libretro-common/include")
-flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
+flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
 for source in cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
@@ -34,10 +34,12 @@ done
 "$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c "${supportlibs[@]}" -o "$out/arena-test"
 timeout 30 "${runner[@]}" "$out/arena-test"
 shared='-shared -Wl,--no-undefined,-soname,yabause-native-NOT-FOR-FLASHING.so,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=memalign,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=strdup,--wrap=strndup'
+shared+=" -Wl,--gc-sections,--version-script=$root/cores/yabause-pico/native_exports.map"
 make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
   platform=unix CC="$compiler" CXX="$compiler" CC_AS="$compiler" \
   HAVE_SSE=0 HAVE_THREADS=0 HAVE_MUSASHI=1 ENABLE_CHD=0 ENABLE_ZLIB=0 \
   FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 \
+  DEBUG=0 \
   TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} -lm -fsanitize=undefined ${supportlibs[*]}"
 "$nmtool" --undefined-only "$work/source/yabause/src/smpc.c.o" > "$out/smpc-imports.txt"
 python3 - "$out/smpc-imports.txt" <<'PY'
@@ -61,13 +63,24 @@ assert 'T123Save' not in names, 'owned backup must not use implicit native file 
 print('Saturn actual scheduler object consumes owned ticks without native clock imports')
 PY
 "$nmtool" -D --undefined-only "$out/yabause-native-NOT-FOR-FLASHING.so" > "$out/imports.txt"
-python3 - "$out/imports.txt" <<'PY'
+"$nmtool" -D --defined-only "$out/yabause-native-NOT-FOR-FLASHING.so" > "$out/exports.txt"
+python3 - "$out/imports.txt" "$out/exports.txt" cores/yabause-pico/native_exports.map "$nmtool" "$out/yabause-native-NOT-FOR-FLASHING.so" <<'PY'
 from pathlib import Path
+import re
+import subprocess
 import sys
 names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
 forbidden = {'malloc','calloc','realloc','free','memalign','aligned_alloc','posix_memalign','strdup','strndup','__strdup','__libc_malloc','__libc_calloc','__libc_realloc','__libc_free'}
 assert not (names & forbidden), f'unwrapped engine allocator: {names & forbidden}'
-print('Saturn native imports retain explicit OS services; all direct heap calls use the owned arena')
+native_frontend = {'open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
+assert not (names & native_frontend), f'unused native frontend imports survived: {names & native_frontend}'
+exports = {line.split()[-1].split('@')[0] for line in Path(sys.argv[2]).read_text().splitlines() if line.split()}
+expected = set(re.findall(r'^\s+([A-Za-z_][A-Za-z_0-9]*);$', Path(sys.argv[3]).read_text(), re.M))
+assert exports == expected, f'native export mismatch: missing={expected-exports}, extra={exports-expected}'
+linked = {line.split()[-1] for line in subprocess.check_output([sys.argv[4], '--defined-only', sys.argv[5]], text=True).splitlines() if line.split()}
+removed = {'ISOCD','PERLIBRETROJoy','SH2DebugInterpreter','DoMovie','init_disk_control_interface','retro_load_game','retro_run','filestream_open'}
+assert not (linked & removed), f'unused native frontend survived section collection: {linked & removed}'
+print(f'Saturn closed native engine profile: {len(exports)} explicit exports; no native directory/process/descriptor/clock frontend imports; all direct heap calls use owned arena')
 PY
 "$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined \
   cores/yabause-pico/engine.c cores/yabause-pico/native_test.c \
@@ -99,7 +112,7 @@ for entry in manifest['files']:
 dest = bundle / adapter
 dest.mkdir(parents=True)
 for source in adapter.iterdir():
-    if source.is_file() and source.suffix in {'.c','.h','.py','.sh','.json','.md'}:
+    if source.is_file() and source.suffix in {'.c','.h','.py','.sh','.json','.md','.map'}:
         shutil.copy2(source, dest / source.name)
 for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gba/fat_exfat.h',
              'emu/ps1/ps1_disc.c','emu/ps1/ps1_disc.h','emu/ps1/ps1_media.c','emu/ps1/ps1_media.h',

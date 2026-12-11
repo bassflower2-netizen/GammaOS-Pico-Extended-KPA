@@ -64,6 +64,7 @@ jobs:
             ${{ runner.temp }}/saturn-native/saturn-failure-test
             ${{ runner.temp }}/saturn-native/saturn-cd-test
             ${{ runner.temp }}/saturn-native/imports.txt
+            ${{ runner.temp }}/saturn-native/exports.txt
             ${{ runner.temp }}/saturn-native/SHA256SUMS
             ${{ runner.temp }}/saturn-native/upstream.json
             ${{ runner.temp }}/saturn-native/COPYING

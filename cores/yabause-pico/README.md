@@ -87,7 +87,7 @@ the deliberately quarantined ownership-fault case. Existing dual-CPU/render/
 audio and guarded-span tests remain intact. Both probes now stop on any UBSan
 error; the original checks/timeouts remain and a separate 120-second failure
 matrix is added. These gates passed host/ARM/QEMU and complete firmware at the
-3c90b6d fallback below; they remain required alongside the new media/BIOS tests.
+670690a fallback below; they remain required alongside the new media/BIOS tests.
 
 ## Read-only FAT CD controller integration
 
@@ -339,22 +339,55 @@ retry, later writes after acknowledgement, successful dirty close, explicit
 discard and exact image reopen. Existing controller/clock/BIOS/CDDA and all 540
 allocation-failure cases remain required. No real backup, BIOS or ROM is bundled.
 
+## Closed native link profile
+
+The native builder now emits function/data sections and links with section
+collection plus an explicit `native_exports.map`. The map exposes only the 88
+engine/owned-service symbols needed by the adapter and current regression
+probes. Native filename loading, libretro run/serialization entry points and
+other frontend APIs are local/unreachable and collected. This map is a native
+bring-up surface, not a versioned or final LK overlay ABI. The source bundle
+includes it, and both native artifacts include `exports.txt` with `imports.txt`.
+
+The prepared core rosters keep DummyCD plus the owned FAT drive, Dummy input
+plus the owned digital pads, and the selected SH-2 interpreter. Native ISO/file
+CD, libretro input and debug-interpreter entries are removed from this profile.
+The unused filename disk-control registration and movie recording/playback call
+are removed as well. Existing owned media, input, BIOS, backup and clock routes
+remain selected. Other KPA emulator cores and their gates are unchanged.
+
+Required link gates check exact public exports, absence of the removed backend
+and frontend symbols from the full linked symbol table, and absence of native
+process/directory/descriptor/clock imports. Unwrapped heap imports remain
+forbidden. The host baseline reduces public exports from 3,717 to 88, dynamic
+imports from 86 to 38, and the native shared object from 2,677,216 to 1,923,672
+bytes (same compiler/source pin, including the current native instrumentation).
+This is a linked-code/capability reduction, not a game-speed or hardware-memory
+measurement. All engine/backup/input/clock/BIOS/CDDA and 540 allocation-failure
+regressions still execute against the reduced object with the original timeouts.
+
+Generic cartridge code still retains stdio file primitives; formatting, math and
+native UBSan support also remain. Next remove the unreachable cartridge filename
+paths while preserving the admitted no-cartridge machine, then replace the
+remaining diagnostic/runtime imports with LK services and establish the final
+freestanding import allowlist. No Linux native artifact is a flashable core.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`3c90b6dc9a81be54c08b96a5ae3b6fab3f2e9674`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/3c90b6dc9a81be54c08b96a5ae3b6fab3f2e9674),
-with [Extended run 47583910281](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47583910281)
-and [Neo run 47583910314](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47583910314).
+[`670690a6787c2b1aa6c24591ae272b73b8455bd5`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/670690a6787c2b1aa6c24591ae272b73b8455bd5),
+with [Extended run 47589331535](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47589331535)
+and [Neo run 47589331517](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47589331517).
 The fresh logs passed Saturn host/ARM/QEMU FAT CD, all 16 CUE/CDDA and 16 BIOS
-profiles and 540 allocation failures per architecture, real SMPC UTC/PAL/NTSC, monotonic scheduler and two-port digital input checks, PS1 host/ARM/native,
+profiles and 540 allocation failures per architecture, real SMPC UTC/PAL/NTSC, monotonic scheduler and two-port digital input and owned backup/publication checks, PS1 host/ARM/native,
 Neo, original cores, both menu packs and full KPA firmware. Its complete firmware
-artifact has 42,618,419 bytes and SHA-256
-`e2a77dc372ef1ddbf5c122807b29d1bef8423ef894148b072141086f8a9d3701`.
-Preserve it while the new backup RAM/publication gates finish fresh CI. The earlier ARM32
+artifact has 42,618,409 bytes and SHA-256
+`6b9da4f49356fe7466512c541835f151b07c29151bf3c3b8010e84deeedd8f4b`.
+Preserve it while the new closed-link-profile gates finish fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU backup RAM/publication and firmware logs and fix the first
-concrete failure. Remove the remaining unused native frontend file services and supply LK callbacks and verify a freestanding import allowlist. Only then connect the
+Next: inspect actual host/ARM/QEMU closed-link-profile and firmware logs and fix the first
+concrete failure. Remove the remaining cartridge filename/stdout runtime dependencies, supply LK services and verify the freestanding import allowlist. Only then connect the
 executable overlay, common KPA admission and guarded persistent worker, hardware
 input/AV, scanner, both menus, reset and separate manual/automatic persistence.
 Saturn is not yet a playable KPA menu system. Hardware tests, the consolidated

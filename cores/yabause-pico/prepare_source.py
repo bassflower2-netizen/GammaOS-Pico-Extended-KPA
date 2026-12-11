@@ -161,4 +161,21 @@ replace("yabause/src/yabause.c",
 replace("yabause/src/yabause.c",
         b"      if (T123Save(BupRam, 0x10000, 1, bupfilename) != 0)\r\n         YabSetError(YAB_ERR_FILEWRITE, (void *)bupfilename);\r\n\r\n      T1MemoryDeInit(BupRam);",
         b"      /* Owned engine publishes backup before checked close. */\r\n      T1MemoryDeInit(BupRam);")
+# Closed native engine profile: only owned FAT media/input are admitted.
+# Function/data sections and explicit exports let unused POSIX frontends leave
+# the linked engine, instead of merely avoiding their entry points at runtime.
+replace("yabause/src/libretro/Makefile", b"CFLAGS += -O3 -DNDEBUG",
+        b"CFLAGS += -O3 -DNDEBUG -ffunction-sections -fdata-sections")
+replace("yabause/src/libretro/libretro.c", b"   init_disk_control_interface();",
+        b"   /* Owned FAT selection replaces native filename disk control. */")
+replace("yabause/src/libretro/libretro.c",
+        b"    &DummyCD,\n    &SaturnFatCD,\n    &ISOCD,\n",
+        b"    &DummyCD,\n    &SaturnFatCD,\n")
+replace("yabause/src/libretro/libretro.c",
+        b"    &PERDummy,\n    &PERLIBRETROJoy,\n    &SaturnOwnedPad,\n",
+        b"    &PERDummy,\n    &SaturnOwnedPad,\n")
+# Movie filename recording/playback is not part of the owned engine profile.
+replace("yabause/src/yabause.c", b"   DoMovie();", b"   /* Owned input snapshots replace native movie file I/O. */")
+replace("yabause/src/libretro/libretro.c", b"    &SH2Interpreter,\n    &SH2DebugInterpreter,\n",
+        b"    &SH2Interpreter,\n")
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")
