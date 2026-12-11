@@ -516,24 +516,57 @@ and the BIOS/CDDA/input/clock/backup/cartridge/noise gates remain required.
 YabErrorMsg adds one native test probe, bringing the temporary export set to 98;
 this is not the final LK ABI.
 
+## Owned status delivery and closed native output formatting
+
+Actual OSDPushMessage now uses the bounded owned formatter and diagnostic sink.
+It validates message type and positive lifetime before touching format arguments,
+and honors the existing FPS/debug/status visibility controls. Hidden and expired
+messages never reach the formatter. Visible status is delivered at the guarded
+engine boundary with the existing first/drop/truncation policy and copied source
+text. NULL sinks remain optional. The native heap-backed OSD text/raster queue
+is replaced by caller-owned presentation; native OSDDisplayMessages returns no
+raster updates. A later LK UI decides how to present status and its lifetime.
+This does not remove any emulator execution, input or firmware validation gate.
+
+The CD drive sector-head diagnostic also consumes the owned formatter. The
+actual FAT CD IP date is assembled byte-for-byte as MM/DD/YYYY with a fixed NUL
+terminator rather than sprintf. Its original layout is preserved. Synthetic
+fragmented FAT16/32 ISO regressions check the exact date through real Cs2GetIP;
+no real game/BIOS data is added. The remaining bounded IP token parser still uses
+sscanf and is the next explicit native formatted-input dependency to replace.
+
+A required OSD-object import gate rejects heap text and native format primitives.
+The full linked engine now rejects printf/putchar/puts, the sprintf/snprintf and
+variadic families, and native fprintf/vfprintf output alongside all earlier
+file/process/clock/PRNG bans. Native sanitizer/runtime and math/string support
+still remain; this is not yet a freestanding LK artifact. Three OSD probes bring
+the temporary native export set from 98 to 101 without defining the final ABI.
+
+Real-entry tests cover visibility/type/lifetime guards before argument access,
+formatted status and percent-containing source withdrawal, first/drop metadata,
+long input/truncation, unchanged arena usage, no native raster writes, repeated
+PAL/NTSC frames, NULL sinks and close/reopen. All prior 760 allocation-failure
+cases, BIOS/CDDA/backup/input/clocks/noise/error and original core gates remain
+mandatory with unchanged timeouts.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`51fa6a1362ef482395aa073c7fe58d0465d17be9`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/51fa6a1362ef482395aa073c7fe58d0465d17be9),
-with [Extended run 48871159760](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48871159760)
-and [Neo run 48871159551](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48871159551).
+[`da4dff0a2f6cbf62f6f9a288b19e09035bd43a1c`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/da4dff0a2f6cbf62f6f9a288b19e09035bd43a1c),
+with [Extended run 48881143361](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48881143361)
+and [Neo run 48881143377](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48881143377).
 Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
 allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
 Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,402 bytes and SHA-256
-`e38c2869e23cecbaed9715172274441d3ce92ff5fd0fd5bb529faac196487037`.
-Preserve it while bounded error construction finishes fresh CI. The earlier ARM32
+artifact has 42,618,394 bytes and SHA-256
+`29dd75ec643fedf732ef0039f9223ef58600c061c9bdb40dde4ccceed7fb26e3`.
+Preserve it while the owned status/output closure finishes fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU bounded-error and firmware logs and
-fix the first concrete failure. Inventory and replace the remaining linked native output/formatting uses
-outside the error path, supply formatting/math runtime services and the LK
-adapter, then verify the freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
+Next: inspect actual host/ARM/QEMU OSD/date and firmware logs and
+fix the first concrete failure. Replace the remaining native sscanf IP token parser with field-bounded owned
+parsing, supply math/string runtime services and the LK adapter, then verify the
+freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
 guarded persistent worker, hardware input/AV, scanner, both menus, reset and
 separate manual/automatic persistence. Saturn is not yet a playable KPA menu
 system. Hardware tests, the consolidated download/recovery package and pausing

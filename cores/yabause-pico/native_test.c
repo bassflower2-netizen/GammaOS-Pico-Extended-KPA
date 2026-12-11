@@ -5,6 +5,7 @@
 #include "smpc.h"
 #include "cs2.h"
 #include "error.h"
+#include "osdcore.h"
 #include "vdp2.h"
 #include "peripheral.h"
 #include <assert.h>
@@ -546,6 +547,52 @@ static void error_tests(void *memory,size_t bytes)
     }
     puts("Saturn actual error entries -> bounded owned construction passed: all categories, literal percent paths, NULL/long text, 64-bit limits, rejected writes/unsupported formats, no allocation under first-allocation failure and exact dual SH-2 register snapshots on PAL/NTSC");
 }
+static void osd_tests(void *memory,size_t bytes)
+{
+    const uint8_t loop[]={0xaf,0xfe,0,9};
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.context=&unit_diagnostic_calls,.diagnostic=diagnostic_unit_sink};
+    for(unsigned profile=0;profile<4;profile++) {
+        cfg.pal=profile&1u;cfg.diagnostic=profile<3?diagnostic_unit_sink:NULL;
+        assert(!saturn_engine_begin(memory,bytes,&cfg));
+        assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+        OSDSetVisible(OSDMSG_FPS,0);OSDSetVisible(OSDMSG_DEBUG,0);OSDSetVisible(OSDMSG_STATUS,1);
+        unsigned before=unit_diagnostic_calls;uint32_t value=0;
+        OSDPushMessage(-1,1,(const char *)(uintptr_t)1);
+        OSDPushMessage(OSDMSG_COUNT,1,(const char *)(uintptr_t)1);
+        OSDPushMessage(OSDMSG_STATUS,0,(const char *)(uintptr_t)1);
+        OSDPushMessage(OSDMSG_STATUS,-1,(const char *)(uintptr_t)1);
+        OSDPushMessage(OSDMSG_FPS,1,(const char *)(uintptr_t)1);
+        OSDPushMessage(OSDMSG_DEBUG,1,(const char *)(uintptr_t)1);
+        assert(!saturn_engine_read32(0x06008000u,&value)&&unit_diagnostic_calls==before);
+        struct saturn_arena_stats first,last;saturn_arena_stats(&first);
+        char source[]="slot%1";OSDPushMessage(OSDMSG_STATUS,120,"STATE %s %02u",source,3u);
+        memset(source,'z',sizeof source);OSDPushMessage(OSDMSG_STATUS,120,"second status");
+        assert(unit_diagnostic_calls==before);assert(!saturn_engine_read32(0x06008000u,&value));
+        assert(unit_diagnostic_calls==before+(profile<3));
+        if(profile<3)assert(!strcmp(unit_diagnostic.text,"STATE slot%1 03")&&!unit_diagnostic.truncated&&unit_diagnostic.dropped==1);
+        uint32_t raster[16];memset(raster,0xa5,sizeof raster);
+        assert(!OSDDisplayMessages((pixel_t *)raster,4,4));
+        for(unsigned n=0;n<16;n++)assert(raster[n]==0xa5a5a5a5u);
+        saturn_arena_stats(&last);assert(first.used==last.used&&first.live==last.live&&first.failed==last.failed);
+        OSDSetVisible(OSDMSG_FPS,1);before=unit_diagnostic_calls;
+        OSDPushMessage(OSDMSG_FPS,1,"%02d/%02d FPS",50,50);
+        assert(!saturn_engine_read32(0x06008000u,&value)&&unit_diagnostic_calls==before+(profile<3));
+        if(profile<3)assert(!strcmp(unit_diagnostic.text,"50/50 FPS"));
+        OSDSetVisible(OSDMSG_FPS,0);OSDSetVisible(OSDMSG_DEBUG,1);before=unit_diagnostic_calls;
+        char long_text[256];memset(long_text,'w',sizeof long_text);
+        OSDPushMessage(OSDMSG_DEBUG,1,"%s",long_text);memset(long_text,0,sizeof long_text);
+        assert(!saturn_engine_read32(0x06008000u,&value)&&unit_diagnostic_calls==before+(profile<3));
+        if(profile<3) {
+            assert(unit_diagnostic.length==255&&unit_diagnostic.truncated);
+            for(unsigned n=0;n<255;n++)assert(unit_diagnostic.text[n]=='w');
+        }
+        OSDSetVisible(OSDMSG_DEBUG,0);before=unit_diagnostic_calls;
+        assert(!saturn_engine_frame()&&unit_diagnostic_calls==before);
+        assert(!saturn_engine_end());
+        OSDPushMessage(OSDMSG_STATUS,1,"after close");saturn_diagnostic_flush();assert(unit_diagnostic_calls==before);
+    }
+    puts("Saturn actual OSD status -> bounded owned diagnostics passed: visibility/TTL/type guards, literal source withdrawal, first/drop metadata, long text, no queue heap or raster writes, real PAL/NTSC frames, NULL sink and reopen");
+}
 int main(void)
 {
     native_rom_rejection_tests();
@@ -618,6 +665,7 @@ int main(void)
     noise_tests(memory,bytes);
     diagnostic_tests(memory,bytes);
     error_tests(memory,bytes);
+    osd_tests(memory,bytes);
     for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     native_rom_rejection_tests();

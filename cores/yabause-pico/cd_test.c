@@ -72,6 +72,7 @@ static void make_disk(struct disk *d,unsigned fat32)
     memset(data,0,2048);memcpy(data,"SEGA SEGASATURN ",16);
     /* Deliberately long IP tokens exercise the checked upstream parser widths. */
     memset(data+0x20,'N',0x18);memset(data+0x38,'D',8);
+    memcpy(data+0x30,"20261211",8);
     memset(data+0x40,'J',16);memset(data+0x50,'P',64);
     memcpy(data+17u*2048u,program,sizeof program);
     for(unsigned i=0;i<sizeof(data)/512u;i++) {
@@ -420,6 +421,7 @@ int main(void)
             SaturnFatCD.SetStatus(1);assert(SaturnFatCD.GetStatus()==1&&SaturnFatCD.ReadTOC(table)==408);
             SaturnFatCD.SetStatus(CDCORE_NORMAL);
             assert(Cs2GetIP(1)==1&&cdip);
+            assert(!memcmp(cdip->date,"12/11/2026",11));
             assert(strlen(cdip->itemnum)==10&&strlen(cdip->cdinfo)==8&&strlen(cdip->region)==10&&strlen(cdip->peripheral)==16);
             uint8_t data[2048+64];memset(data,0xa5,sizeof data);d.guard=1;
             reads=d.reads;assert(saturn_engine_cd_read(CD_SECTORS,data+32,2048)==SATURN_ARGUMENT);

@@ -286,4 +286,42 @@ void YabErrorMsg(const char *format, ...) {
    va_end(args);
 }
 """)
+# Owned OSD status delivery replaces the native raster queue and its heap text.
+osd_path = "yabause/src/osdcore.c"
+osd_text = (destination / osd_path).read_bytes()
+start = b"void OSDPushMessage("
+end = b"void OSDToggle("
+if osd_text.count(start) != 1 or osd_text.count(end) != 1:
+    raise SystemExit("unexpected pinned OSD entry boundaries")
+first, last = osd_text.index(start), osd_text.index(end)
+if first >= last:
+    raise SystemExit("unexpected pinned OSD entry order")
+replace(osd_path, osd_text[first:last], b"""extern void SaturnOwnedErrorV(const char *, va_list);
+void OSDPushMessage(int msgtype, int ttl, const char *format, ...)
+{
+   va_list args;
+   if (msgtype < 0 || msgtype >= OSDMSG_COUNT || ttl <= 0 || osdmessages[msgtype].hidden) return;
+   va_start(args, format);
+   SaturnOwnedErrorV(format, args);
+   va_end(args);
+}
+int OSDDisplayMessages(pixel_t *buffer, int w, int h)
+{
+   /* The owned caller receives and presents status; no native text queue. */
+   (void)buffer; (void)w; (void)h;
+   return 0;
+}
+
+""")
+# Preserve the byte-exact MM/DD/YYYY IP field without variadic formatting.
+replace("yabause/src/cs2.c",
+        b'         sprintf(cdip->date, "%c%c/%c%c/%c%c%c%c", buf[0x34], buf[0x35], buf[0x36], buf[0x37], buf[0x30], buf[0x31], buf[0x32], buf[0x33]);',
+        b"         cdip->date[0]=buf[0x34]; cdip->date[1]=buf[0x35]; cdip->date[2]='/';\r\n"
+        b"         cdip->date[3]=buf[0x36]; cdip->date[4]=buf[0x37]; cdip->date[5]='/';\r\n"
+        b"         memcpy(cdip->date+6, buf+0x30, 4); cdip->date[10]=0;")
+# The CD drive's sector diagnostic also uses the owned bounded formatter.
+replace("yabause/src/cd_drive.c", b'#include "ygr.h"', b'#include "ygr.h"\n#include "error.h"')
+replace("yabause/src/cd_drive.c",
+        b'      printf("sector head:");\n      for (i=12; i<16; i++)\n          printf(" %02X", buf[i]);\n      printf("\\n");',
+        b'      YabErrorMsg("CD sector head: %02X %02X %02X %02X", (unsigned)buf[12], (unsigned)buf[13], (unsigned)buf[14], (unsigned)buf[15]);')
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

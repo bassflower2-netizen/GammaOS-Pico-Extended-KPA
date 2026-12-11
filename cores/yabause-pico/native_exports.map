@@ -18,6 +18,9 @@
     MappedMemoryReadLongNocache;
     MappedMemoryWriteByteNocache;
     MappedMemoryWriteWordNocache;
+    OSDPushMessage;
+    OSDSetVisible;
+    OSDDisplayMessages;
     PERCore;
     PORTDATA1;
     PORTDATA2;
