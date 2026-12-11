@@ -10,6 +10,7 @@
 #include "ticks.h"
 #include "pad.h"
 #include "backup.h"
+#include "noise.h"
 #define SATURN_ENGINE_ARENA_MIN (64u*1024u*1024u)
 enum { SATURN_OK=0,SATURN_ARGUMENT=-1,SATURN_BUSY=-2,SATURN_ENGINE=-3,SATURN_DIRTY=-4,SATURN_IO=-5 };
 struct saturn_engine_config {
@@ -28,6 +29,7 @@ struct saturn_engine_config {
     size_t backup_bytes;
     int (*save_backup)(void *,const uint8_t *,size_t);
     uint32_t cart_ram_mib;
+    uint32_t noise_seed;
 };
 /* Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
  * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
@@ -54,6 +56,9 @@ struct saturn_engine_config {
  * explicit. File publication and atomic replacement belong to the caller.
  * cart_ram_mib accepts 0 (none), 1 or 4 for volatile RAM expansion, allocated
  * inside the same arena. Native filename/flash/backup/modem carts reject.
+ * noise_seed initializes owned SCSP modulation noise; zero selects a fixed
+ * default. Reopen with the same seed rebuilds identical initialization tables.
+ * This is deterministic emulator noise, not cryptographic or physical entropy.
  * BIOS compatibility, LK services and the final overlay ABI are later stages.
  * Failed initialization cleans up the attempted machine and releases admission.
  * An allocator ownership fault retains its span for explicit recovery; OOM

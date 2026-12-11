@@ -237,4 +237,32 @@ first = trace_text.index(b"void cd_trace_log(const char * format, ...)")
 last = trace_text.index(b"void print_tocr()", first)
 replace("yabause/src/sh7034.c", trace_text[first:last],
         b"void cd_trace_log(const char * format, ...) { (void)format; }\n\n")
+# All SCSP modulation-noise initialization consumes owned session state.
+for path, expected in (("yabause/src/scsp.c", 3), ("yabause/src/scsp2.c", 1)):
+    data = (destination / path).read_bytes()
+    if data.count(b"rand()") != expected:
+        raise SystemExit("unexpected pinned SCSP random call count")
+    replace(path, data, b"extern unsigned int SaturnOwnedNoise(void);\n" +
+            data.replace(b"rand()", b"SaturnOwnedNoise()"))
+# Probe numeric table values, byte by byte, independent of host endianness.
+# This diagnostic is confined to the native bring-up surface.
+probe = b"""
+unsigned int SaturnOwnedNoiseDigest(void)
+{
+   unsigned int hash = 2166136261u, i, j, value;
+   for (i = 0; i < 256; ++i) {
+      hash = (hash ^ plfo.noise_table[i]) * 16777619u;
+      hash = (hash ^ alfo.noise_table[i]) * 16777619u;
+   }
+   for (i = 0; i < SCSP_LFO_LEN; ++i) {
+      value = (unsigned int)scsp_lfo_noi_e[i];
+      for (j = 0; j < 4; ++j) { hash = (hash ^ (value & 255u)) * 16777619u; value >>= 8; }
+      value = (unsigned int)scsp_lfo_noi_f[i];
+      for (j = 0; j < 4; ++j) { hash = (hash ^ (value & 255u)) * 16777619u; value >>= 8; }
+   }
+   return hash;
+}
+"""
+scsp_path = destination / "yabause/src/scsp.c"
+scsp_path.write_bytes(scsp_path.read_bytes() + probe)
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

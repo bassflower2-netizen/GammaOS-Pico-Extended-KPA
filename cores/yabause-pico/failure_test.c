@@ -41,7 +41,7 @@ int main(int argc,char **argv)
         if(!rc) {assert(!saturn_engine_end());assert(covered>20);break;}
         assert(rc==SATURN_ENGINE);
         if(saturn_engine_retained())fprintf(stderr,"retained after failed allocation %zu\n",fail);
-        assert(!saturn_engine_retained()&&!av);
+        assert(!saturn_engine_retained()&&!av&&SaturnOwnedNoise()==0);
         assert(saturn_engine_frame()==SATURN_ENGINE);
         struct saturn_arena_stats stats;saturn_arena_stats(&stats);
         assert(!stats.capacity&&!stats.used&&!stats.live&&!stats.failed);
@@ -49,7 +49,7 @@ int main(int argc,char **argv)
         assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
         assert(!saturn_engine_frame());uint32_t n=0;
         assert(!saturn_engine_read32(0x06008000u,&n)&&n>0&&av>0);
-        assert(!saturn_engine_end()&&!saturn_engine_retained());
+        assert(!saturn_engine_end()&&!saturn_engine_retained()&&SaturnOwnedNoise()==0);
         for(unsigned i=0;i<32;i++)assert(allocation[i]==0xa5&&memory[bytes+i]==0x5a);
         ++covered;
         printf("Saturn failed allocation %zu cleaned; PAL=%u native frame retry passed\n",fail,config.pal);

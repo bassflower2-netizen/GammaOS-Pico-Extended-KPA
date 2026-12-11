@@ -383,9 +383,44 @@ static void native_rom_rejection_tests(void)
     }
     puts("Saturn native SH1/MPEG filename and LLE configurations reject before global mutation, heap or AV; owned HLE profile preserved");
 }
+static void noise_service_tests(void)
+{
+    const uint32_t expected[2][5]={{0x42021u,0x4080601u,0x9dcca8c5u,0x1255994fu,0x8ef917d1u},
+        {0x1c00b744u,0x57ee7430u,0xb46f2804u,0x7c9f96d3u,0x46f38fd1u}};
+    for(unsigned profile=0;profile<2;profile++) {
+        saturn_noise_begin(profile?0:1);
+        for(unsigned n=0;n<5;n++)assert(SaturnOwnedNoise()==expected[profile][n]);
+        saturn_noise_release();assert(!SaturnOwnedNoise());
+    }
+}
+static void noise_tests(void *memory,size_t bytes)
+{
+    const uint32_t seeds[]={0,1,UINT32_MAX,0x80000000u};
+    uint32_t digest[4]={0};
+    const uint32_t expected[]={0x0526666fu,0xde23cdd9u,0x55e177c3u,0x4a816f03u};
+    const uint8_t loop[]={0xaf,0xfe,0,9};
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.context=&videos,.video=show,.audio=sound};
+    /* Unbound service is inert and close must release its state. */
+    assert(SaturnOwnedNoise()==0);
+    for(unsigned pal=0;pal<2;pal++)for(unsigned seed=0;seed<4;seed++)for(unsigned reopen=0;reopen<2;reopen++) {
+        cfg.pal=pal;cfg.noise_seed=seeds[seed];
+        srand(17u+pal*97u+reopen*53u+seed);for(unsigned n=0;n<11;n++)(void)rand();
+        assert(!saturn_engine_begin(memory,bytes,&cfg));
+        uint32_t current=SaturnOwnedNoiseDigest();assert(current==expected[seed]);
+        if(!pal&&!reopen)digest[seed]=current;else assert(current==digest[seed]);
+        assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_BUSY);
+        assert(current==SaturnOwnedNoiseDigest());
+        assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+        assert(!saturn_engine_frame()&&current==SaturnOwnedNoiseDigest());
+        assert(!saturn_engine_end()&&!saturn_engine_retained()&&SaturnOwnedNoise()==0);
+    }
+    for(unsigned i=0;i<4;i++)for(unsigned j=i+1;j<4;j++)assert(digest[i]!=digest[j]);
+    printf("Saturn owned SCSP noise table digests: %08x %08x %08x %08x; seed/default, libc isolation, PAL/NTSC, actual frame, repeat-open and release passed\n",digest[0],digest[1],digest[2],digest[3]);
+}
 int main(void)
 {
     native_rom_rejection_tests();
+    noise_service_tests();
     calendar_tests();
     const size_t bytes=SATURN_ENGINE_ARENA_MIN;
     unsigned char *storage;assert(!posix_memalign((void **)&storage,32,bytes+64));
@@ -451,6 +486,7 @@ int main(void)
     backup_tests(memory,bytes);
     cartridge_tests(memory,bytes);
     absent_mpeg_tests(memory,bytes);
+    noise_tests(memory,bytes);
     for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     native_rom_rejection_tests();

@@ -26,6 +26,8 @@
     SH2WriteNotify;
     SSH2;
     SaturnFatCD;
+    SaturnOwnedNoise;
+    SaturnOwnedNoiseDigest;
     SaturnOwnedRtc;
     SaturnOwnedTicks;
     SmpcExec;
@@ -74,6 +76,8 @@
     saturn_fat_cd_open;
     saturn_fat_cd_present;
     saturn_fat_cd_release;
+    saturn_noise_begin;
+    saturn_noise_release;
     saturn_pad_bind;
     saturn_pad_fault;
     saturn_pad_release;

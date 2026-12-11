@@ -63,7 +63,7 @@ static int close_owned(void)
     YabauseDeInit();retro_deinit();
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);
     if(stats.failed&~SATURN_ARENA_OOM){failed=1;busy=0;return SATURN_ENGINE;}
-    saturn_backup_release();saturn_pad_release();saturn_ticks_release();saturn_rtc_release();saturn_bios_release();saturn_fat_cd_release();saturn_arena_release();admitted=busy=failed=frames=0;
+    saturn_noise_release();saturn_backup_release();saturn_pad_release();saturn_ticks_release();saturn_rtc_release();saturn_bios_release();saturn_fat_cd_release();saturn_arena_release();admitted=busy=failed=frames=0;
     arena=0;arena_bytes=0;memset(&host,0,sizeof host);return 0;
 }
 int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_config *cfg)
@@ -117,6 +117,7 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
     init.biospath=saturn_bios_present()?SATURN_BIOS_TOKEN:0;init.cdpath=host.disc;
     init.buppath=saturn_backup_present()?SATURN_BACKUP_TOKEN:0;
     init.skip_load=(int)host.bootstrap;
+    saturn_noise_begin(host.noise_seed);
     int rc=YabauseInit(&init);
     /* Pacing belongs to the caller; native spin-waits cannot consume a
      * frame-entry clock snapshot. Disable both paths on every admission. */

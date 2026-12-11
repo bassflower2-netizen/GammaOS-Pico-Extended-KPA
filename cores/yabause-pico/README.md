@@ -417,21 +417,49 @@ mandatory with unchanged timeouts. Formatting/output, math, pseudo-random and
 native sanitizer/runtime imports still require LK integration; this is not yet
 a freestanding or flashable Saturn overlay.
 
+## Owned deterministic SCSP initialization noise
+
+`noise_seed` selects a session-owned xorshift32 stream for SCSP modulation-table
+initialization. Zero selects the fixed nonzero seed 0x53435350. Every successful
+begin attempt seeds the service immediately before actual core initialization;
+checked teardown releases its state, including partial-init allocation failure.
+Busy admission, dirty backup retention and frame execution do not reseed it.
+The service has no heap allocation, callback, native PRNG, clock or entropy
+source. It is emulator initialization noise, not cryptographic entropy or a
+claim to match physical SCSP noise. Separate manual/automatic savestate support
+must later define table/stream restoration explicitly.
+
+All three original SCSP random call sites and the alternative scsp2 site in the
+prepared source consume the owned generator. A required actual SCSP-object gate
+asserts the owned import and rejects native PRNG/entropy imports. The linked
+profile also bans rand/srand/random and related services. Other emulator cores
+are unaffected; the original vendor archive remains pinned and unchanged.
+
+Native regressions check fixed xorshift vectors, default/released state and the
+actual core's table fingerprint for seeds 0, 1, 0xffffffff and 0x80000000:
+0526666f, de23cdd9, 55e177c3, 4a816f03. Numeric hashing is independent of host
+byte order. Both PAL/NTSC repeatedly open, execute actual SH-2 frames and close,
+while unrelated host libc PRNG calls vary between sessions. Identical seeds
+must reproduce identical tables across architectures; different seeds differ.
+Four internal noise-service/table probes extend the native bring-up exports
+from 88 to 92, without defining the final LK ABI. All prior 760 allocation-failure,
+BIOS, CDDA, input, clock, backup and cartridge gates remain mandatory.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`c196618d115cdb9bfbebb724897c05cf0300bd07`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/c196618d115cdb9bfbebb724897c05cf0300bd07),
-with [Extended run 48839582563](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48839582563)
-and [Neo run 48839582684](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48839582684).
+[`6c2f1810fdeb74b5c1915e561b4dfa669217bbfb`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/6c2f1810fdeb74b5c1915e561b4dfa669217bbfb),
+with [Extended run 48850418113](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48850418113)
+and [Neo run 48850418005](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48850418005).
 Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
 allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
 Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,402 bytes and SHA-256
-`f6e9ee731ce24ac50019f2a2bfb7d451260830d3890759981a56f51610cb25de`.
-Preserve it while the HLE-only native-file gates finish fresh CI. The earlier ARM32
+artifact has 42,618,407 bytes and SHA-256
+`723462eb8b3e09d09d67528dfa86721f963da80cf6beb17e0fb533931e6577e0`.
+Preserve it while the owned-noise gates finish fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU HLE-only file-closure and firmware logs and
+Next: inspect actual host/ARM/QEMU noise-fingerprint and firmware logs and
 fix the first concrete failure. Supply explicit LK diagnostic, formatting and
 remaining runtime services, then verify the freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
 guarded persistent worker, hardware input/AV, scanner, both menus, reset and
