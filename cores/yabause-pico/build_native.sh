@@ -41,6 +41,10 @@ make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
   FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 \
   DEBUG=0 \
   TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} -lm -fsanitize=undefined ${supportlibs[*]}"
+"$nmtool" --undefined-only "$work/source/yabause/src/cs0.c.o" > "$out/cartridge-imports.txt"
+if grep -Eq '(fopen|fclose|fread|fwrite|fseek|ftell|T123Load|T123Save|Netlink|JapModem)' "$out/cartridge-imports.txt"; then
+  echo "Selected cartridge retains native file/modem dependencies" >&2;exit 1
+fi
 "$nmtool" --undefined-only "$work/source/yabause/src/smpc.c.o" > "$out/smpc-imports.txt"
 python3 - "$out/smpc-imports.txt" <<'PY'
 from pathlib import Path
@@ -91,6 +95,7 @@ timeout 60 "${runner[@]}" "$out/saturn-native-test"
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-failure-test"
 timeout 120 "${runner[@]}" "$out/saturn-failure-test"
 timeout 30 "${runner[@]}" "$out/saturn-failure-test" ownership
+timeout 120 "${runner[@]}" "$out/saturn-failure-test" ramcart
 "$compiler" "${flags[@]}" -fsanitize=undefined "${includes[@]}" \
   cores/yabause-pico/engine.c cores/yabause-pico/cd_test.c \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-cd-test"

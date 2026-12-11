@@ -27,7 +27,11 @@ int main(int argc,char **argv)
         puts("Saturn allocator ownership fault retains admission without unsafe teardown");
         return 0; /* process ends the deliberately quarantined native instance */
     }
+    int ramcart=argc==2&&!strcmp(argv[1],"ramcart");
+    const unsigned carts[]={0,1,4};
     unsigned total=0;
+    for(unsigned profile=ramcart?1:0;profile<(ramcart?3:1);profile++) {
+    config.cart_ram_mib=carts[profile];
     for(unsigned pal=0;pal<2;pal++) {
       unsigned covered=0;
       for(size_t fail=1;fail<=256;fail++) {
@@ -52,8 +56,9 @@ int main(int argc,char **argv)
         assert(fail<256);
       }
       total+=covered;
-      printf("Saturn real partial-init OOM cleanup and immediate frame/reopen passed: PAL=%u %u allocation boundaries\n",pal,covered);
+      printf("Saturn real partial-init OOM cleanup and immediate frame/reopen passed: PAL=%u cart-MiB=%u %u allocation boundaries\n",pal,config.cart_ram_mib,covered);
     }
-    assert(total>40);
+    }
+    assert(total>(ramcart?80u:40u));
     free(allocation);return 0;
 }

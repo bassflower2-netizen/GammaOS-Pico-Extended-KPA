@@ -178,4 +178,28 @@ replace("yabause/src/libretro/libretro.c",
 replace("yabause/src/yabause.c", b"   DoMovie();", b"   /* Owned input snapshots replace native movie file I/O. */")
 replace("yabause/src/libretro/libretro.c", b"    &SH2Interpreter,\n    &SH2DebugInterpreter,\n",
         b"    &SH2Interpreter,\n")
+# Admit only no-cartridge and volatile 1/4 MiB RAM expansions. The complete
+# cs0 source was verified above; reuse its exact RAM mapping cases and default
+# bus handlers, excluding native filename/flash/modem/backup cartridge paths.
+cart_path = "yabause/src/cs0.c"
+cart_text = (destination / cart_path).read_bytes()
+init_start = b"int CartInit(const char * filename, int type)"
+flush_start = b"void CartFlush(void)"
+deinit_start = b"void CartDeInit(void)"
+state_start = b"int CartSaveState("
+for marker in (init_start, flush_start, deinit_start, state_start):
+    if cart_text.count(marker) != 1:
+        raise SystemExit("unexpected pinned cartridge function boundary")
+init_at, flush_at, deinit_at, state_at = [cart_text.index(m) for m in (init_start, flush_start, deinit_start, state_start)]
+if not init_at < flush_at < deinit_at < state_at:
+    raise SystemExit("unexpected pinned cartridge function order")
+old_init = cart_text[init_at:flush_at]
+prefix = old_init[:old_init.index(b"   switch(type)")]
+prefix = prefix.replace(b"{\n", b"{\n   if (filename || (type != CART_NONE && type != CART_DRAM8MBIT && type != CART_DRAM32MBIT)) return -1;\n", 1)
+ram_at = old_init.index(b"      case CART_DRAM8MBIT:")
+ram_end = old_init.index(b"      case CART_NETLINK:", ram_at)
+new_init = prefix + b"   switch(type)\n   {\n" + old_init[ram_at:ram_end] + b"      default: CartridgeArea->cartid = 0xFF; break;\n   }\n   return 0;\n}\n\n"
+replace(cart_path, old_init, new_init)
+replace(cart_path, cart_text[flush_at:deinit_at], b"void CartFlush(void) { /* Volatile RAM has no file backing. */ }\n\n")
+replace(cart_path, cart_text[deinit_at:state_at], b"void CartDeInit(void)\n{\n   if (CartridgeArea) {\n      if (CartridgeArea->dram) T1MemoryDeInit(CartridgeArea->dram);\n      free(CartridgeArea);\n   }\n   CartridgeArea = NULL;\n}\n\n")
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

@@ -366,33 +366,54 @@ This is a linked-code/capability reduction, not a game-speed or hardware-memory
 measurement. All engine/backup/input/clock/BIOS/CDDA and 540 allocation-failure
 regressions still execute against the reduced object with the original timeouts.
 
-Generic cartridge code still retains stdio file primitives; formatting, math and
-native UBSan support also remain. Next remove the unreachable cartridge filename
-paths while preserving the admitted no-cartridge machine, then replace the
-remaining diagnostic/runtime imports with LK services and establish the final
-freestanding import allowlist. No Linux native artifact is a flashable core.
+## Owned volatile RAM cartridges
+
+`cart_ram_mib` selects none (0), 1 MiB or 4 MiB before initialization. Other
+values reject before arena admission. Cartridge RAM is zeroed on every begin,
+allocated inside the same lifetime arena and released at checked close; it is
+volatile and independent of internal backup RAM publication. The selected native
+factory rejects filename, flash, ROM, backup and modem cartridges. It retains
+only the pinned RAM handlers and default unmapped bus handlers; flush and
+teardown perform no cartridge file I/O. A required cartridge-object import gate
+rejects native stdio, ROM load/save and modem dependencies.
+
+The original CS1 ID reads expose 0xff, 0x5a and 0x5c for none, 1 MiB and 4 MiB.
+The 1 MiB card maps two 512 KiB banks at 0x02400000 and 0x02600000, each mirrored
+in the following 512 KiB; the intervening 1 MiB windows are holes. The 4 MiB
+card maps four independent contiguous banks at 0x02400000..0x027fffff. Required
+PAL/NTSC tests exercise byte/word/long bus accesses, zeroed repeated opens,
+mirrors/holes, bank independence and an original SH-2 fixture that writes the
+cartridge and publishes its readback to WRAM. No game or BIOS data is included.
+
+Each new RAM profile adds one allocation. All 55 failed allocation boundaries
+are followed by a successful actual frame and checked close for both sizes and
+both video standards: 220 additional cases, alongside all original 540 cases.
+The 88-symbol native probe export surface is unchanged. Remaining global stdio
+imports include optional SH1/MPEG ROM loader paths; this is not yet a final
+freestanding LK artifact. Formatting, math and native UBSan support remain too.
 
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`670690a6787c2b1aa6c24591ae272b73b8455bd5`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/670690a6787c2b1aa6c24591ae272b73b8455bd5),
-with [Extended run 47589331535](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47589331535)
-and [Neo run 47589331517](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/47589331517).
-The fresh logs passed Saturn host/ARM/QEMU FAT CD, all 16 CUE/CDDA and 16 BIOS
-profiles and 540 allocation failures per architecture, real SMPC UTC/PAL/NTSC, monotonic scheduler and two-port digital input and owned backup/publication checks, PS1 host/ARM/native,
-Neo, original cores, both menu packs and full KPA firmware. Its complete firmware
-artifact has 42,618,409 bytes and SHA-256
-`6b9da4f49356fe7466512c541835f151b07c29151bf3c3b8010e84deeedd8f4b`.
-Preserve it while the new closed-link-profile gates finish fresh CI. The earlier ARM32
+[`a493e77707c301b676f15bba127a98d13b79668d`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/a493e77707c301b676f15bba127a98d13b79668d),
+with [Extended run 48827435084](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48827435084)
+and [Neo run 48827435114](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48827435114).
+Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 540 previous
+allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
+Neo, existing cores, both menu packs and full KPA firmware. The full firmware
+artifact has 42,618,403 bytes and SHA-256
+`337de6fb8e768ef596e45a9609780d5d34729f24c05d01ef9cb9d4d0cdd9dba3`.
+Preserve it while the new RAM-cartridge gates finish fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU closed-link-profile and firmware logs and fix the first
-concrete failure. Remove the remaining cartridge filename/stdout runtime dependencies, supply LK services and verify the freestanding import allowlist. Only then connect the
-executable overlay, common KPA admission and guarded persistent worker, hardware
-input/AV, scanner, both menus, reset and separate manual/automatic persistence.
-Saturn is not yet a playable KPA menu system. Hardware tests, the consolidated
-download/recovery package and pausing the task follow all agreed software
-integration. No real ROM/BIOS or device flashing is added.
+Next: inspect actual host/ARM/QEMU RAM-cartridge and firmware logs and fix the
+first concrete failure. Remove optional SH1/MPEG native filename loader paths,
+supply LK diagnostic/runtime services and verify the freestanding import
+allowlist. Only then connect the executable overlay, common KPA admission and
+guarded persistent worker, hardware input/AV, scanner, both menus, reset and
+separate manual/automatic persistence. Saturn is not yet a playable KPA menu
+system. Hardware tests, the consolidated download/recovery package and pausing
+the task follow all agreed software integration. No device flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 

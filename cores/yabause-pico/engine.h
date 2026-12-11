@@ -27,6 +27,7 @@ struct saturn_engine_config {
     const void *backup_ram;
     size_t backup_bytes;
     int (*save_backup)(void *,const uint8_t *,size_t);
+    uint32_t cart_ram_mib;
 };
 /* Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
  * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
@@ -51,6 +52,8 @@ struct saturn_engine_config {
  * borrows the image only during its guarded call. Failed saves retain dirty
  * RAM/admission for retry. Normal end refuses unpersisted data; discard-end is
  * explicit. File publication and atomic replacement belong to the caller.
+ * cart_ram_mib accepts 0 (none), 1 or 4 for volatile RAM expansion, allocated
+ * inside the same arena. Native filename/flash/backup/modem carts reject.
  * BIOS compatibility, LK services and the final overlay ABI are later stages.
  * Failed initialization cleans up the attempted machine and releases admission.
  * An allocator ownership fault retains its span for explicit recovery; OOM

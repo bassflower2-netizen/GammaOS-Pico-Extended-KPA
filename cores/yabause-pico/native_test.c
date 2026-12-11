@@ -287,6 +287,56 @@ static void backup_tests(void *memory,size_t bytes)
     free(seed);free(expected);free(copy);free(saved);
     puts("Saturn owned exact backup RAM load/default format, source withdrawal, SH-2 odd-lane write/dirty flag, guarded export, writer reentry/failure retention/retry, dirty-close refusal, explicit discard and exact reopen passed");
 }
+static void cartridge_tests(void *memory,size_t bytes)
+{
+    const unsigned sizes[]={0,1,4};
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.context=&videos,.video=show,.audio=sound};
+    cfg.cart_ram_mib=2;assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained());
+    cfg.cart_ram_mib=UINT32_MAX;assert(saturn_engine_begin(memory,bytes,&cfg)==SATURN_ARGUMENT&&!saturn_engine_retained());
+    for(unsigned pal=0;pal<2;pal++)for(unsigned profile=0;profile<3;profile++)for(unsigned reopen=0;reopen<2;reopen++) {
+        cfg.pal=pal;cfg.cart_ram_mib=sizes[profile];
+        assert(!saturn_engine_begin(memory,bytes,&cfg));
+        unsigned id=profile==1?0x5a:profile==2?0x5c:0xff;
+        assert(MSH2->MappedMemoryReadByte(MSH2,0x04ffffffu)==id);
+        assert(MSH2->MappedMemoryReadWord(MSH2,0x04fffffeu)==(0xff00u|id));
+        assert(MSH2->MappedMemoryReadLong(MSH2,0x04fffffcu)==(0xff00ff00u|(id<<16)|id));
+        for(unsigned bank=0;bank<4;bank++) {
+            uint32_t base=0x02400000u+bank*0x100000u;
+            int mapped=profile==2||(profile==1&&!(bank&1u));
+            for(unsigned page=0;page<16;page++) {
+                uint32_t a=base+page*0x8000u;
+                assert(MSH2->MappedMemoryReadLong(MSH2,a)==(mapped?0u:UINT32_MAX));
+                MSH2->MappedMemoryWriteLong(MSH2,a,0x12340000u+bank*256u+page);
+                assert(MSH2->MappedMemoryReadLong(MSH2,a)==(mapped?0x12340000u+bank*256u+page:UINT32_MAX));
+                if(profile==1&&mapped)assert(MSH2->MappedMemoryReadLong(MSH2,a+0x80000u)==0x12340000u+bank*256u+page);
+            }
+            uint32_t end=base+(profile==1?0x7fffcu:0xffffcu);
+            MSH2->MappedMemoryWriteLong(MSH2,end,0x89abcdefu);
+            assert(MSH2->MappedMemoryReadLong(MSH2,end)==(mapped?0x89abcdefu:UINT32_MAX));
+            MSH2->MappedMemoryWriteByte(MSH2,base+8,0x42);
+            MSH2->MappedMemoryWriteWord(MSH2,base+10,0x7162);
+            assert(MSH2->MappedMemoryReadByte(MSH2,base+8)==(mapped?0x42:0xff));
+            assert(MSH2->MappedMemoryReadWord(MSH2,base+10)==(mapped?0x7162:0xffff));
+        }
+        /* Independent banks must retain their own first longword. */
+        for(unsigned bank=0;bank<4;bank++) {
+            int mapped=profile==2||(profile==1&&!(bank&1u));
+            assert(MSH2->MappedMemoryReadLong(MSH2,0x02400000u+bank*0x100000u)==(mapped?0x12340000u+bank*256u:UINT32_MAX));
+        }
+        MSH2->MappedMemoryWriteLong(MSH2,0x023ffffcu,0);
+        assert(MSH2->MappedMemoryReadLong(MSH2,0x023ffffcu)==UINT32_MAX);
+        /* Original fixture: SH-2 writes cartridge, reads it, publishes to WRAM. */
+        static const uint8_t program[]={0xd1,0x05,0xd2,0x06,0x21,0x22,0xd3,0x06,0x60,0x12,0x23,0x02,0xaf,0xfe,0,9,
+            0,9,0,9,0,9,0,9,0x02,0x40,0,0,0x12,0x34,0x56,0x78,0x06,0,0x80,0};
+        assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+        assert(!saturn_engine_frame());uint32_t value=0;
+        assert(!saturn_engine_read32(0x06008000u,&value)&&value==(profile?0x12345678u:UINT32_MAX));
+        struct saturn_arena_stats stats;saturn_arena_stats(&stats);
+        assert(!stats.failed&&stats.used>sizes[profile]*1024u*1024u);
+        assert(!saturn_engine_end()&&!saturn_engine_retained());
+    }
+    puts("Saturn owned volatile 0/1/4 MiB RAM cartridge IDs, zeroed reopen, byte/word/long SH-2 bus, bank independence, 1 MiB mirrors/holes and actual interpreter writes passed for PAL/NTSC");
+}
 int main(void)
 {
     calendar_tests();
@@ -352,6 +402,8 @@ int main(void)
     tick_tests(memory,bytes);
     pad_tests(memory,bytes);
     backup_tests(memory,bytes);
+    cartridge_tests(memory,bytes);
+    for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     free(storage);return 0;
 }

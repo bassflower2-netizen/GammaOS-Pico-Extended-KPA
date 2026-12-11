@@ -9,6 +9,7 @@
 #include "vidsoft.h"
 #include "scsp.h"
 #include "vdp2.h"
+#include "cs0.h"
 #include "libretro.h"
 #include <string.h>
 static struct saturn_engine_config host;
@@ -71,6 +72,7 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
     if(!memory || ((uintptr_t)memory&31u) || bytes<SATURN_ENGINE_ARENA_MIN || bytes>256u*1024u*1024u ||
        bytes>UINTPTR_MAX-(uintptr_t)memory || !cfg || cfg->size!=sizeof(*cfg) || cfg->pal>1 || cfg->bootstrap>1 ||
        (!cfg->bootstrap && !cfg->boot_rom) || cfg->rtc_unix_seconds>SATURN_RTC_MAX || cfg->pad_ports>3 ||
+       (cfg->cart_ram_mib!=0 && cfg->cart_ram_mib!=1 && cfg->cart_ram_mib!=4) ||
        overlaps(memory,bytes,cfg,sizeof(*cfg)) || overlaps(memory,bytes,&host,sizeof(host)) ||
        (cfg->context && overlaps(memory,bytes,cfg->context,1)) ||
        cfg->disc || cfg->bios || (cfg->cd &&
@@ -107,6 +109,7 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
     yabauseinit_struct init;memset(&init,0,sizeof init);
     init.sh2coretype=SH2CORE_INTERPRETER;init.vidcoretype=VIDCORE_SOFT;
     init.percoretype=SATURN_PERCORE_OWNED;
+    init.carttype=host.cart_ram_mib==1?CART_DRAM8MBIT:host.cart_ram_mib==4?CART_DRAM32MBIT:CART_NONE;
     init.sndcoretype=11; /* pinned frontend's actual SCSP PCM backend */
     init.m68kcoretype=M68KCORE_MUSASHI;init.cdcoretype=saturn_fat_cd_present()?SATURN_CDCORE_FAT:CDCORE_DUMMY;
     init.regionid=host.pal?12:1;init.videoformattype=(int)host.pal;
