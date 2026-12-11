@@ -269,4 +269,21 @@ scsp_path.write_bytes(scsp_path.read_bytes() + probe)
 replace("yabause/src/libretro/libretro.c",
         b'void YuiErrorMsg(const char *string)\n{\n   if (log_cb)\n      log_cb(RETRO_LOG_ERROR, "Yabause: %s\\n", string);\n}',
         b'extern void SaturnOwnedDiagnostic(const char *);\nvoid YuiErrorMsg(const char *string)\n{\n   SaturnOwnedDiagnostic(string);\n}')
+# Retain the verified copyright/header; replace the complete native error
+# implementation with typed owned bridges, including the variadic entry.
+error_path = "yabause/src/error.c"
+error_text = (destination / error_path).read_bytes()
+marker = b"static void AllocAmendPrintString("
+if error_text.count(marker) != 1:
+    raise SystemExit("unexpected pinned error implementation boundary")
+replace(error_path, error_text[error_text.index(marker):], b"""extern void SaturnOwnedError(int, const void *);
+extern void SaturnOwnedErrorV(const char *, va_list);
+void YabSetError(int type, const void *extra) { SaturnOwnedError(type, extra); }
+void YabErrorMsg(const char *format, ...) {
+   va_list args;
+   va_start(args, format);
+   SaturnOwnedErrorV(format, args);
+   va_end(args);
+}
+""")
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

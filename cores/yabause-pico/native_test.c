@@ -478,6 +478,74 @@ static void diagnostic_tests(void *memory,size_t bytes)
     assert(diagnostic_copy.size==sizeof diagnostic_copy);
     puts("Saturn actual YabSetError/YuiErrorMsg -> owned first-error snapshot -> guarded callback passed: bounded text, source withdrawal, truncation/drop counts, deferred real-frame delivery, recursion, BUSY reentry, NULL sink and release/reopen");
 }
+static void expect_error_text(const char *text,unsigned previous)
+{
+    saturn_diagnostic_flush();assert(unit_diagnostic_calls==previous+1);
+    assert(!strcmp(unit_diagnostic.text,text)&&!unit_diagnostic.truncated&&!unit_diagnostic.dropped);
+}
+static void error_tests(void *memory,size_t bytes)
+{
+    struct {int type;const char *expected;} cases[]={
+        {YAB_ERR_FILENOTFOUND,"File not found: VDP%08X%n\n"},
+        {YAB_ERR_FILEREAD,"Error reading file: VDP%08X%n\n"},
+        {YAB_ERR_FILEWRITE,"Error writing file: VDP%08X%n\n"},
+        {YAB_ERR_CANNOTINIT,"Cannot initialize VDP%08X%n\n"},
+        {YAB_ERR_SDL,"SDL Error: VDP%08X%n\n"},
+        {YAB_ERR_MEMORYALLOC,"Error allocating memory\n"},
+        {YAB_ERR_SH2READ,"SH2 read error\n"},{YAB_ERR_SH2WRITE,"SH2 write error\n"},
+        {YAB_ERR_UNKNOWN,"Unknown error occurred\n"},{-1,"Unknown error occurred\n"}};
+    unit_diagnostic_calls=0;saturn_diagnostic_bind(&unit_diagnostic_calls,diagnostic_unit_sink);
+    assert(!saturn_arena_fail_after(1)&&!saturn_arena_begin(memory,bytes));
+    for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++) {
+        unsigned before=unit_diagnostic_calls;
+        YabSetError(cases[i].type,"VDP%08X%n");expect_error_text(cases[i].expected,before);
+    }
+    unsigned before=unit_diagnostic_calls;YabSetError(YAB_ERR_CANNOTINIT,NULL);
+    expect_error_text("Cannot initialize (none)\n",before);
+    before=unit_diagnostic_calls;YabSetError(YAB_ERR_OTHER,NULL);saturn_diagnostic_flush();assert(unit_diagnostic_calls==before);
+    char large[256];memset(large,'k',sizeof large);YabSetError(YAB_ERR_FILENOTFOUND,large);
+    memset(large,0,sizeof large);saturn_diagnostic_flush();
+    assert(unit_diagnostic_calls==before+1&&unit_diagnostic.length==255&&unit_diagnostic.truncated);
+    assert(!memcmp(unit_diagnostic.text,"File not found: ",16));
+    for(unsigned j=16;j<255;j++)assert(unit_diagnostic.text[j]=='k');
+    before=unit_diagnostic_calls;
+    YabErrorMsg("hex=%08X signed=%lld max=%llu size=%zu %% %c %s",0x89abcdefu,(-9223372036854775807LL-1),18446744073709551615ULL,(size_t)123,'A',"done");
+    expect_error_text("hex=89ABCDEF signed=-9223372036854775808 max=18446744073709551615 size=123 % A done",before);
+    before=unit_diagnostic_calls;YabErrorMsg("%06d|%6u|%lx",-17,42u,0x1234ul);
+    expect_error_text("-00017|    42|1234",before);
+    int sentinel=123;before=unit_diagnostic_calls;YabErrorMsg("unsafe %n",&sentinel);
+    expect_error_text("Unsupported Saturn diagnostic format",before);assert(sentinel==123);
+    before=unit_diagnostic_calls;YabErrorMsg("bad %");expect_error_text("Unsupported Saturn diagnostic format",before);
+    before=unit_diagnostic_calls;YabErrorMsg("%99u",1u);expect_error_text("Unsupported Saturn diagnostic format",before);
+    before=unit_diagnostic_calls;YabErrorMsg(NULL);expect_error_text("Missing Saturn diagnostic format",before);
+    before=unit_diagnostic_calls;memset(large,'f',sizeof large);YabErrorMsg(large);
+    expect_error_text("Saturn diagnostic format too long",before);
+    struct saturn_arena_stats stats;saturn_arena_stats(&stats);
+    assert(!stats.used&&!stats.live&&!stats.failed&&stats.capacity==bytes);
+    saturn_diagnostic_release();saturn_arena_release();assert(!saturn_arena_fail_after(0));
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.context=&unit_diagnostic_calls,.diagnostic=diagnostic_unit_sink};
+    for(unsigned pal=0;pal<2;pal++) {
+        cfg.pal=pal;assert(!saturn_engine_begin(memory,bytes,&cfg));
+        for(unsigned cpu=0;cpu<2;cpu++) {
+            SH2_struct *sh=cpu?SSH2:MSH2;sh2regs_struct regs,after;
+            SH2GetRegisters(sh,&regs);regs.PC=0x12345678;regs.SR.all=0xf0;
+            for(unsigned r=0;r<16;r++)regs.R[r]=0x80000000u+r;
+            SH2SetRegisters(sh,&regs);unsigned prior=unit_diagnostic_calls;
+            YabSetError(YAB_ERR_SH2INVALIDOPCODE,sh);
+            uint32_t value=0;assert(!saturn_engine_read32(0x06008000u,&value));
+            assert(unit_diagnostic_calls==prior+1&&!unit_diagnostic.truncated);
+            assert(strstr(unit_diagnostic.text,cpu?"Slave SH2 invalid opcode":"Master SH2 invalid opcode"));
+            assert(strstr(unit_diagnostic.text,"PC=12345678 SR=000000F0"));
+            assert(strstr(unit_diagnostic.text,"R0=80000000")&&strstr(unit_diagnostic.text,"R15=8000000F"));
+            SH2GetRegisters(sh,&after);assert(!memcmp(regs.R,after.R,sizeof regs.R)&&regs.PC==after.PC&&regs.SR.all==after.SR.all);
+        }
+        unsigned prior=unit_diagnostic_calls;YabSetError(YAB_ERR_SH2INVALIDOPCODE,(void *)(uintptr_t)1);
+        uint32_t value=0;assert(!saturn_engine_read32(0x06008000u,&value));
+        assert(unit_diagnostic_calls==prior+1&&!strcmp(unit_diagnostic.text,"SH2 invalid opcode (missing context)\n"));
+        assert(!saturn_engine_end());
+    }
+    puts("Saturn actual error entries -> bounded owned construction passed: all categories, literal percent paths, NULL/long text, 64-bit limits, rejected writes/unsupported formats, no allocation under first-allocation failure and exact dual SH-2 register snapshots on PAL/NTSC");
+}
 int main(void)
 {
     native_rom_rejection_tests();
@@ -549,6 +617,7 @@ int main(void)
     absent_mpeg_tests(memory,bytes);
     noise_tests(memory,bytes);
     diagnostic_tests(memory,bytes);
+    error_tests(memory,bytes);
     for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     native_rom_rejection_tests();

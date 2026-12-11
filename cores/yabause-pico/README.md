@@ -478,24 +478,62 @@ still uses formatting/temporary allocation and requires the next integration
 step. This callback is the host-facing service for the later LK adapter, not yet
 a linked LK overlay or a playable Saturn menu entry.
 
+## Allocation-free bounded native error construction
+
+Actual YabSetError and YabErrorMsg now delegate to owned construction. The
+prepared source retains the upstream copyright/header while replacing the
+complete error implementation. No error construction uses heap allocation,
+strlen over transient input, or native printf/sprintf/vsprintf. A required
+object-level import gate checks both the actual native error entry object and
+the owned builder. Formatting/output primitives elsewhere in the engine remain
+separate work; this does not claim a fully freestanding core.
+
+All original error categories retain their text/prefix meaning. Filename and
+initialization extras are copied literally, including percent signs, and NULL
+extras receive a fixed placeholder. SH-2 opcode diagnostics snapshot only the
+known master/slave contexts, prioritize fixed-width PC/SR and include all sixteen
+general registers without modifying CPU state. Foreign or missing contexts
+produce a fixed error instead of dereferencing an arbitrary pointer. The compact
+register text replaces the previous oversized host-long-format dump.
+
+The variadic diagnostic subset supports literal text, %%, %s, %c, signed d/i,
+unsigned u/x/X, l/ll/z integer lengths and numeric widths up to 32 with optional
+zero fill. It handles signed 64-bit minimum without signed negation overflow.
+Unsupported conversions (including %n), flags/precision and oversized widths
+emit an explicit unsupported-format diagnostic; they never execute writes.
+Format strings of 256 bytes or more receive a fixed too-long diagnostic. All
+current pinned YabErrorMsg call sites use supported literal messages. This is a
+bounded diagnostic subset, not a general printf replacement.
+
+Construction retains a 256th content byte before its terminator so the existing
+255-byte diagnostic snapshot can truthfully report truncation. Source reads and
+output work are bounded; first-error retention, deferred guarded publication and
+callback recursion policy remain unchanged. Actual-entry regressions cover all
+categories, literal percent paths, NULL/long text, integer limits, rejected writes,
+exact master/slave register snapshots under PAL/NTSC and zero arena allocations
+with the first allocation configured to fail. All 760 prior allocation failures
+and the BIOS/CDDA/input/clock/backup/cartridge/noise gates remain required.
+YabErrorMsg adds one native test probe, bringing the temporary export set to 98;
+this is not the final LK ABI.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`8f564613d169f4f202dccfc505ab0ccf2671ea08`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/8f564613d169f4f202dccfc505ab0ccf2671ea08),
-with [Extended run 48861322960](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48861322960)
-and [Neo run 48861323002](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48861323002).
+[`51fa6a1362ef482395aa073c7fe58d0465d17be9`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/51fa6a1362ef482395aa073c7fe58d0465d17be9),
+with [Extended run 48871159760](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48871159760)
+and [Neo run 48871159551](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48871159551).
 Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
 allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
 Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,403 bytes and SHA-256
-`61c792c177fb5327d38cba2a441643297eb88c92e22713a2ff87e771bf1bc28e`.
-Preserve it while the guarded diagnostic gates finish fresh CI. The earlier ARM32
+artifact has 42,618,402 bytes and SHA-256
+`e38c2869e23cecbaed9715172274441d3ce92ff5fd0fd5bb529faac196487037`.
+Preserve it while bounded error construction finishes fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU diagnostic and firmware logs and
-fix the first concrete failure. Replace native error-message formatting/temporary allocation with bounded
-owned construction, supply the remaining formatting/math runtime services and
-LK adapter, then verify the freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
+Next: inspect actual host/ARM/QEMU bounded-error and firmware logs and
+fix the first concrete failure. Inventory and replace the remaining linked native output/formatting uses
+outside the error path, supply formatting/math runtime services and the LK
+adapter, then verify the freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
 guarded persistent worker, hardware input/AV, scanner, both menus, reset and
 separate manual/automatic persistence. Saturn is not yet a playable KPA menu
 system. Hardware tests, the consolidated download/recovery package and pausing

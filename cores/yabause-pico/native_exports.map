@@ -40,6 +40,7 @@
     VIDSoftSetNumPriorityThreads;
     VIDSoftSetVdp1ThreadEnable;
     YabSetError;
+    YabErrorMsg;
     YabFlushBackups;
     YabauseDeInit;
     YabauseExec;
