@@ -6,7 +6,12 @@
 #include <stdlib.h>
 #include <string.h>
 void __wrap_free(void *);
-static unsigned av;
+static unsigned av,diagnostics;
+static void report(void *ctx,const struct saturn_diagnostic *record)
+{
+    (void)ctx;assert(record&&record->size==sizeof *record&&record->length<256&&record->text[record->length]==0);
+    assert(saturn_engine_frame()==SATURN_BUSY&&saturn_engine_end()==SATURN_BUSY);++diagnostics;
+}
 static void show(void *ctx,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
 {(void)ctx;assert(p&&w&&h&&pitch);++av;assert(saturn_engine_end()==SATURN_BUSY);}
 static size_t sound(void *ctx,const int16_t *p,size_t n)
@@ -17,7 +22,7 @@ int main(int argc,char **argv)
 {
     const size_t bytes=SATURN_ENGINE_ARENA_MIN;unsigned char *allocation;
     assert(!posix_memalign((void **)&allocation,32,bytes+64));unsigned char *memory=allocation+32;
-    struct saturn_engine_config config={.size=sizeof config,.bootstrap=1,.video=show,.audio=sound};
+    struct saturn_engine_config config={.size=sizeof config,.bootstrap=1,.video=show,.audio=sound,.diagnostic=report};
     if(argc==2 && !strcmp(argv[1],"ownership")) {
         assert(!saturn_engine_begin(memory,bytes,&config));
         assert(saturn_arena_fail_after(1)); /* hook cannot change an admitted engine */
@@ -60,5 +65,6 @@ int main(int argc,char **argv)
     }
     }
     assert(total>(ramcart?80u:40u));
+    assert(diagnostics>0);
     free(allocation);return 0;
 }

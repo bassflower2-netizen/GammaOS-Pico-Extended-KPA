@@ -4,6 +4,7 @@
 #include "yabause.h"
 #include "smpc.h"
 #include "cs2.h"
+#include "error.h"
 #include "vdp2.h"
 #include "peripheral.h"
 #include <assert.h>
@@ -11,10 +12,20 @@
 #include <stdlib.h>
 #include <string.h>
 static unsigned videos,audios,reentry;
+static unsigned diagnostic_trigger,diagnostic_calls,inside_video;
+static char diagnostic_source[512];
+static struct saturn_diagnostic diagnostic_copy;
 static void show(void *ctx,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
 {
     assert(ctx==&videos&&p&&w>=320&&h>=224&&pitch==(size_t)w*2u);++videos;
     assert(saturn_engine_frame()==SATURN_BUSY&&saturn_engine_end()==SATURN_BUSY);++reentry;
+    if(diagnostic_trigger) {
+        diagnostic_trigger=0;inside_video=1;unsigned calls=diagnostic_calls;
+        YabSetError(YAB_ERR_OTHER,diagnostic_source);
+        memset(diagnostic_source,'z',sizeof diagnostic_source);
+        YabSetError(YAB_ERR_MEMORYALLOC,NULL);YabSetError(YAB_ERR_OTHER,"later error");
+        assert(diagnostic_calls==calls);inside_video=0;
+    }
 }
 static size_t sound(void *ctx,const int16_t *p,size_t n)
 {assert(ctx==&videos&&p&&n&&n<=4096);audios+=(unsigned)n;return n;}
@@ -417,6 +428,56 @@ static void noise_tests(void *memory,size_t bytes)
     for(unsigned i=0;i<4;i++)for(unsigned j=i+1;j<4;j++)assert(digest[i]!=digest[j]);
     printf("Saturn owned SCSP noise table digests: %08x %08x %08x %08x; seed/default, libc isolation, PAL/NTSC, actual frame, repeat-open and release passed\n",digest[0],digest[1],digest[2],digest[3]);
 }
+static void diagnostic_sink(void *context,const struct saturn_diagnostic *record)
+{
+    assert(context==&videos&&!inside_video&&record&&record->size==sizeof *record);
+    assert(record->length==255&&record->text[255]==0&&record->truncated&&record->dropped==2);
+    for(unsigned i=0;i<255;i++)assert(record->text[i]=='a');
+    diagnostic_copy=*record;++diagnostic_calls;
+    assert(saturn_engine_frame()==SATURN_BUSY&&saturn_engine_end()==SATURN_BUSY);
+    assert(saturn_engine_end_discard_backup()==SATURN_BUSY&&saturn_engine_backup_flush()==SATURN_BUSY);
+    uint32_t value=0;assert(saturn_engine_read32(0x06008000u,&value)==SATURN_BUSY&&!value);
+    YabSetError(YAB_ERR_OTHER,"recursive callback diagnostic");
+    saturn_diagnostic_flush(); /* callback recursion cannot dispatch again */
+}
+static unsigned unit_diagnostic_calls;
+static struct saturn_diagnostic unit_diagnostic;
+static void diagnostic_unit_sink(void *context,const struct saturn_diagnostic *record)
+{
+    assert(context==&unit_diagnostic_calls);unit_diagnostic=*record;++unit_diagnostic_calls;
+    SaturnOwnedDiagnostic("recursive");saturn_diagnostic_flush();
+}
+static void diagnostic_tests(void *memory,size_t bytes)
+{
+    unsigned char input[256];memset(input,'q',sizeof input);
+    saturn_diagnostic_bind(&unit_diagnostic_calls,diagnostic_unit_sink);
+    SaturnOwnedDiagnostic(NULL);saturn_diagnostic_flush();assert(!unit_diagnostic_calls);
+    SaturnOwnedDiagnostic("");saturn_diagnostic_flush();assert(unit_diagnostic_calls==1&&!unit_diagnostic.length&&!unit_diagnostic.truncated&&!unit_diagnostic.dropped);
+    input[255]=0;SaturnOwnedDiagnostic((char *)input);saturn_diagnostic_flush();
+    assert(unit_diagnostic_calls==2&&unit_diagnostic.length==255&&!unit_diagnostic.truncated);
+    input[255]='q';SaturnOwnedDiagnostic((char *)input);memset(input,0,sizeof input);
+    SaturnOwnedDiagnostic("dropped");saturn_diagnostic_flush();
+    assert(unit_diagnostic_calls==3&&unit_diagnostic.length==255&&unit_diagnostic.truncated&&unit_diagnostic.dropped==1);
+    for(unsigned i=0;i<255;i++)assert(unit_diagnostic.text[i]=='q');
+    saturn_diagnostic_release();SaturnOwnedDiagnostic("stale");saturn_diagnostic_flush();assert(unit_diagnostic_calls==3);
+    const uint8_t loop[]={0xaf,0xfe,0,9};
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.context=&videos,.video=show,.audio=sound,.diagnostic=diagnostic_sink};
+    for(unsigned profile=0;profile<4;profile++) {
+        cfg.pal=profile&1u;cfg.diagnostic=profile<3?diagnostic_sink:NULL;
+        unsigned before=diagnostic_calls;
+        assert(!saturn_engine_begin(memory,bytes,&cfg));
+        assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+        memset(diagnostic_source,'a',sizeof diagnostic_source);diagnostic_source[511]=0;
+        diagnostic_trigger=1;assert(!saturn_engine_frame()&&!diagnostic_trigger);
+        assert(diagnostic_calls==before+(profile<3));
+        assert(!saturn_engine_frame()&&diagnostic_calls==before+(profile<3));
+        assert(!saturn_engine_end());
+        YabSetError(YAB_ERR_OTHER,"after close");saturn_diagnostic_flush();
+        assert(diagnostic_calls==before+(profile<3));
+    }
+    assert(diagnostic_copy.size==sizeof diagnostic_copy);
+    puts("Saturn actual YabSetError/YuiErrorMsg -> owned first-error snapshot -> guarded callback passed: bounded text, source withdrawal, truncation/drop counts, deferred real-frame delivery, recursion, BUSY reentry, NULL sink and release/reopen");
+}
 int main(void)
 {
     native_rom_rejection_tests();
@@ -487,6 +548,7 @@ int main(void)
     cartridge_tests(memory,bytes);
     absent_mpeg_tests(memory,bytes);
     noise_tests(memory,bytes);
+    diagnostic_tests(memory,bytes);
     for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     native_rom_rejection_tests();

@@ -59,10 +59,11 @@ static int ready(void)
 static int close_owned(void)
 {
     struct saturn_arena_stats before;saturn_arena_stats(&before);
-    if(before.failed&~SATURN_ARENA_OOM){failed=1;busy=0;return SATURN_ENGINE;}
+    if(before.failed&~SATURN_ARENA_OOM){failed=1;saturn_diagnostic_flush();busy=0;return SATURN_ENGINE;}
     YabauseDeInit();retro_deinit();
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);
-    if(stats.failed&~SATURN_ARENA_OOM){failed=1;busy=0;return SATURN_ENGINE;}
+    if(stats.failed&~SATURN_ARENA_OOM){failed=1;saturn_diagnostic_flush();busy=0;return SATURN_ENGINE;}
+    saturn_diagnostic_flush();saturn_diagnostic_release();
     saturn_noise_release();saturn_backup_release();saturn_pad_release();saturn_ticks_release();saturn_rtc_release();saturn_bios_release();saturn_fat_cd_release();saturn_arena_release();admitted=busy=failed=frames=0;
     arena=0;arena_bytes=0;memset(&host,0,sizeof host);return 0;
 }
@@ -117,6 +118,7 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
     init.biospath=saturn_bios_present()?SATURN_BIOS_TOKEN:0;init.cdpath=host.disc;
     init.buppath=saturn_backup_present()?SATURN_BACKUP_TOKEN:0;
     init.skip_load=(int)host.bootstrap;
+    saturn_diagnostic_bind(host.context,host.diagnostic);
     saturn_noise_begin(host.noise_seed);
     int rc=YabauseInit(&init);
     /* Pacing belongs to the caller; native spin-waits cannot consume a
@@ -129,9 +131,10 @@ int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_con
     }
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);
     if(rc || stats.failed || failed || saturn_bios_fault() || saturn_fat_cd_fault() || saturn_ticks_fault() || saturn_backup_fault()) {
+        SaturnOwnedDiagnostic("Saturn core initialization failed");
         failed=1;(void)close_owned();return SATURN_ENGINE;
     }
-    busy=0;return 0;
+    saturn_diagnostic_flush();busy=0;return 0;
 }
 int saturn_engine_bootstrap(unsigned cpu,const void *image,size_t bytes,uint32_t address,uint32_t pc)
 {
@@ -145,7 +148,7 @@ int saturn_engine_bootstrap(unsigned cpu,const void *image,size_t bytes,uint32_t
     SH2WriteNotify(address,(u32)bytes);
     sh2regs_struct regs;memset(&regs,0,sizeof regs);regs.PC=pc;regs.R[15]=0x060ff000u-(cpu*0x1000u);regs.SR.all=0xf0;
     SH2SetRegisters(sh,&regs);if(cpu)yabsys.IsSSH2Running=1;
-    busy=0;return 0;
+    saturn_diagnostic_flush();busy=0;return 0;
 }
 int saturn_engine_read32(uint32_t address,uint32_t *out)
 {
@@ -153,20 +156,20 @@ int saturn_engine_read32(uint32_t address,uint32_t *out)
     if(ready())return SATURN_ENGINE;
     if(!out || ((uintptr_t)out&3u) || (address&3u) || address<0x06000000u || address>0x060ffffcu ||
        overlaps(out,sizeof(*out),arena,arena_bytes))return SATURN_ARGUMENT;
-    busy=1;*out=MappedMemoryReadLongNocache(MSH2,address);busy=0;return 0;
+    busy=1;*out=MappedMemoryReadLongNocache(MSH2,address);saturn_diagnostic_flush();busy=0;return 0;
 }
 int saturn_engine_frame(void)
 {
     if(busy)return SATURN_BUSY;
     if(ready())return SATURN_ENGINE;
     busy=1;
-    if(saturn_ticks_sample()){failed=1;busy=0;return SATURN_ENGINE;}
-    if(saturn_pad_sample()){failed=1;busy=0;return SATURN_ENGINE;}
+    if(saturn_ticks_sample()){failed=1;saturn_diagnostic_flush();busy=0;return SATURN_ENGINE;}
+    if(saturn_pad_sample()){failed=1;saturn_diagnostic_flush();busy=0;return SATURN_ENGINE;}
     DisableAutoFrameSkip();SpeedThrottleDisable();
     int rc=YabauseExec();++frames;
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);if(rc || stats.failed || saturn_bios_fault() || saturn_fat_cd_fault())failed=1;
     if(!failed){saturn_rtc_frame(yabsys.IsPal!=0);saturn_ticks_frame(yabsys.IsPal!=0);}
-    busy=0;return failed?SATURN_ENGINE:0;
+    saturn_diagnostic_flush();busy=0;return failed?SATURN_ENGINE:0;
 }
 static int backup_ready(void)
 {
@@ -192,19 +195,19 @@ int saturn_engine_backup_copy(void *out,size_t bytes)
     if(!backup_ready())return SATURN_ENGINE;
     if(!out || bytes!=SATURN_BACKUP_BYTES || overlaps(out,bytes,arena,arena_bytes) ||
        overlaps(out,bytes,&host,sizeof host))return SATURN_ARGUMENT;
-    busy=1;memcpy(out,BupRam,bytes);busy=0;return 0;
+    busy=1;memcpy(out,BupRam,bytes);saturn_diagnostic_flush();busy=0;return 0;
 }
 int saturn_engine_backup_flush(void)
 {
     if(busy)return SATURN_BUSY;
     if(!admitted)return SATURN_ENGINE;
-    busy=1;int rc=backup_flush_owned();busy=0;return rc;
+    busy=1;int rc=backup_flush_owned();saturn_diagnostic_flush();busy=0;return rc;
 }
 int saturn_engine_end(void)
 {
     if(busy)return SATURN_BUSY;
     if(!admitted)return SATURN_ENGINE;
-    busy=1;int rc=backup_flush_owned();if(rc){busy=0;return rc;}return close_owned();
+    busy=1;int rc=backup_flush_owned();if(rc){saturn_diagnostic_flush();busy=0;return rc;}return close_owned();
 }
 int saturn_engine_end_discard_backup(void)
 {
@@ -219,14 +222,14 @@ int saturn_engine_cd_read(uint32_t lba,void *out,size_t bytes)
     if(!host.bootstrap || frames || !saturn_fat_cd_lba(lba) || !out || bytes!=SATURN_CD_DATA_BYTES ||
        overlaps(out,bytes,arena,arena_bytes) || !saturn_fat_cd_disjoint(out,bytes))return SATURN_ARGUMENT;
     memset(out,0,bytes);busy=1;
-    if(!Cs2Area || Cs2Area->getsectsize!=SATURN_CD_DATA_BYTES){failed=1;busy=0;return SATURN_ENGINE;}
+    if(!Cs2Area || Cs2Area->getsectsize!=SATURN_CD_DATA_BYTES){failed=1;saturn_diagnostic_flush();busy=0;return SATURN_ENGINE;}
     Cs2Area->outconcddev=Cs2Area->filter;Cs2Area->outconcddevnum=0;
     partition_struct *p=Cs2ReadUnFilteredSector(lba+150u);
-    if(!p || !p->numblocks || saturn_fat_cd_fault()){failed=1;busy=0;return SATURN_ENGINE;}
+    if(!p || !p->numblocks || saturn_fat_cd_fault()){failed=1;saturn_diagnostic_flush();busy=0;return SATURN_ENGINE;}
     unsigned last=p->numblocks-1u;block_struct *block=p->block[last];
-    if(!block || block->size!=SATURN_CD_DATA_BYTES){failed=1;busy=0;return SATURN_ENGINE;}
+    if(!block || block->size!=SATURN_CD_DATA_BYTES){failed=1;saturn_diagnostic_flush();busy=0;return SATURN_ENGINE;}
     memcpy(out,block->data,bytes);p->size-=block->size;Cs2FreeBlock(block);
-    p->block[last]=0;p->blocknum[last]=0xff;Cs2SortBlocks(p);--p->numblocks;busy=0;return 0;
+    p->block[last]=0;p->blocknum[last]=0xff;Cs2SortBlocks(p);--p->numblocks;saturn_diagnostic_flush();busy=0;return 0;
 }
 int saturn_engine_cd_audio(uint32_t lba)
 {
@@ -234,9 +237,9 @@ int saturn_engine_cd_audio(uint32_t lba)
     if(ready())return SATURN_ENGINE;
     if(!host.bootstrap || frames || !saturn_fat_cd_audio_lba(lba))return SATURN_ARGUMENT;
     busy=1;
-    if(!Cs2Area){failed=1;busy=0;return SATURN_ENGINE;}
+    if(!Cs2Area){failed=1;saturn_diagnostic_flush();busy=0;return SATURN_ENGINE;}
     Cs2Area->outconcddev=Cs2Area->filter;Cs2Area->outconcddevnum=0;
     partition_struct *p=0;int rc=Cs2ReadFilteredSector(lba+150u,&p);
     if(rc || p || saturn_fat_cd_fault())failed=1;
-    busy=0;return failed?SATURN_ENGINE:0;
+    saturn_diagnostic_flush();busy=0;return failed?SATURN_ENGINE:0;
 }

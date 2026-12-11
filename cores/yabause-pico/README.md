@@ -445,23 +445,57 @@ Four internal noise-service/table probes extend the native bring-up exports
 from 88 to 92, without defining the final LK ABI. All prior 760 allocation-failure,
 BIOS, CDDA, input, clock, backup and cartridge gates remain mandatory.
 
+## Guarded bounded core diagnostics
+
+The optional `diagnostic(context, record)` callback receives a borrowed snapshot
+of the first native core error captured since the prior publication. Its record
+includes a size, byte length, NUL-terminated 256-byte text buffer, truncation flag
+and saturating count of later messages discarded before publication. Source text
+is copied immediately; no pointer to native transient storage is retained. The
+service performs no allocation, formatting or native output. NULL disables the
+channel. Empty strings are valid; null strings are ignored. Recursive messages
+and flush attempts during the callback are ignored.
+
+Actual YuiErrorMsg consumes this owned service, replacing its dependency on the
+frontend log callback. Publication occurs after native initialization, frame,
+media/register work and teardown, with the engine still busy. Callback attempts
+to execute, close, save or read the machine receive BUSY. Diagnostic delivery is
+observational and does not change existing return codes or park healthy frames.
+Failed initialization supplies a fixed fallback error without allocation, so
+native error formatting failure during OOM cannot silently hide that failure.
+Checked close releases the context, callback and queued bytes. Retained faulty
+ownership does not authorize releasing the machine or its borrowed services.
+
+Tests exercise the actual YabSetError/YuiErrorMsg path during real PAL/NTSC
+frames, deferred publication outside the video callback, immediate source
+withdrawal, exact-boundary/nonterminated input, truncation/drop counts, NULL
+sink, callback recursion, BUSY reentry and clean reopen. The partial-init fault
+matrix requires guarded diagnostic publication as well as successful retry.
+All existing 760 allocation-failure cases and native core gates remain required.
+Five internal service/error probes extend the native bring-up exports from 92
+to 97; this does not establish a final LK ABI. Native error-message construction
+still uses formatting/temporary allocation and requires the next integration
+step. This callback is the host-facing service for the later LK adapter, not yet
+a linked LK overlay or a playable Saturn menu entry.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`6c2f1810fdeb74b5c1915e561b4dfa669217bbfb`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/6c2f1810fdeb74b5c1915e561b4dfa669217bbfb),
-with [Extended run 48850418113](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48850418113)
-and [Neo run 48850418005](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48850418005).
+[`8f564613d169f4f202dccfc505ab0ccf2671ea08`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/8f564613d169f4f202dccfc505ab0ccf2671ea08),
+with [Extended run 48861322960](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48861322960)
+and [Neo run 48861323002](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48861323002).
 Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
 allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
 Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,407 bytes and SHA-256
-`723462eb8b3e09d09d67528dfa86721f963da80cf6beb17e0fb533931e6577e0`.
-Preserve it while the owned-noise gates finish fresh CI. The earlier ARM32
+artifact has 42,618,403 bytes and SHA-256
+`61c792c177fb5327d38cba2a441643297eb88c92e22713a2ff87e771bf1bc28e`.
+Preserve it while the guarded diagnostic gates finish fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU noise-fingerprint and firmware logs and
-fix the first concrete failure. Supply explicit LK diagnostic, formatting and
-remaining runtime services, then verify the freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
+Next: inspect actual host/ARM/QEMU diagnostic and firmware logs and
+fix the first concrete failure. Replace native error-message formatting/temporary allocation with bounded
+owned construction, supply the remaining formatting/math runtime services and
+LK adapter, then verify the freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
 guarded persistent worker, hardware input/AV, scanner, both menus, reset and
 separate manual/automatic persistence. Saturn is not yet a playable KPA menu
 system. Hardware tests, the consolidated download/recovery package and pausing

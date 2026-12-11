@@ -25,7 +25,7 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
-for source in cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+for source in cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
   "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"
@@ -41,6 +41,10 @@ make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
   FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 \
   DEBUG=0 \
   TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} -lm -fsanitize=undefined ${supportlibs[*]}"
+"$nmtool" --undefined-only "$work/source/yabause/src/libretro/libretro.c.o" > "$out/diagnostic-imports.txt"
+if ! grep -Eq '[[:space:]]U[[:space:]]+SaturnOwnedDiagnostic$' "$out/diagnostic-imports.txt"; then
+  echo "Actual native error frontend must consume owned diagnostics" >&2;exit 1
+fi
 "$nmtool" --undefined-only "$work/source/yabause/src/scsp.c.o" > "$out/noise-imports.txt"
 python3 - "$out/noise-imports.txt" <<'PYNOISE'
 from pathlib import Path

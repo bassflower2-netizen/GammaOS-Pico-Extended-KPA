@@ -26,6 +26,7 @@
     SH2WriteNotify;
     SSH2;
     SaturnFatCD;
+    SaturnOwnedDiagnostic;
     SaturnOwnedNoise;
     SaturnOwnedNoiseDigest;
     SaturnOwnedRtc;
@@ -38,6 +39,7 @@
     VIDSoftSetNumLayerThreads;
     VIDSoftSetNumPriorityThreads;
     VIDSoftSetVdp1ThreadEnable;
+    YabSetError;
     YabFlushBackups;
     YabauseDeInit;
     YabauseExec;
@@ -76,6 +78,9 @@
     saturn_fat_cd_open;
     saturn_fat_cd_present;
     saturn_fat_cd_release;
+    saturn_diagnostic_bind;
+    saturn_diagnostic_flush;
+    saturn_diagnostic_release;
     saturn_noise_begin;
     saturn_noise_release;
     saturn_pad_bind;

@@ -265,4 +265,8 @@ unsigned int SaturnOwnedNoiseDigest(void)
 """
 scsp_path = destination / "yabause/src/scsp.c"
 scsp_path.write_bytes(scsp_path.read_bytes() + probe)
+# Core errors leave the native logger through a bounded owned diagnostic queue.
+replace("yabause/src/libretro/libretro.c",
+        b'void YuiErrorMsg(const char *string)\n{\n   if (log_cb)\n      log_cb(RETRO_LOG_ERROR, "Yabause: %s\\n", string);\n}',
+        b'extern void SaturnOwnedDiagnostic(const char *);\nvoid YuiErrorMsg(const char *string)\n{\n   SaturnOwnedDiagnostic(string);\n}')
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")
