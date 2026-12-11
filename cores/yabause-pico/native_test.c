@@ -3,6 +3,7 @@
 #include "engine.h"
 #include "yabause.h"
 #include "smpc.h"
+#include "cs2.h"
 #include "vdp2.h"
 #include "peripheral.h"
 #include <assert.h>
@@ -337,8 +338,54 @@ static void cartridge_tests(void *memory,size_t bytes)
     }
     puts("Saturn owned volatile 0/1/4 MiB RAM cartridge IDs, zeroed reopen, byte/word/long SH-2 bus, bank independence, 1 MiB mirrors/holes and actual interpreter writes passed for PAL/NTSC");
 }
+static void absent_mpeg_tests(void *memory,size_t bytes)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.context=&videos,.video=show,.audio=sound};
+    const uint8_t loop[]={0xaf,0xfe,0,9};
+    enum { CDB_HIRQ_CMOK=0x0001, CDB_HIRQ_CSCT=0x0004, CDB_HIRQ_MPED=0x0800 };
+    for(unsigned pal=0;pal<2;pal++) {
+        cfg.pal=pal;assert(!saturn_engine_begin(memory,bytes,&cfg));
+        assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+        assert(!Cs2Area->mpegpath&&!Cs2Area->isonesectorstored);
+        Cs2Area->mpegpath=(char *)(uintptr_t)1; /* No filename may be dereferenced. */
+        MappedMemoryWriteWordNocache(MSH2,0x05890008u,0); /* acknowledge old IRQ */
+        MappedMemoryWriteWordNocache(MSH2,0x05890018u,0xe200u);
+        MappedMemoryWriteWordNocache(MSH2,0x0589001cu,0);
+        MappedMemoryWriteWordNocache(MSH2,0x05890020u,0);
+        MappedMemoryWriteWordNocache(MSH2,0x05890024u,1);
+        assert(!saturn_engine_frame());
+        assert((Cs2Area->reg.HIRQ&(CDB_HIRQ_CMOK|CDB_HIRQ_MPED))==(CDB_HIRQ_CMOK|CDB_HIRQ_MPED));
+        assert(!(Cs2Area->reg.HIRQ&CDB_HIRQ_CSCT)&&!Cs2Area->isonesectorstored);
+        assert(Cs2Area->outconmpegrom==Cs2Area->filter&&Cs2Area->outconmpegromnum==0);
+        Cs2Area->mpegpath=NULL;assert(!saturn_engine_end());
+    }
+    puts("Saturn actual HLE MPEG ROM command preserves absent-ROM completion/IRQ without file access or sector allocation on PAL/NTSC");
+}
+static void native_rom_rejection_tests(void)
+{
+    yabauseinit_struct cfg;memset(&cfg,0,sizeof cfg);
+    /* Sentinel globals make a missing early guard observable even when the
+     * deliberately invalid SH-2 core would independently reject later. */
+    cfg.usethreads=1;cfg.numthreads=37;cfg.sh2coretype=0x7fffffff;
+    struct saturn_arena_stats before,after;saturn_arena_stats(&before);
+    unsigned old_video=videos,old_audio=audios;
+    unsigned char snapshot[sizeof yabsys];memcpy(snapshot,&yabsys,sizeof yabsys);
+    assert(YabauseInit(NULL)==-1);
+    for(unsigned profile=0;profile<4;profile++) {
+        /* Non-dereferenceable paths verify rejection without filename access. */
+        cfg.use_cd_block_lle=profile==0?1:profile==3?-1:0;
+        cfg.sh1rompath=profile==1?(char *)(uintptr_t)1:NULL;
+        cfg.mpegpath=profile==2?(char *)(uintptr_t)1:NULL;
+        assert(YabauseInit(&cfg)==-1);
+        saturn_arena_stats(&after);assert(before.capacity==after.capacity&&before.used==after.used&&before.live==after.live&&before.failed==after.failed);
+        assert(!memcmp(snapshot,&yabsys,sizeof yabsys));
+        assert(videos==old_video&&audios==old_audio&&!saturn_engine_retained());
+    }
+    puts("Saturn native SH1/MPEG filename and LLE configurations reject before global mutation, heap or AV; owned HLE profile preserved");
+}
 int main(void)
 {
+    native_rom_rejection_tests();
     calendar_tests();
     const size_t bytes=SATURN_ENGINE_ARENA_MIN;
     unsigned char *storage;assert(!posix_memalign((void **)&storage,32,bytes+64));
@@ -403,7 +450,9 @@ int main(void)
     pad_tests(memory,bytes);
     backup_tests(memory,bytes);
     cartridge_tests(memory,bytes);
+    absent_mpeg_tests(memory,bytes);
     for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
+    native_rom_rejection_tests();
     free(storage);return 0;
 }

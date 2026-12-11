@@ -202,4 +202,39 @@ new_init = prefix + b"   switch(type)\n   {\n" + old_init[ram_at:ram_end] + b"  
 replace(cart_path, old_init, new_init)
 replace(cart_path, cart_text[flush_at:deinit_at], b"void CartFlush(void) { /* Volatile RAM has no file backing. */ }\n\n")
 replace(cart_path, cart_text[deinit_at:state_at], b"void CartDeInit(void)\n{\n   if (CartridgeArea) {\n      if (CartridgeArea->dram) T1MemoryDeInit(CartridgeArea->dram);\n      free(CartridgeArea);\n   }\n   CartridgeArea = NULL;\n}\n\n")
+# The owned engine uses the HLE CD block and checked FAT media exclusively.
+# Reject unsupported native ROM configuration before touching globals or heap.
+replace("yabause/src/yabause.c",
+        b"int YabauseInit(yabauseinit_struct *init)\r\n{\r\n",
+        b"int YabauseInit(yabauseinit_struct *init)\r\n{\r\n   if (!init || init->use_cd_block_lle || init->sh1rompath || init->mpegpath) return -1;\r\n")
+yabause_path = "yabause/src/yabause.c"
+yabause_text = (destination / yabause_path).read_bytes()
+start = b"   // Initialize CD Block \r\n"
+end = b"   if (Cs2Init(init->carttype,"
+if yabause_text.count(start) != 1 or yabause_text.count(end) != 1:
+    raise SystemExit("unexpected pinned CD block initialization boundary")
+first, last = yabause_text.index(start), yabause_text.index(end)
+if first >= last:
+    raise SystemExit("unexpected pinned CD block initialization order")
+replace(yabause_path, yabause_text[first:last],
+        b"   /* Owned FAT CD uses the HLE block; native SH1/MPEG ROM paths are rejected. */\r\n")
+# No admitted caller can reach the native optional ROM loaders. Remove their
+# definitions as well so section collection cannot retain generic T123Load.
+for function, memory, size in (("LoadSH1Rom", "SH1Rom", "0x10000"),
+                               ("LoadMpegRom", "SH1MpegRom", "0x80000")):
+    original = f"int {function}(const char *filename)\n{{\n   return T123Load({memory}, {size}, 2, filename);\n}}".encode()
+    replace("yabause/src/memory.c", original,
+            b"/* Optional native ROM file loader excluded from owned HLE profile. */")
+# Preserve the existing no-MPEG-ROM command response, without native file I/O.
+cs2_text = (destination / "yabause/src/cs2.c").read_bytes()
+first = cs2_text.index(b"void Cs2GetMPEGRom(void) {")
+last = cs2_text.index(b"  doCDReport(Cs2Area->status);", first)
+replace("yabause/src/cs2.c", cs2_text[first:last],
+        b"void Cs2GetMPEGRom(void) {\r\n  Cs2Area->mpgauth |= 0x300;\r\n  Cs2Area->outconmpegrom = Cs2Area->filter;\r\n  Cs2Area->outconmpegromnum = 0;\r\n  /* No MPEG card ROM is admitted; report the original absent-ROM response. */\r\n")
+# The selected HLE profile has no SH1 file tracing service.
+trace_text = (destination / "yabause/src/sh7034.c").read_bytes()
+first = trace_text.index(b"void cd_trace_log(const char * format, ...)")
+last = trace_text.index(b"void print_tocr()", first)
+replace("yabause/src/sh7034.c", trace_text[first:last],
+        b"void cd_trace_log(const char * format, ...) { (void)format; }\n\n")
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

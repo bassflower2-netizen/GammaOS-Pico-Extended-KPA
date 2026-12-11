@@ -76,15 +76,15 @@ import sys
 names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
 forbidden = {'malloc','calloc','realloc','free','memalign','aligned_alloc','posix_memalign','strdup','strndup','__strdup','__libc_malloc','__libc_calloc','__libc_realloc','__libc_free'}
 assert not (names & forbidden), f'unwrapped engine allocator: {names & forbidden}'
-native_frontend = {'open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
+native_frontend = {'fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
 assert not (names & native_frontend), f'unused native frontend imports survived: {names & native_frontend}'
 exports = {line.split()[-1].split('@')[0] for line in Path(sys.argv[2]).read_text().splitlines() if line.split()}
 expected = set(re.findall(r'^\s+([A-Za-z_][A-Za-z_0-9]*);$', Path(sys.argv[3]).read_text(), re.M))
 assert exports == expected, f'native export mismatch: missing={expected-exports}, extra={exports-expected}'
 linked = {line.split()[-1] for line in subprocess.check_output([sys.argv[4], '--defined-only', sys.argv[5]], text=True).splitlines() if line.split()}
-removed = {'ISOCD','PERLIBRETROJoy','SH2DebugInterpreter','DoMovie','init_disk_control_interface','retro_load_game','retro_run','filestream_open'}
+removed = {'ISOCD','PERLIBRETROJoy','SH2DebugInterpreter','DoMovie','init_disk_control_interface','retro_load_game','retro_run','filestream_open','LoadSH1Rom','LoadMpegRom','T123Load','T123Save'}
 assert not (linked & removed), f'unused native frontend survived section collection: {linked & removed}'
-print(f'Saturn closed native engine profile: {len(exports)} explicit exports; no native directory/process/descriptor/clock frontend imports; all direct heap calls use owned arena')
+print(f'Saturn closed native engine profile: {len(exports)} explicit exports; no native file/directory/process/descriptor/clock frontend imports; all direct heap calls use owned arena')
 PY
 "$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined \
   cores/yabause-pico/engine.c cores/yabause-pico/native_test.c \

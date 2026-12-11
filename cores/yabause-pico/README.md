@@ -388,28 +388,52 @@ cartridge and publishes its readback to WRAM. No game or BIOS data is included.
 Each new RAM profile adds one allocation. All 55 failed allocation boundaries
 are followed by a successful actual frame and checked close for both sizes and
 both video standards: 220 additional cases, alongside all original 540 cases.
-The 88-symbol native probe export surface is unchanged. Remaining global stdio
-imports include optional SH1/MPEG ROM loader paths; this is not yet a final
-freestanding LK artifact. Formatting, math and native UBSan support remain too.
+The 88-symbol native probe export surface is unchanged. The next stage below
+closes the remaining native ROM/trace file dependencies.
+
+## HLE-only CD block and closed native file services
+
+The selected engine explicitly rejects null native initialization, CD-block LLE,
+SH1-ROM filenames and MPEG-ROM filenames before any global mutation, allocation
+or AV callback. The original LLE initialization branch and its native ROM loader
+definitions are removed from the prepared source. The verified upstream archive
+remains unchanged. The owned BIOS reset-vector and FAT CD/CDDA routes remain
+selected; no SH1 firmware or MPEG card is admitted by this profile.
+
+The CD block MPEG boot-ROM command retains the original absent-ROM response:
+filter selection, authentication bits, CD report and CMOK/MPED completion, with
+no sector allocation or filename access. PAL/NTSC regressions send command 0xe2
+through actual SH-2 mapped CD registers, assert the IRQ/sector result and use an
+invalid private filename pointer to detect any attempted native access. Native
+configuration rejection is checked before and after the full lifecycle tests.
+The SH1 trace logger's hardcoded host file is also removed from this profile;
+future diagnostics must use an explicit LK service rather than native logging.
+
+A required link gate now rejects stdio file primitives in addition to the prior
+native process/directory/descriptor/clock services. The linked symbol inventory
+must exclude generic T123Load/T123Save and the SH1/MPEG file loaders. Exact 88
+exports, arena ownership and all previous 760 allocation-failure cases remain
+mandatory with unchanged timeouts. Formatting/output, math, pseudo-random and
+native sanitizer/runtime imports still require LK integration; this is not yet
+a freestanding or flashable Saturn overlay.
 
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`a493e77707c301b676f15bba127a98d13b79668d`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/a493e77707c301b676f15bba127a98d13b79668d),
-with [Extended run 48827435084](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48827435084)
-and [Neo run 48827435114](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48827435114).
-Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 540 previous
+[`c196618d115cdb9bfbebb724897c05cf0300bd07`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/c196618d115cdb9bfbebb724897c05cf0300bd07),
+with [Extended run 48839582563](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48839582563)
+and [Neo run 48839582684](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48839582684).
+Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
 allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
 Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,403 bytes and SHA-256
-`337de6fb8e768ef596e45a9609780d5d34729f24c05d01ef9cb9d4d0cdd9dba3`.
-Preserve it while the new RAM-cartridge gates finish fresh CI. The earlier ARM32
+artifact has 42,618,402 bytes and SHA-256
+`f6e9ee731ce24ac50019f2a2bfb7d451260830d3890759981a56f51610cb25de`.
+Preserve it while the HLE-only native-file gates finish fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU RAM-cartridge and firmware logs and fix the
-first concrete failure. Remove optional SH1/MPEG native filename loader paths,
-supply LK diagnostic/runtime services and verify the freestanding import
-allowlist. Only then connect the executable overlay, common KPA admission and
+Next: inspect actual host/ARM/QEMU HLE-only file-closure and firmware logs and
+fix the first concrete failure. Supply explicit LK diagnostic, formatting and
+remaining runtime services, then verify the freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
 guarded persistent worker, hardware input/AV, scanner, both menus, reset and
 separate manual/automatic persistence. Saturn is not yet a playable KPA menu
 system. Hardware tests, the consolidated download/recovery package and pausing
