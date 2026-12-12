@@ -326,4 +326,28 @@ replace("yabause/src/cd_drive.c", b'#include "ygr.h"', b'#include "ygr.h"\n#incl
 replace("yabause/src/cd_drive.c",
         b'      printf("sector head:");\n      for (i=12; i<16; i++)\n          printf(" %02X", buf[i]);\n      printf("\\n");',
         b'      YabErrorMsg("CD sector head: %02X %02X %02X %02X", (unsigned)buf[12], (unsigned)buf[13], (unsigned)buf[14], (unsigned)buf[15]);')
+# Replace the two transcendental initialization loops with immutable integer
+# results of the pinned equations. The decay curve is exactly linear.
+replace("yabause/src/scsp.c", b"extern unsigned int SaturnOwnedNoise(void);",
+        b"extern unsigned int SaturnOwnedNoise(void);\nextern unsigned SaturnOwnedSCSPAttack(unsigned);\nextern unsigned SaturnOwnedSCSPLevel(unsigned);")
+replace("yabause/src/scsp.c",
+        b"      // Attack Curve (x^7 ?)\r\n      x = pow (((double)(SCSP_ENV_MASK - i) / (double)SCSP_ENV_LEN), 7);\r\n      x *= (double)SCSP_ENV_LEN;\r\n      scsp_env_table[i] = SCSP_ENV_MASK - (s32)x;\r\n\r\n      // Decay curve (x = linear)\r\n      x = pow (((double)i / (double)SCSP_ENV_LEN), 1);\r\n      x *= (double)SCSP_ENV_LEN;\r\n      scsp_env_table[i + SCSP_ENV_LEN] = SCSP_ENV_MASK - (s32)x;",
+        b"      scsp_env_table[i] = (s32)SaturnOwnedSCSPAttack(i);\r\n      scsp_env_table[i + SCSP_ENV_LEN] = SCSP_ENV_MASK - (s32)i;")
+replace("yabause/src/scsp.c",
+        b"    scsp_tl_table[i] = scsp_round(pow(10, ((double)i * -0.3762) / 20) * 1024.0);",
+        b"    scsp_tl_table[i] = (s32)SaturnOwnedSCSPLevel(i);")
+scsp_path = destination / "yabause/src/scsp.c"
+scsp_path.write_bytes(scsp_path.read_bytes() + b"""
+unsigned int SaturnOwnedSCSPTable(unsigned table, unsigned index)
+{
+   if (table == 0 && index < SCSP_ENV_LEN * 2) return (unsigned int)scsp_env_table[index];
+   if (table == 1 && index < 256) return (unsigned int)scsp_tl_table[index];
+   return 0xffffffffu;
+}
+""")
+# Timer divisors are three-bit register fields; diagnostic powers of two
+# are exact integer shifts, including when inspecting an incomplete machine.
+for timer in ("timasd", "timbsd", "timcsd"):
+    replace("yabause/src/scsp.c", f'(int)pow(2, (double)scsp.{timer})'.encode(),
+            f'(int)(1u << (scsp.{timer} & 7u))'.encode())
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

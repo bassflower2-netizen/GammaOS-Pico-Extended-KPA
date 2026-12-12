@@ -30,6 +30,7 @@
     SSH2;
     SaturnFatCD;
     SaturnOwnedDiagnostic;
+    SaturnOwnedSCSPTable;
     SaturnOwnedNoise;
     SaturnOwnedNoiseDigest;
     SaturnOwnedRtc;

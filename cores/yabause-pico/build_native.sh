@@ -20,12 +20,13 @@ esac
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+python3 cores/yabause-pico/generate_scsp_tables.py --check
 python3 cores/yabause-pico/prepare_source.py "$source_dir" "$work/source"
 includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work/source/yabause/src/libretro/libretro-common/include")
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
-for source in cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+for source in cores/yabause-pico/scsp_tables.c cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
   "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"
@@ -40,7 +41,14 @@ make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
   HAVE_SSE=0 HAVE_THREADS=0 HAVE_MUSASHI=1 ENABLE_CHD=0 ENABLE_ZLIB=0 \
   FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 \
   DEBUG=0 \
-  TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} -lm -fsanitize=undefined ${supportlibs[*]}"
+  TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} -fsanitize=undefined ${supportlibs[*]}"
+python3 - "$out/yabause-native-NOT-FOR-FLASHING.so" <<'PYMATH'
+import subprocess
+import sys
+needed = subprocess.check_output(['readelf', '-d', sys.argv[1]], text=True)
+assert 'Shared library: [libm.so' not in needed, 'engine must not directly depend on native libm'
+print('Saturn engine links without a direct native libm dependency; reference math is test-only')
+PYMATH
 "$nmtool" --undefined-only "$work/source/yabause/src/cs2.c.o" > "$out/ip-imports.txt"
 python3 - "$out/ip-imports.txt" <<'PYIP'
 from pathlib import Path
@@ -81,8 +89,8 @@ python3 - "$out/noise-imports.txt" <<'PYNOISE'
 from pathlib import Path
 import sys
 names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
-assert 'SaturnOwnedNoise' in names, 'actual SCSP must consume owned noise'
-assert not (names & {'rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy'}), 'SCSP native entropy import survived'
+assert {'SaturnOwnedNoise','SaturnOwnedSCSPAttack','SaturnOwnedSCSPLevel'} <= names, 'actual SCSP must consume owned noise and immutable math tables'
+assert not (names & {'rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','pow','powf','powl'}), 'SCSP native entropy/math import survived'
 print('Saturn actual SCSP object consumes owned noise without native random/entropy services')
 PYNOISE
 "$nmtool" --undefined-only "$work/source/yabause/src/cs0.c.o" > "$out/cartridge-imports.txt"
@@ -120,7 +128,7 @@ import sys
 names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
 forbidden = {'malloc','calloc','realloc','free','memalign','aligned_alloc','posix_memalign','strdup','strndup','__strdup','__libc_malloc','__libc_calloc','__libc_realloc','__libc_free'}
 assert not (names & forbidden), f'unwrapped engine allocator: {names & forbidden}'
-native_frontend = {'scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf','__isoc99_scanf','__isoc99_fscanf','__isoc99_vsscanf','printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
+native_frontend = {'pow','powf','powl','exp','expf','expl','log','logf','logl','scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf','__isoc99_scanf','__isoc99_fscanf','__isoc99_vsscanf','printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
 assert not (names & native_frontend), f'unused native frontend imports survived: {names & native_frontend}'
 exports = {line.split()[-1].split('@')[0] for line in Path(sys.argv[2]).read_text().splitlines() if line.split()}
 expected = set(re.findall(r'^\s+([A-Za-z_][A-Za-z_0-9]*);$', Path(sys.argv[3]).read_text(), re.M))
@@ -132,6 +140,7 @@ print(f'Saturn closed native engine profile: {len(exports)} explicit exports; no
 PY
 "$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined \
   cores/yabause-pico/engine.c cores/yabause-pico/native_test.c \
+  -lm \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-native-test"
 timeout 60 "${runner[@]}" "$out/saturn-native-test"
 "$compiler" "${flags[@]}" -fsanitize=undefined \

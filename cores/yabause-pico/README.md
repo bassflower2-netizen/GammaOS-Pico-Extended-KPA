@@ -578,24 +578,52 @@ The synthetic backing image is restored and its existing hash/write checks remai
 required. All previous 760 allocation-failure cases and original core/firmware
 gates still run with their existing timeouts. No real ROM/BIOS data is added.
 
+## Immutable SCSP initialization math
+
+The selected SCSP engine now obtains its attack and total-level initialization
+values from reproducible immutable integer tables. The attack result is derived
+with exact integer arithmetic from the pinned rational seventh-power equation;
+the total-level results are generated with 80-digit Decimal arithmetic and a
+checked margin from half-integer rounding boundaries. The linear decay curve is
+assigned directly. The generator's mandatory --check gate verifies the checked-in
+source on every build. These are mathematical coefficients, not game/BIOS data.
+
+Actual SCSP initialization consumes both owned table providers. Required native
+entry regressions compare all 2048 envelope and 256 total-level entries against
+the original libm equations on each target, including repeated PAL/NTSC lifetimes
+and actual frames. Reference libm is linked only to the comparison executable;
+the engine itself links without -lm and its direct dependency inventory rejects
+libm. Existing exact SCSP/CDDA PCM regressions remain required. This preserves
+the pinned integer audio coefficients and does not claim hardware accuracy or
+performance measurements.
+
+Three-bit timer-divisor diagnostics use exact bounded integer shifts instead of
+pow(2, divisor). The complete SCSP-object gate rejects pow, and the linked engine
+rejects native pow/exp/log families alongside all earlier native service bans.
+Other floating arithmetic still uses compiler/runtime support. Native sanitizer
+and string/memory support remain; this is not yet a freestanding LK artifact.
+One read-only native table probe extends the temporary export set from 101 to
+102 without establishing the final overlay ABI. All prior 760 allocation-failure
+cases, source/mode checks and original emulator/firmware gates remain mandatory.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`16ffd23a8dc7cd546e5ff0c81d1425e3952e301d`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/16ffd23a8dc7cd546e5ff0c81d1425e3952e301d),
-with [Extended run 48891693777](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48891693777)
-and [Neo run 48891693825](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48891693825).
+[`186080dcabe985c247ce32e5ef465f001f0fcd46`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/186080dcabe985c247ce32e5ef465f001f0fcd46),
+with [Extended run 48899510615](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48899510615)
+and [Neo run 48899510724](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48899510724).
 Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
 allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
 Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,406 bytes and SHA-256
-`7831c0aefd0ccea67e57d4d362956e08defb3c88065725ca4bb5242a6d09a427`.
-Preserve it while the field-bounded IP integration finishes fresh CI. The earlier ARM32
+artifact has 42,618,412 bytes and SHA-256
+`5e4a3921b6e3341c2174ff4e271d07940aef060271005f6acfe231c0245b47ce`.
+Preserve it while immutable SCSP math finishes fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU IP-window and firmware logs and
-fix the first concrete failure. Inventory the freestanding ARM math/string requirements, supply explicit
-runtime services and the LK adapter, then verify the freestanding import
-allowlist. Only then connect the executable overlay, common KPA admission and
+Next: inspect actual host/ARM/QEMU SCSP-table and firmware logs and
+fix the first concrete failure. Build the freestanding ARM runtime inventory with explicit memory/string
+providers and compiler arithmetic support, supply the LK adapter, then verify
+the freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
 guarded persistent worker, hardware input/AV, scanner, both menus, reset and
 separate manual/automatic persistence. Saturn is not yet a playable KPA menu
 system. Hardware tests, the consolidated download/recovery package and pausing

@@ -6,6 +6,8 @@
 #include "cs2.h"
 #include "error.h"
 #include "osdcore.h"
+#include "scsp_tables.h"
+#include <math.h>
 #include "vdp2.h"
 #include "peripheral.h"
 #include <assert.h>
@@ -593,6 +595,30 @@ static void osd_tests(void *memory,size_t bytes)
     }
     puts("Saturn actual OSD status -> bounded owned diagnostics passed: visibility/TTL/type guards, literal source withdrawal, first/drop metadata, long text, no queue heap or raster writes, real PAL/NTSC frames, NULL sink and reopen");
 }
+static void scsp_table_tests(void *memory,size_t bytes)
+{
+    const uint8_t loop[]={0xaf,0xfe,0,9};
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.context=&videos,.video=show,.audio=sound};
+    for(unsigned profile=0;profile<4;profile++) {
+        cfg.pal=profile&1u;assert(!saturn_engine_begin(memory,bytes,&cfg));
+        for(unsigned i=0;i<1024;i++) {
+            double attack=pow((double)(1023-i)/1024.0,7.0)*1024.0;
+            double decay=pow((double)i/1024.0,1.0)*1024.0;
+            assert(SaturnOwnedSCSPTable(0,i)==1023u-(uint32_t)attack);
+            assert(SaturnOwnedSCSPTable(0,i+1024)==1023u-(uint32_t)decay);
+        }
+        for(unsigned i=0;i<256;i++) {
+            double level=pow(10.0,((double)i * -0.3762)/20.0)*1024.0;
+            assert(SaturnOwnedSCSPTable(1,i)==(uint32_t)(level+0.5));
+        }
+        assert(SaturnOwnedSCSPTable(0,2048)==UINT32_MAX&&SaturnOwnedSCSPTable(1,256)==UINT32_MAX&&SaturnOwnedSCSPTable(2,0)==UINT32_MAX);
+        uint32_t first=SaturnOwnedSCSPTable(0,0),last=SaturnOwnedSCSPTable(1,255);
+        assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u)&&!saturn_engine_frame());
+        assert(SaturnOwnedSCSPTable(0,0)==first&&SaturnOwnedSCSPTable(1,255)==last);
+        assert(!saturn_engine_end());
+    }
+    puts("Saturn actual 2048 envelope and 256 total-level entries exactly match original libm equations: PAL/NTSC, repeat-open, real frames and probe boundaries; engine has no transcendental math import");
+}
 int main(void)
 {
     native_rom_rejection_tests();
@@ -666,6 +692,7 @@ int main(void)
     diagnostic_tests(memory,bytes);
     error_tests(memory,bytes);
     osd_tests(memory,bytes);
+    scsp_table_tests(memory,bytes);
     for(unsigned i=0;i<32;i++)assert(storage[i]==0xa5&&memory[bytes+i]==0x5a);
     puts("Saturn actual SMPC INTBACK UTC BCD registers, leap/century rollover, real PAL/NTSC frames, repeated opens and clock release passed");
     native_rom_rejection_tests();
