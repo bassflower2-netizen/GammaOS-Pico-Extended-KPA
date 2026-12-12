@@ -34,11 +34,27 @@
 #define saturn_session_end saturn_lk_end
 static int host_frame(void);
 #endif
+#ifdef SATURN_CARD_TEST
+#undef saturn_session_begin
+#ifdef SATURN_HOST_TEST
+#define saturn_session_begin saturn_lk_begin_card
+#elif defined(SATURN_WORKER_TEST)
+#define saturn_session_begin saturn_worker_begin_card
+#else
+#define saturn_session_begin saturn_session_begin_card
+#endif
+#ifdef SATURN_WORKER_TEST
+#define saturn_worker_begin saturn_worker_begin_card
+#endif
+#endif
 #include "kpa_owner_fixture.h"
 #include "flat-identity.h"
 #include <stdio.h>
 #include <sys/mman.h>
-struct medium {struct disk disk;uint32_t bios,cd,bios_dir;unsigned bios_reads,cd_reads;};
+#ifdef SATURN_CARD_TEST
+static const char *packaged_profile;
+#endif
+struct medium {struct disk disk;uint32_t bios,cd,bios_dir,profile,profile_bytes;unsigned bios_reads,cd_reads;char json[1537];};
 static struct {
     struct medium *medium;unsigned videos,audio,ticks,inputs,prepares,saves,closes,fail_prepare,fail_save,fail_clock,fail_cd;
     uint8_t *saved;
@@ -141,6 +157,25 @@ static void make_media(struct medium *m,unsigned fat32,const uint8_t *image,size
     add_file(d,&next,saturn,1,"TONE    BIN",tone,sizeof tone);
     const char cue[]="FILE \"original.iso\" BINARY\n TRACK 01 MODE1/2048\n INDEX 01 00:00:00\nFILE \"tone.bin\" BINARY\n TRACK 02 AUDIO\n INDEX 01 00:00:00\n";
     add_file(d,&next,saturn,2,"MIXED   CUE",(const uint8_t *)cue,sizeof cue-1);
+    int n=snprintf(m->json,sizeof m->json,
+        "{\"version\":1,\"machine\":%u,\"pointer_bits\":%u,\"image_bytes\":%u,\"data_bytes\":%u,\"entry_offset\":%u,\"relocations\":%u,"
+        "\"identity_crc32\":\"%08x\",\"image_sha256\":\"%064u\",\"elf_sha256\":\"%064u\",\"api_version\":1,"
+        "\"path\":\"/cores/saturn.img\",\"source_sha256\":\"%064u\",\"upstream_commit\":\"%040u\"}",
+        word(image+16),word(image+20),word(image+24),word(image+28),word(image+32),word(image+36),word(image+48),0u,0u,0u,0u);
+#ifdef SATURN_CARD_TEST
+    if(packaged_profile) {
+        FILE *f=fopen(packaged_profile,"rb");assert(f&&!fseek(f,0,SEEK_END));long bytes=ftell(f);assert(bytes>0&&bytes<=1536);rewind(f);
+        assert(fread(m->json,1,(size_t)bytes,f)==(size_t)bytes&&!fclose(f));n=(int)bytes;m->json[n]=0;
+    }
+#endif
+    assert(n>0&&n<=1536);m->profile_bytes=(uint32_t)n;
+    m->profile=add_file(d,&next,d->directory,1,"SATURN  JSN",(const uint8_t *)m->json,1536);
+    /* FAT's 8.3 extension for JSON is four bytes: create its real LFN. */
+    uint8_t *dir=d->bytes+(size_t)d->directory*512u;
+    memmove(dir+64,dir+32,32);put32(dir+64+28,(uint32_t)n);uint8_t *lfn=dir+32;memset(lfn,0xff,32);lfn[0]=0x41;lfn[11]=0x0f;lfn[12]=0;lfn[26]=lfn[27]=0;
+    unsigned sum=0;for(unsigned i=0;i<11;i++)sum=(((sum&1u)<<7)+(sum>>1)+dir[64+i])&255u;lfn[13]=(uint8_t)sum;
+    static const unsigned offsets[]={1,3,5,7,9,14,16,18,20,22,24,28,30};
+    const char name[]="saturn.json";for(unsigned i=0;i<13;i++)put16(lfn+offsets[i],i<sizeof name?(unsigned char)name[i]:0xffffu);
 }
 static void released(void)
 {assert(!saturn_session_retained()&&saturn_session_frame()==-1);available();}
@@ -149,17 +184,86 @@ static struct saturn_session_request request(fat_vol *volume,uint8_t *seed)
     struct saturn_session_request q={.volume=volume,.bios_path="/bios/saturn.bin",.media_path="/roms/saturn/original.iso",
         .image_identity=SATURN_TEST_IMAGE_CRC,.stack_seed=0x456789ab,.prepare=prepare,.prepare_context=&sink,.finish=close_session,
         .config={.size=sizeof q.config,.version=1,.pointer_bits=sizeof(void *)*8u,.context=&sink,.video=video,.audio=audio,
-            .monotonic_us=ticks,.save_backup=save,.backup_ram=seed,.backup_bytes=65536,.pad_ports=3,.digital_input=input}};return q;
+            .monotonic_us=ticks,.save_backup=save,.backup_ram=seed,.backup_bytes=65536,.pad_ports=3,.digital_input=input}};
+#ifdef SATURN_CARD_TEST
+    q.image_identity=0;
+#endif
+    return q;
 }
+#ifdef SATURN_CARD_TEST
+static void profile_text(struct medium *m,const char *text,size_t bytes)
+{
+    struct disk *d=&m->disk;assert(bytes<=1536);
+    for(unsigned i=0;i<3;i++)memset(d->bytes+(size_t)lba(d,m->profile+i*2u)*512,0,512);
+    for(size_t i=0;i<(bytes+511)/512;i++) {
+        size_t n=bytes-i*512;if(n>512)n=512;
+        memcpy(d->bytes+(size_t)lba(d,m->profile+(uint32_t)i*2u)*512,text+i*512,n);
+    }
+    put32(d->bytes+(size_t)d->directory*512+64+28,(uint32_t)bytes);
+}
+static void rejected_profile(struct medium *m,const struct saturn_session_request *q,const char *text,int expected)
+{
+    profile_text(m,text,strlen(text));unsigned cached=syncs;
+    memset(reservation,0xa5,SATURN_KPA_IMAGE);memset((uint8_t *)reservation+SATURN_KPA_IMAGE,0x33,1536);
+    int rc=saturn_session_begin(q);if(rc!=expected)fprintf(stderr,"profile expected %d got %d: %s\n",expected,rc,text);assert(rc==expected);released();assert(syncs==cached);all(reservation,SATURN_KPA_IMAGE,0xa5);
+    /* Invalid size/missing entry do not read payload or write staging. */
+    if(expected==-3&&strlen(text)>0)all((uint8_t *)reservation+SATURN_KPA_IMAGE,1536,0);
+}
+static void bad_profiles(struct medium *m,const struct saturn_session_request *q)
+{
+    static const char *changes[][2]={
+        {"\"version\":1","\"version\":2"},{"\"version\":1","\"version\":01"},
+        {"\"version\":1","\"version\":4294967296"},{"\"version\":1","\"version\":null"},
+        {"\"version\":1","\"version\":1.0"},{"\"version\":1","\"version\":1,\"version\":1"},
+        {"\"version\":1","\"unknown\":1"},{"\"api_version\":1","\"api_version\":2"},
+        {"/cores/saturn.img","/cores/otherx.img"},{"\"path\":","\"pathx\":"},
+        {"\"source_sha256\":\"0","\"source_sha256\":\"g"},
+        {"\"source_sha256\":\"0","\"source_sha256\":\""},
+        {"\"upstream_commit\":\"0","\"upstream_commit\":\"Z"}};
+    char text[1537];
+    for(unsigned i=0;i<sizeof changes/sizeof changes[0];i++) {
+        const char *pos=strstr(m->json,changes[i][0]);assert(pos);size_t prefix=(size_t)(pos-m->json);
+        memcpy(text,m->json,prefix);strcpy(text+prefix,changes[i][1]);strcat(text,pos+strlen(changes[i][0]));
+        rejected_profile(m,q,text,-3);
+    }
+    static const char *numbers[]={"machine","pointer_bits","image_bytes","data_bytes","entry_offset","relocations"};
+    for(unsigned i=0;i<sizeof numbers/sizeof numbers[0];i++) {
+        strcpy(text,m->json);char key[40];snprintf(key,sizeof key,"\"%s\":",numbers[i]);char *pos=strstr(text,key);assert(pos);
+        pos+=strlen(key);*pos=*pos=='9'?'8':'9';rejected_profile(m,q,text,-3);
+    }
+    strcpy(text,m->json);char *crc=strstr(text,"identity_crc32\":\"");assert(crc);crc+=strlen("identity_crc32\":\"");*crc=*crc=='f'?'0':'f';rejected_profile(m,q,text,-3);
+    strcpy(text,m->json);strcat(text,"x");rejected_profile(m,q,text,-3);
+    strcpy(text,m->json);text[strlen(text)-1]=0;rejected_profile(m,q,text,-3);
+    strcpy(text,m->json);char *slash=strstr(text,"/cores/");assert(slash);*slash='\\';rejected_profile(m,q,text,-3);
+    profile_text(m,m->json,m->profile_bytes);
+    uint8_t *entry=m->disk.bytes+(size_t)m->disk.directory*512+64;uint32_t size=m->profile_bytes;
+    unsigned cached=syncs;
+    put32(entry+28,1537);assert(saturn_session_begin(q)==-3);released();put32(entry+28,0);assert(saturn_session_begin(q)==-3);released();put32(entry+28,size);
+    entry[-32]=0xe5;entry[0]='X';assert(saturn_session_begin(q)==-5);released();entry[0]='S';entry[-32]=0x41;
+    /* A missing SFN still carries the old LFN, so hide the LFN as well. */
+    m->disk.fail_lba=lba(&m->disk,m->profile);assert(saturn_session_begin(q)==-5);released();m->disk.fail_lba=0;
+    assert(syncs==cached);profile_text(m,m->json,m->profile_bytes);
+    puts("Saturn packaged-card profile: bounded strict JSON, duplicates/overflow/target/layout/path/CRC rejection, missing/short I/O, no executable/cache writes and lease cleanup passed");
+}
+#endif
 int main(int argc,char **argv)
 {
 #ifdef SATURN_WORKER_TEST
-    assert(argc==3);saturn_test_wait_failures=2;
+#ifdef SATURN_CARD_TEST
+    assert(argc==3||argc==4);if(argc==4)packaged_profile=argv[3];
+#else
+    assert(argc==3);
+#endif
+    saturn_test_wait_failures=2;
     assert(!saturn_worker_retained()&&!saturn_worker_end(0)&&saturn_worker_end(2)==-1);
     assert(saturn_worker_begin(0)==-1&&saturn_worker_frame()==-1);
     assert(!saturn_test_thread_attempts&&!saturn_test_thread_starts);
 #else
+#ifdef SATURN_CARD_TEST
+    assert(argc==2||argc==3);if(argc==3)packaged_profile=argv[2];
+#else
     assert(argc==2);
+#endif
 #endif
     FILE *f=fopen(argv[1],"rb");assert(f&&!fseek(f,0,SEEK_END));long n=ftell(f);assert(n>=64&&!fseek(f,0,SEEK_SET));
     file_bytes=(size_t)n;uint8_t *image=malloc(file_bytes),*seed=malloc(65536),*copy=malloc(65536),*expected=malloc(65536);sink.saved=malloc(65536);
@@ -216,6 +320,10 @@ int main(int argc,char **argv)
         bad=q;bad.media_path="/roms/saturn/missing.iso";assert(saturn_session_begin(&bad)==-5&&sink.videos==videos);released();
         medium.disk.fail_lba=lba(&medium.disk,medium.bios+4);assert(saturn_session_begin(&q)==-3&&sink.videos==videos);medium.disk.fail_lba=0;released();
         sink.fail_cd=1;assert(saturn_session_begin(&q)==-3&&sink.videos==videos);sink.fail_cd=0;medium.disk.fail_lba=0;released();
+#ifdef SATURN_CARD_TEST
+        bad=q;bad.image_identity=1;reads=medium.disk.reads;assert(saturn_session_begin(&bad)==-1&&medium.disk.reads==reads);
+        if(!packaged_profile)bad_profiles(&medium,&q);
+#endif
         for(unsigned pal=0;pal<2;pal++)for(unsigned disc=0;disc<3;disc++) {
             char bios_path[32]="/bios/saturn.bin",media_path[64];
             strcpy(media_path,disc==2?"/roms/saturn/mixed.cue":"/roms/saturn/original.iso");
@@ -277,6 +385,9 @@ int main(int argc,char **argv)
 #ifdef SATURN_HOST_TEST
     assert(displayed&&submitted&&restored&&silenced);
     puts("Saturn KPA hardware adapter on real worker/core: RGB565/44100-Hz AV, both pads, PAL/NTSC VFP, pause, guarded writer preparation and restore-before-lease-release passed");
+#endif
+#ifdef SATURN_CARD_TEST
+    puts("Saturn packaged-card selected identity reached real owned BIOS/CD/SH-2/AV with source withdrawal and close recovery");
 #endif
     puts("Saturn owned flat BIOS/CD session passed: real fragmented FAT16/FAT32 BIOS reset PC/SP, ISO/CUE/CS2 admission, PAL/NTSC SH-2/AV, source withdrawal, guarded callbacks, pre-I/O caller spans/writer preparation, backup retry/discard and failed-frame parking");return 0;
 }

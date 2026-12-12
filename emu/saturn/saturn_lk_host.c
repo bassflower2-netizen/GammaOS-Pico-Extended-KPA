@@ -87,14 +87,14 @@ static void finish(void *context)
     host.save=0;host.diagnostic=0;host.prepare=0;host.finish=0;host.clock=0;host.input=0;host.user_context=host.prepare_context=0;
     if(!was_busy){enter_critical_section();host.busy=0;exit_critical_section();}
 }
-int saturn_lk_begin(const struct saturn_session_request *selected)
+static int begin(const struct saturn_session_request *selected,unsigned from_card)
 {
     if(lock())return -2;
     if(host.prepared)return unlock(-2);
     int held=saturn_worker_retained();if(held)return unlock(held<0?held:-2);
     if(!outside(selected,sizeof *selected)||(uintptr_t)selected%__alignof__(*selected))return unlock(-1);
     struct saturn_session_request q=*selected;
-    if(q.live_count>SATURN_SESSION_LIVE_MAX)return unlock(-1);
+    if((from_card&&q.image_identity)||q.live_count>SATURN_SESSION_LIVE_MAX)return unlock(-1);
     if(add(&q,q.config.context,1)||add(&q,q.prepare_context,1)||
        add(&q,(const void *)(uintptr_t)q.config.save_backup,1)||
        add(&q,(const void *)(uintptr_t)q.config.diagnostic,1)||
@@ -107,7 +107,7 @@ int saturn_lk_begin(const struct saturn_session_request *selected)
     q.config.context=&host;q.config.video=video;q.config.audio=audio;q.config.monotonic_us=ticks;
     q.config.digital_input=input;q.config.save_backup=host.save?save:0;q.config.diagnostic=host.diagnostic?diagnostic:0;
     q.prepare=prepare;q.prepare_context=&host;q.finish=finish;
-    int rc=saturn_worker_begin(&q);
+    int rc=from_card?saturn_worker_begin_card(&q):saturn_worker_begin(&q);
     if(!rc) {
         host.old_aspect=g_genesis_aspect;host.old_filter=g_genesis_filter;host.old_ratio=g_genesis_aspect_x1000;
         g_genesis_aspect=1;g_genesis_filter=0;g_genesis_aspect_x1000=1333;host.prepared=1;
@@ -118,6 +118,8 @@ int saturn_lk_begin(const struct saturn_session_request *selected)
     }
     return unlock(rc);
 }
+int saturn_lk_begin(const struct saturn_session_request *q) {return begin(q,0);}
+int saturn_lk_begin_card(const struct saturn_session_request *q) {return begin(q,1);}
 int saturn_lk_frame(uint16_t a,uint16_t b)
 {
     if(lock())return -2;

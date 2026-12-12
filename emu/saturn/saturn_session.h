@@ -27,6 +27,9 @@ struct saturn_session_request {
  * volume/card through close. An incomplete failed cleanup retains admission.
  * No implicit BIOS/mode choice, manual CPU bootstrap, reset or savestate. */
 int saturn_session_begin(const struct saturn_session_request *);
+/* Same explicit BIOS/CD/PAL/cart/RTC request, with image_identity required zero.
+ * Select build identity from the packaged descriptor, on this worker thread. */
+int saturn_session_begin_card(const struct saturn_session_request *);
 int saturn_session_retained(void);
 int saturn_session_frame(void);
 int saturn_session_backup_dirty(void);

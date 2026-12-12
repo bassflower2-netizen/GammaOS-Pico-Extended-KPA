@@ -79,6 +79,8 @@ jobs:
             ${{ runner.temp }}/saturn-native/production/saturn-worker-test
             ${{ runner.temp }}/saturn-native/production/saturn-lk-host-test
             ${{ runner.temp }}/saturn-native/production/saturn-lk-services-test
+            ${{ runner.temp }}/saturn-native/production/saturn-card-session-test
+            ${{ runner.temp }}/saturn-native/production/saturn-card-host-test
             ${{ runner.temp }}/saturn-native/production/flat-layout.json
             ${{ runner.temp }}/saturn-native/production/flat-identity.h
             ${{ runner.temp }}/saturn-native/production/production-imports.txt

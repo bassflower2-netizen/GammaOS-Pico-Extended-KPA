@@ -19,6 +19,7 @@ MAX_IMAGE = 16 * 1024 * 1024
 MAX_SOURCE = 64 * 1024 * 1024
 GUIDE = ("Saturn software integration in progress; no menu launch is enabled yet.\n"
          "The ARM module is /cores/saturn.img; /cores/saturn.json identifies this exact build.\n"
+         "The selected launch checks saturn.json before executing its matching saturn.img.\n"
          "Supply your own exactly 512 KiB BIOS as an explicitly selected /bios/*.bin.\n"
          "Unarchived ISO/BIN/CUE files belong directly in /roms/saturn; CUE tracks stay beside the CUE.\n"
          "No BIOS, ROM or disc images are included. Archives and CHD are not enabled.\n"

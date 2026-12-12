@@ -1141,23 +1141,63 @@ SD template. Full firmware must compile the new hardware adapter object as well
 as the worker. Corresponding source now includes 1,333 files: all 1,226 pinned
 upstream files, the adapters/tests and actual KPA declarations/build sources.
 
+## Descriptor-selected SD launch over the owned worker
+
+The new menu-facing `saturn_lk_begin_card` carries the explicitly selected BIOS,
+optional ISO/BIN/CUE, PAL/NTSC, RAM cartridge, RTC, pad ports and initial backup
+through `saturn_worker_begin_card` and `saturn_session_begin_card`. Its request
+requires `image_identity == 0`; identity comes from `/cores/saturn.json`, with no
+fallback to a fixed compile-time CRC. The original explicit-CRC launch APIs and
+all their regression tests remain available independently.
+
+Descriptor and image-header reads occur on the actual worker, after common
+admission, all live-span exclusions and synchronized card-writer preparation.
+The descriptor temporarily uses the already reserved staging span; no new
+allocation or physical window is introduced. Its input is bounded to 1,536
+bytes and the closed fourteen-field package-v1 JSON schema. Unknown/duplicate
+keys, missing fields, overflow, leading-zero/fractional/signed numbers, escapes,
+invalid hash syntax and trailing input refuse. All target, API, layout, path and
+CRC fields must match the selected flat image header before executable writes
+or cache operations. The existing complete image loader then independently
+checks the expected CRC, fixups, entry table and public API before BIOS/CD boot.
+Hash strings are format-checked metadata here; the runtime CRC is build identity
+and corruption detection, not executable authentication. Host packaging retains
+its independent full SHA256 checks.
+
+Failed descriptor reads clear any attempted staging payload and release the
+lease without changing executable memory; missing/short I/O returns -5 and
+malformed/mismatched profiles return -3. Callback reentry, writer failure,
+source withdrawal, scheduler failure, dirty-backup retry and close cleanup keep
+the original semantics. The direct session and real hardware-worker routes both
+execute original SH-2 BIOS/CD fixtures on fragmented FAT16/32. Negative profile
+cases assert no executable/cache writes and unchanged complete disk contents.
+ARM package verification executes the card-selected hardware path with the
+exact `saturn.json` and `saturn.img` extracted from the delivered SD template.
+
+This completes the descriptor-to-machine launch boundary, not the Saturn menu.
+Next wire scanner/both themes and an explicit BIOS/mode/media selection to
+`saturn_lk_begin_card`; then add paced input/frame/menu handling, backup
+publication, reset and separate manual/automatic states. No Saturn game entry
+or implicit BIOS choice is exposed yet. Hardware remains untested.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`eaa0e719aabdd946e14f2e28c305eba5f40a0a45`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/eaa0e719aabdd946e14f2e28c305eba5f40a0a45),
-with [Extended run 48970574529](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48970574529)
-and [Neo run 48970574523](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48970574523).
-Fresh job logs verify guarded-stack worker execution on ARM QEMU (including
-scheduler faults and the packaged image), full firmware, existing cores and both
-menu packs. Firmware artifact 16615622202 has 47,729,138 bytes and SHA256
-`0542caca988f78aac4b20d5c02e48c09c6adb7f9d48504f439fb9ebdcdd94b1d`.
-The independently verified ARM artifact 16615406293 has 7,291,268 bytes and SHA256
-`9822282305b6db264111f09000d413f5c7d396c893ac0817f890a449f2b4061f`;
+[`dfe25fe3beb0a97da830197ab393cd51336ddfe8`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/dfe25fe3beb0a97da830197ab393cd51336ddfe8),
+with [Extended run 48976615389](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48976615389)
+and [Neo run 48976615396](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48976615396).
+Fresh job logs verify actual RGB565/44100-Hz hardware-service binding through
+the guarded worker on host/ARM QEMU, malformed AV parking, GPT4 wrap, pause and
+restore-before-release, scheduler faults, packaged-image execution and full
+firmware including the new host object, existing cores and both menu packs. Firmware artifact 16617844597 has 47,738,174 bytes and SHA256
+`f6513d5a6f43c44808c0acd117999b1a0da286a34a82e4cd51fde51436885e50`.
+The independently verified ARM artifact 16617329876 has 7,578,419 bytes and SHA256
+`8d73a21bd40c90dbfbe21ed837dd10eafb5b2775e80e680b4342e4fbdf5cbb6d`;
 its production flat module has SHA256
 `d2135a9164cbe6842b4b87dee530ab41124f9c3ce1481d6b3dc29c76c01cdf4a`
-and build CRC `05f63ae8`. Preserve this fallback during fresh hardware-host CI.
+and build CRC `05f63ae8`. Preserve this fallback during fresh descriptor-selected-launch CI.
 
-Next: inspect hardware-adapter ARM/QEMU and full firmware results, then connect
+Next: inspect descriptor-selected ARM/QEMU and full firmware results, then connect
 the scanner and both menu themes to an explicit Saturn prelaunch selection
 (image identity, owned BIOS, ISO/BIN/CUE, PAL/NTSC and optional RAM cartridge).
 Route paced frames and mapped buttons through `saturn_lk_*`, add menu repaint

@@ -52,6 +52,7 @@ int saturn_worker_begin(const struct saturn_session_request *q)
     int rc=q->prepare(q->prepare_context);if(rc){held=0;return -5;}
     assert(q->config.context!=&user&&q->finish&&q->live_count==6);return 0;
 }
+int saturn_worker_begin_card(const struct saturn_session_request *q) {assert(!q->image_identity);return saturn_worker_begin(q);}
 int saturn_worker_frame(void)
 {
     assert(held);++frames;uint16_t pads[2]={0};

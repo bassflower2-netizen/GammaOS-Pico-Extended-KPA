@@ -3,7 +3,8 @@
 #include "../gba/emu_stack.h"
 #include <kernel/event.h>
 #include <string.h>
-enum { BEGIN=1,FRAME,RETAINED,DIRTY,COPY,FLUSH,READ32,END };
+enum { BEGIN=1,FRAME,RETAINED,DIRTY,COPY,FLUSH,READ32,END,BEGIN_CARD };
+static int starting(int command) {return command==BEGIN||command==BEGIN_CARD;}
 static struct {
     thread_t *thread;
     event_t kick,done;
@@ -50,6 +51,7 @@ static int run(void *context)
         int rc=-1;
         switch(worker.command) {
             case BEGIN:rc=saturn_session_begin(&worker.launch);break;
+            case BEGIN_CARD:rc=saturn_session_begin_card(&worker.launch);break;
             case FRAME:rc=saturn_session_frame();break;
             case RETAINED:rc=saturn_session_retained();break;
             case DIRTY:rc=saturn_session_backup_dirty();break;
@@ -58,7 +60,7 @@ static int run(void *context)
             case READ32:rc=saturn_session_read32(worker.argument,worker.out);break;
             case END:rc=saturn_session_retained()?saturn_session_end(worker.argument):0;break;
         }
-        if(worker.command==BEGIN) {
+        if(starting(worker.command)) {
             /* The session/core own their copies after begin. No stale request,
              * BIOS/media path or initial-backup borrow survives this command. */
             memset(&worker.launch,0,sizeof worker.launch);
@@ -81,7 +83,7 @@ static int call(int command,const struct saturn_session_request *launch,uint32_t
         if(!outside(out,bytes) ||
            (command==COPY&&bytes!=65536) || (command==READ32&&((uintptr_t)out&3u))) {rc=-1;goto finish;}
     }
-    if(command==BEGIN) {
+    if(starting(command)) {
         if(!span(launch,sizeof *launch) || (uintptr_t)launch%__alignof__(*launch) ||
            !apart(launch,sizeof *launch,&worker,sizeof worker)) {rc=-1;goto finish;}
         struct saturn_session_request q=*launch;
@@ -100,20 +102,21 @@ static int call(int command,const struct saturn_session_request *launch,uint32_t
         /* A possibly allocated suspended thread may still own this stack.
          * Never retry thread creation or execute commands inline on failure. */
         if(thread_resume(worker.thread)){worker.unavailable=1;goto finish;}
-    } else if(command==BEGIN&&launch_live()){rc=-1;goto finish;}
+    } else if(starting(command)&&launch_live()){rc=-1;goto finish;}
     worker.command=command;worker.argument=argument;worker.out=out;worker.bytes=bytes;
     event_signal(&worker.kick,false);
     while(event_wait(&worker.done)){}
     rc=worker.result;
 finish:
     worker.out=0;worker.bytes=0;
-    if(command==BEGIN) {
+    if(starting(command)) {
         memset(&worker.launch,0,sizeof worker.launch);
         memset(worker.bios,0,sizeof worker.bios);memset(worker.media,0,sizeof worker.media);
     }
     enter_critical_section();worker.requested=0;exit_critical_section();return rc;
 }
 int saturn_worker_begin(const struct saturn_session_request *q) {return call(BEGIN,q,0,0,0);}
+int saturn_worker_begin_card(const struct saturn_session_request *q) {return call(BEGIN_CARD,q,0,0,0);}
 int saturn_worker_retained(void) {return call(RETAINED,0,0,0,0);}
 int saturn_worker_frame(void) {return call(FRAME,0,0,0,0);}
 int saturn_worker_backup_dirty(void) {return call(DIRTY,0,0,0,0);}

@@ -29,6 +29,11 @@ struct saturn_kpa_range {const void *base;size_t bytes;};
  * returns zero on success; failure releases admission and returns I/O. */
 int saturn_kpa_load_checked(fat_vol *,uint32_t,const struct saturn_kpa_range *,uint32_t,
     int (*prepare)(void *),void *);
+/* Select the exact CRC from bounded /cores/saturn.json under the same lease,
+ * after preparation; bind all layout fields to the image header before loading.
+ * Malformed metadata returns -3, missing/short I/O -5. No implicit fallback. */
+int saturn_kpa_load_card_checked(fat_vol *,const struct saturn_kpa_range *,uint32_t,
+    int (*prepare)(void *),void *);
 int saturn_kpa_load(fat_vol *,uint32_t);
 /* Guard a complete synchronous module operation, including media selection
  * before core admission. Callbacks cannot release/reload the image or obtain

@@ -11,6 +11,7 @@
  * Only this worker may call session/owner APIs once the frontend adopts it.
  * Backup operations are not full manual/automatic savestates or reset. */
 int saturn_worker_begin(const struct saturn_session_request *);
+int saturn_worker_begin_card(const struct saturn_session_request *);
 int saturn_worker_retained(void);
 int saturn_worker_frame(void);
 int saturn_worker_backup_dirty(void);

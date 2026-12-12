@@ -166,5 +166,27 @@ timeout 30 "${runner[@]}" "$out/saturn-lk-services-test"
 for scenario in normal stack create resume; do
   timeout 120 "${runner[@]}" "$out/saturn-lk-host-test" "$out/saturn-flat-NOT-FOR-FLASHING.image" "$scenario"
 done
+# Descriptor-selected launch uses the exact same core through both direct and
+# hardware worker routes. Preserve the explicit-CRC tests above independently.
+for route in session host; do
+  extra=();sources=();threads=()
+  if [[ "$route" == host ]];then
+    extra=(-DSATURN_WORKER_TEST -DSATURN_HOST_TEST)
+    sources=(cores/yabause-pico/worker_posix.c emu/saturn/saturn_worker.c emu/saturn/saturn_lk_host.c)
+    threads=(-pthread)
+  fi
+  "$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror "${threads[@]}" -fsanitize=undefined -fno-sanitize-recover=all \
+    -DKONKR_KPA -DSATURN_CARD_TEST "${extra[@]}" -I"$out" -Icores/yabause-pico/test_headers -Iplatform/mt6785/include \
+    cores/yabause-pico/image.c cores/yabause-pico/image_fat.c cores/yabause-pico/session_test.c "${sources[@]}" \
+    emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/gba/emu_ownership.c \
+    emu/gba/fat_ro.c emu/gba/fat_exfat.c "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-card-$route-test"
+  if [[ "$route" == host ]];then
+    for scenario in normal stack create resume;do
+      timeout 120 "${runner[@]}" "$out/saturn-card-$route-test" "$out/saturn-flat-NOT-FOR-FLASHING.image" "$scenario"
+    done
+  else
+    timeout 120 "${runner[@]}" "$out/saturn-card-$route-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
+  fi
+done
 cp cores/yabause-pico/production_exports.map "$out/production_exports.map"
 (cd "$out" && sha256sum saturn-production-NOT-FOR-FLASHING.so saturn-flat-NOT-FOR-FLASHING.image) > "$out/production-SHA256SUMS"

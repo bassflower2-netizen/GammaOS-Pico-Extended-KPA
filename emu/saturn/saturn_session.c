@@ -53,12 +53,12 @@ static int add_range(struct saturn_kpa_range *live,uint32_t *count,const void *p
     if(*count>=SATURN_KPA_LIVE_MAX)return -1;
     live[(*count)++]=(struct saturn_kpa_range){p,bytes};return 0;
 }
-int saturn_session_begin(const struct saturn_session_request *request)
+static int begin(const struct saturn_session_request *request,unsigned from_card)
 {
     if(session.busy || session.held)return -2;
     if(!span(request,sizeof *request) || (uintptr_t)request%__alignof__(*request))return -1;
     struct saturn_session_request q=*request;char bios[256],media[256];
-    if(q.live_count>SATURN_SESSION_LIVE_MAX || !q.stack_seed || q.config.size!=sizeof q.config || q.config.version!=SATURN_LK_VERSION ||
+    if((from_card&&q.image_identity) || q.live_count>SATURN_SESSION_LIVE_MAX || !q.stack_seed || q.config.size!=sizeof q.config || q.config.version!=SATURN_LK_VERSION ||
        q.config.pointer_bits!=sizeof(void *)*8u || (q.config.flags&~SATURN_LK_PAL) ||
        q.config.cd || q.config.boot_rom || q.config.rtc_unix_seconds>253402300799ULL || !q.config.video || !q.config.audio || q.config.pad_ports>3 ||
        (q.config.cart_ram_mib!=0&&q.config.cart_ram_mib!=1&&q.config.cart_ram_mib!=4) ||
@@ -82,7 +82,8 @@ int saturn_session_begin(const struct saturn_session_request *request)
     }
 #undef ADD
     session.busy=1;
-    int rc=saturn_kpa_load_checked(q.volume,q.image_identity,live,count,q.prepare,q.prepare_context);
+    int rc=from_card?saturn_kpa_load_card_checked(q.volume,live,count,q.prepare,q.prepare_context):
+        saturn_kpa_load_checked(q.volume,q.image_identity,live,count,q.prepare,q.prepare_context);
     if(rc){session.busy=0;return rc;}
     session.held=1;session.context=q.config.context;session.volume=q.media_path?q.volume:0;
     session.finish=q.finish;session.live_count=q.live_count;memcpy(session.live,q.live,sizeof session.live);
@@ -98,6 +99,8 @@ int saturn_session_begin(const struct saturn_session_request *request)
     } else session.active=1;
     session.busy=0;return rc;
 }
+int saturn_session_begin(const struct saturn_session_request *q) {return begin(q,0);}
+int saturn_session_begin_card(const struct saturn_session_request *q) {return begin(q,1);}
 int saturn_session_retained(void) {return session.busy||session.held;}
 static int ready(unsigned frames)
 {

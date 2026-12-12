@@ -15,6 +15,9 @@
  * picture is forgotten by resizer restore before the session releases memory.
  * Menu repaint/snapshots and full save/load/reset are not provided here. */
 int saturn_lk_begin(const struct saturn_session_request *);
+/* Menu-facing variant: packaged card descriptor selects CRC under admission.
+ * image_identity must be zero; BIOS/CD/mode/cart/RTC stay explicitly selected. */
+int saturn_lk_begin_card(const struct saturn_session_request *);
 int saturn_lk_frame(uint16_t,uint16_t);
 int saturn_lk_pause(uint32_t);
 int saturn_lk_retained(void);
