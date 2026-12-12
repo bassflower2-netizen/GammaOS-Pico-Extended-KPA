@@ -1103,32 +1103,67 @@ video/audio/input presentation, frontend pacing/menu and full states remain
 separate integration work. The native core's ABI and executable bytes need no
 worker-specific imports or a new format.
 
+## KPA hardware services around the persistent worker
+
+`emu/saturn/saturn_lk_host.c` now binds the owned machine to actual KPA
+RGB565 presentation, 44,100-Hz stereo output, PAL/NTSC display frequency,
+positive digital-pad snapshots, watchdog service and wrap-extended GPT4 time.
+Optional explicit clock/input callbacks still forward to their original context.
+There is no new framebuffer, heap allocation, thread or physical memory window.
+Frames continue to run on the permanent guarded 256-KiB worker stack. Pause
+mutes audio and rejects frames; a failed frame or malformed AV parks subsequent
+frames while backup access and checked close remain available.
+
+The renderer copies RGB565 synchronously into its existing scratch buffers but
+also borrows its last picture for menu glass. Successful core close therefore
+runs the new synchronous session `finish` callback while common admission is
+still held: silence audio, restore aspect/filter/ratio, forget that borrowed
+picture through resizer restore, restore default display VFP, then forward caller
+cleanup. Failed dirty close retains both display state and memory for retry or
+explicit discard. This is not a menu repaint/snapshot implementation.
+
+Original callback contexts/functions hidden behind the hardware adapter are
+excluded from pool writes before writer preparation or image I/O. Eight bounded
+inline extra live spans also remain protected from diagnostic/backup outputs
+through close. Direct session and worker callers retain the same pre-I/O
+validation, busy guards and dirty-close semantics; close callbacks run only on
+successful engine cleanup. The hardware adapter flushes the card writer and
+refuses pending writes before changing the display or starting BIOS/CD execution.
+
+The mandatory production pipeline now runs independent service-contract tests
+for GPT4 wrap, cached pads, invalid geometry/audio, pause, callback reentry and
+restore-before-release. It then executes the exact real flat BIOS/CD machine
+through the hardware adapter and guarded worker for normal, unavailable-stack,
+thread-create retry and poisoned-resume scenarios. The original direct session,
+worker, owner, mapper, 760 partial-init-failure and package gates remain required.
+ARM packaging re-executes the hardware adapter on the image extracted from the
+SD template. Full firmware must compile the new hardware adapter object as well
+as the worker. Corresponding source now includes 1,333 files: all 1,226 pinned
+upstream files, the adapters/tests and actual KPA declarations/build sources.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`7f8d1c16280055054de6f96c2c6b1f26d2c0543a`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/7f8d1c16280055054de6f96c2c6b1f26d2c0543a),
-with [Extended run 48964785985](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48964785985)
-and [Neo run 48964786026](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48964786026).
-Fresh logs passed twelve actual mapper/thread-factory scenarios on host and
-ARM QEMU, bounded FAT boot detection, real owner/session and packaged-image
-execution, LK-header compatibility, all 760 partial-init failures, 38 invalid
-packaging cases, PS1 host/ARM/native, Neo, existing cores, both menu packs and
-full KPA firmware. Firmware artifact 16612962993 has 47,728,690 bytes and SHA256
-`2ccf19055f9a8e460b169884942f45b0321ae9e36d313a5ed1d24f7bebf1f7cf`.
-The independently verified ARM artifact 16613112251 has SHA256
-`4162992c05dc08e3080c5906ccee58e953e53b74a4c0e6c3ec31916dd1ece9cd`;
+[`eaa0e719aabdd946e14f2e28c305eba5f40a0a45`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/eaa0e719aabdd946e14f2e28c305eba5f40a0a45),
+with [Extended run 48970574529](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48970574529)
+and [Neo run 48970574523](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48970574523).
+Fresh job logs verify guarded-stack worker execution on ARM QEMU (including
+scheduler faults and the packaged image), full firmware, existing cores and both
+menu packs. Firmware artifact 16615622202 has 47,729,138 bytes and SHA256
+`0542caca988f78aac4b20d5c02e48c09c6adb7f9d48504f439fb9ebdcdd94b1d`.
+The independently verified ARM artifact 16615406293 has 7,291,268 bytes and SHA256
+`9822282305b6db264111f09000d413f5c7d396c893ac0817f890a449f2b4061f`;
 its production flat module has SHA256
 `d2135a9164cbe6842b4b87dee530ab41124f9c3ce1481d6b3dc29c76c01cdf4a`
-and build CRC `05f63ae8`. Preserve this fallback while the worker finishes
-fresh CI. Earlier ARM32 and LK integer/header/cache repairs remain.
+and build CRC `05f63ae8`. Preserve this fallback during fresh hardware-host CI.
 
-Next: inspect real guarded-stack ARM/QEMU worker and complete firmware results.
-Connect a Saturn hardware host adapter that supplies the worker's explicit
-matching image identity, BIOS/media selections, input/clock/AV callbacks and
-synchronized card-writer preparation. Keep the existing memory lease and
-callback lifetimes; route frames through this worker, never the frontend stack.
-Then add frontend pacing/menu, scanner, both menu themes, reset and separate
-manual/automatic persistence. Saturn is not yet a playable KPA menu system.
+Next: inspect hardware-adapter ARM/QEMU and full firmware results, then connect
+the scanner and both menu themes to an explicit Saturn prelaunch selection
+(image identity, owned BIOS, ISO/BIN/CUE, PAL/NTSC and optional RAM cartridge).
+Route paced frames and mapped buttons through `saturn_lk_*`, add menu repaint
+and dirty-backup publication, then implement reset and separate manual/automatic
+states. These are separate remaining integration steps. Saturn is not yet a
+playable KPA menu system. Hardware behavior/performance remains untested.
 Hardware tests, the consolidated download/recovery package and pausing follow
 all agreed software integration. No device flashing is added.
 

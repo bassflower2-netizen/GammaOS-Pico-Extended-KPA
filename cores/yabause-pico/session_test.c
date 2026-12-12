@@ -14,13 +14,33 @@
 #define saturn_session_read32 saturn_worker_read32
 #define saturn_session_end saturn_worker_end
 #endif
+#ifdef SATURN_HOST_TEST
+#include "../../emu/saturn/saturn_lk_host.h"
+#undef saturn_session_begin
+#undef saturn_session_retained
+#undef saturn_session_frame
+#undef saturn_session_backup_dirty
+#undef saturn_session_backup_copy
+#undef saturn_session_backup_flush
+#undef saturn_session_read32
+#undef saturn_session_end
+#define saturn_session_begin saturn_lk_begin
+#define saturn_session_retained saturn_lk_retained
+#define saturn_session_frame host_frame
+#define saturn_session_backup_dirty saturn_lk_backup_dirty
+#define saturn_session_backup_copy saturn_lk_backup_copy
+#define saturn_session_backup_flush saturn_lk_backup_flush
+#define saturn_session_read32 saturn_lk_read32
+#define saturn_session_end saturn_lk_end
+static int host_frame(void);
+#endif
 #include "kpa_owner_fixture.h"
 #include "flat-identity.h"
 #include <stdio.h>
 #include <sys/mman.h>
 struct medium {struct disk disk;uint32_t bios,cd,bios_dir;unsigned bios_reads,cd_reads;};
 static struct {
-    struct medium *medium;unsigned videos,audio,ticks,inputs,prepares,saves,fail_prepare,fail_save,fail_clock,fail_cd;
+    struct medium *medium;unsigned videos,audio,ticks,inputs,prepares,saves,closes,fail_prepare,fail_save,fail_clock,fail_cd;
     uint8_t *saved;
     struct saturn_session_request *request;char *bios_path,*media_path;unsigned withdraw;
 } sink;
@@ -29,6 +49,9 @@ static void guarded(void)
 #ifdef SATURN_WORKER_TEST
     saturn_test_worker_require_current();
     assert(saturn_worker_retained()==-2);
+#endif
+#ifdef SATURN_HOST_TEST
+    assert(saturn_lk_pause(1)==-2&&saturn_lk_frame(0,0)==-2&&saturn_lk_end(1)==-2);
 #endif
     assert(saturn_session_retained());
     assert(saturn_session_begin((const void *)(uintptr_t)1)==-2&&saturn_session_frame()==-2&&saturn_session_end(0)==-2);
@@ -48,6 +71,8 @@ static int prepare(void *context)
     if(sink.withdraw){sink.withdraw=0;memset(sink.request,0,sizeof *sink.request);sink.bios_path[0]='!';if(sink.media_path)sink.media_path[0]='!';}
     return sink.fail_prepare?-1:0;
 }
+static void close_session(void *context)
+{assert(context==&sink);transition(0);++sink.closes;}
 static void video(void *context,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
 {assert(context==&sink&&p&&w>=320&&h>=224&&pitch==(size_t)w*2);transition(0);++sink.videos;}
 static size_t audio(void *context,const int16_t *p,size_t n)
@@ -62,6 +87,26 @@ static int save(void *context,const uint8_t *p,size_t n)
 {assert(context==&sink&&p&&n==65536);transition(0);++sink.saves;if(sink.fail_save)return -1;memcpy(sink.saved,p,n);return 0;}
 static int input(void *context,uint16_t pads[2])
 {assert(context==&sink&&pads);transition(0);++sink.inputs;pads[0]=SATURN_PAD_A|SATURN_PAD_START;pads[1]=SATURN_PAD_C|SATURN_PAD_UP;return 0;}
+#ifdef SATURN_HOST_TEST
+volatile int g_genesis_aspect=7,g_genesis_filter=9;
+volatile unsigned g_genesis_aspect_x1000=1777;
+static unsigned displayed,submitted,restored,silenced,vfp;
+void mtk_wdt_restart(void) {saturn_test_worker_require_current();}
+unsigned gpt4_get_current_tick(void) {saturn_test_worker_require_current();static uint32_t t=0xffff0000u;t+=13000;return t;}
+void card_writer_flush(void) {transition(0);}
+int card_writer_pending(void) {return 0;}
+void ayaneo_genesis_show_frame(const unsigned short *p,unsigned w,unsigned h,unsigned stride)
+{assert(g_genesis_aspect==1&&g_genesis_filter==0&&g_genesis_aspect_x1000==1333);++displayed;video(&sink,p,w,h,(size_t)stride*2);}
+void ayaneo_snes_audio_submit(const short *p,unsigned n,unsigned rate)
+{assert(rate==44100);++submitted;(void)audio(&sink,p,n);}
+void ayaneo_menu_audio_silence(void) {++silenced;}
+void ayaneo_gbc_audio_pause(int on) {assert(!on);}
+void ayaneo_snes_rsz_restore(void) {transition(0);++restored;}
+unsigned ayaneo_dsi_default_vfp(void) {return 777;}
+unsigned ayaneo_dsi_vfp_for_fps(unsigned fps) {assert(fps==50000||fps==60000);return fps;}
+void ayaneo_dsi_set_vfp(unsigned value) {if(value==777)transition(0);vfp=value;}
+static int host_frame(void) {return saturn_lk_frame(SATURN_PAD_A|SATURN_PAD_START,SATURN_PAD_C|SATURN_PAD_UP);}
+#endif
 static void be32(uint8_t *p,uint32_t n) {p[0]=n>>24;p[1]=n>>16;p[2]=n>>8;p[3]=n;}
 static uint32_t directory(struct disk *d,uint32_t *next,uint32_t parent,unsigned index,const char *name)
 {
@@ -102,7 +147,7 @@ static void released(void)
 static struct saturn_session_request request(fat_vol *volume,uint8_t *seed)
 {
     struct saturn_session_request q={.volume=volume,.bios_path="/bios/saturn.bin",.media_path="/roms/saturn/original.iso",
-        .image_identity=SATURN_TEST_IMAGE_CRC,.stack_seed=0x456789ab,.prepare=prepare,.prepare_context=&sink,
+        .image_identity=SATURN_TEST_IMAGE_CRC,.stack_seed=0x456789ab,.prepare=prepare,.prepare_context=&sink,.finish=close_session,
         .config={.size=sizeof q.config,.version=1,.pointer_bits=sizeof(void *)*8u,.context=&sink,.video=video,.audio=audio,
             .monotonic_us=ticks,.save_backup=save,.backup_ram=seed,.backup_bytes=65536,.pad_ports=3,.digital_input=input}};return q;
 }
@@ -142,6 +187,7 @@ int main(int argc,char **argv)
             assert(medium.disk.reads==reads&&reserves==calls);
         }
 #endif
+        bad=q;bad.live_count=SATURN_SESSION_LIVE_MAX+1;assert(saturn_session_begin(&bad)==-1);
         bad=q;bad.stack_seed=0;assert(saturn_session_begin(&bad)==-1);
         bad=q;bad.config.flags=SATURN_LK_BOOTSTRAP;assert(saturn_session_begin(&bad)==-1);
         bad=q;bad.bios_path="/bios/../saturn.bin";assert(saturn_session_begin(&bad)==-1);
@@ -160,6 +206,8 @@ int main(int argc,char **argv)
         }
         bad=q;bad.config.context=pool;assert(saturn_session_begin(&bad)==-1&&medium.disk.reads==reads&&sink.prepares==prepared);released();
         bad=q;bad.config.backup_ram=(uint8_t *)pool+SATURN_KPA_IMAGE;assert(saturn_session_begin(&bad)==-1&&medium.disk.reads==reads);released();
+        bad=q;bad.live_count=1;bad.live[0]=(struct saturn_kpa_range){pool,64};assert(saturn_session_begin(&bad)==-1);released();
+        bad=q;bad.finish=(void (*)(void *))pool;assert(saturn_session_begin(&bad)==-1);released();
         fat_read_fn reader=volume.rd;volume.rd=(fat_read_fn)pool;
         assert(saturn_session_begin(&q)==-1&&medium.disk.reads==reads&&sink.prepares==prepared);
         volume.rd=reader;released();
@@ -172,11 +220,17 @@ int main(int argc,char **argv)
             char bios_path[32]="/bios/saturn.bin",media_path[64];
             strcpy(media_path,disc==2?"/roms/saturn/mixed.cue":"/roms/saturn/original.iso");
             q=request(&volume,seed);q.config.flags=pal?SATURN_LK_PAL:0;q.bios_path=bios_path;q.media_path=disc?media_path:0;
+            q.live_count=1;q.live[0]=(struct saturn_kpa_range){seed,65536};
             sink.request=&q;sink.bios_path=bios_path;sink.media_path=disc?media_path:0;sink.withdraw=1;
             for(unsigned i=0;i<65536;i++)seed[i]=(uint8_t)(i*31u+17u);
             memcpy(expected,seed,65536);
             unsigned before_bios=medium.bios_reads,before_cd=medium.cd_reads;
             assert(!saturn_session_begin(&q)&&saturn_session_retained());excluded();
+#ifdef SATURN_HOST_TEST
+            assert(vfp==(pal?50000u:60000u));
+            unsigned before_pause=sink.videos;assert(!saturn_lk_pause(1)&&host_frame()==-2&&sink.videos==before_pause);
+            assert(!saturn_lk_pause(0)&&saturn_lk_frame(0x8000,0)==-1);
+#endif
 #ifdef SATURN_WORKER_TEST
             void *worker_stack=ayaneo_emu_stack(EMU_STACK_SATURN,EMU_STACK_BYTES);
             assert(saturn_worker_backup_copy(worker_stack,65536)==-1&&saturn_worker_read32(0x06008000,worker_stack)==-1);
@@ -184,6 +238,7 @@ int main(int argc,char **argv)
             assert(!q.volume&&bios_path[0]=='!'&&(!disc||media_path[0]=='!'));
             assert(medium.bios_reads>before_bios&&(!disc||medium.cd_reads>before_cd));
             memset(&q,0,sizeof q);memset(seed,0,65536);
+            assert(saturn_session_backup_copy(seed,65536)==-1);
             assert(!saturn_session_backup_copy(copy,65536)&&!memcmp(copy,expected,65536));
             assert(saturn_session_backup_copy(pool,65536)==-1&&saturn_session_read32(0x06008000,pool)==-1);
             reads=medium.disk.reads;fat_vol snapshot=volume;if(!disc)memset(&volume,0,sizeof volume);
@@ -192,7 +247,8 @@ int main(int argc,char **argv)
             assert(!saturn_session_read32(0x06008000,&counter)&&counter&& !saturn_session_read32(0x06008004,&stack)&&stack==0x060ff000);
             expected[1]=0x5a;assert(saturn_session_backup_dirty()==1&&!saturn_session_backup_copy(copy,65536)&&!memcmp(copy,expected,65536));
             assert(disc||medium.disk.reads==reads);
-            sink.fail_save=1;assert(saturn_session_end(0)==-5&&saturn_session_retained());excluded();
+            unsigned closes_before=sink.closes;
+            sink.fail_save=1;assert(saturn_session_end(0)==-5&&saturn_session_retained()&&sink.closes==closes_before);excluded();
             if(pal&&disc) {
                 unsigned saves=sink.saves;assert(!saturn_session_end(1)&&sink.saves==saves);
             } else {
@@ -204,7 +260,11 @@ int main(int argc,char **argv)
                 }
                 assert(!saturn_session_end(0));
             }
+            assert(sink.closes==closes_before+1);
             sink.fail_save=0;volume=snapshot;released();
+#ifdef SATURN_HOST_TEST
+            assert(g_genesis_aspect==7&&g_genesis_filter==9&&g_genesis_aspect_x1000==1777&&vfp==777);
+#endif
         }
         assert(sink.audio&&sink.saves&&hash(&medium.disk)==medium_hash);free(medium.disk.bytes);
     }
@@ -213,6 +273,10 @@ int main(int argc,char **argv)
     assert(saturn_test_thread_starts==1&&!saturn_test_wait_failures&&saturn_test_concurrent_checks==1);
     assert(!saturn_worker_retained()&&!saturn_worker_end(0));
     printf("Saturn reusable guarded 256 KiB worker: real FAT16/32 BIOS/CD/SH-2/AV/backup, copied metadata, Kick/Done retry, concurrent/callback reentry and dirty close passed: %s\n",argv[2]);
+#endif
+#ifdef SATURN_HOST_TEST
+    assert(displayed&&submitted&&restored&&silenced);
+    puts("Saturn KPA hardware adapter on real worker/core: RGB565/44100-Hz AV, both pads, PAL/NTSC VFP, pause, guarded writer preparation and restore-before-lease-release passed");
 #endif
     puts("Saturn owned flat BIOS/CD session passed: real fragmented FAT16/FAT32 BIOS reset PC/SP, ISO/CUE/CS2 admission, PAL/NTSC SH-2/AV, source withdrawal, guarded callbacks, pre-I/O caller spans/writer preparation, backup retry/discard and failed-frame parking");return 0;
 }

@@ -71,6 +71,9 @@ with tempfile.TemporaryDirectory() as work:
         subprocess.run(['timeout', '120', 'qemu-arm', '-L', '/usr/arm-linux-gnueabi',
                         str(args.bundle.resolve()/'production/saturn-worker-test'),
                         str(out/'cores/saturn.img'), 'normal'], check=True, timeout=125)
+        subprocess.run(['timeout', '120', 'qemu-arm', '-L', '/usr/arm-linux-gnueabi',
+                        str(args.bundle.resolve()/'production/saturn-lk-host-test'),
+                        str(out/'cores/saturn.img'), 'normal'], check=True, timeout=125)
     marker = out/'keep'
     marker.write_bytes(b'preserve prior card on invalid bundle')
     before = {str(p.relative_to(out)): p.read_bytes() for p in out.rglob('*') if p.is_file()}

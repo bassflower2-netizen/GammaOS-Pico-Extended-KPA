@@ -23,7 +23,7 @@ int saturn_kpa_partition(void *,uint32_t,struct saturn_kpa_memory *);
  * dirty/failed close. Release succeeds only after no retained core session.
  * This is KPA image ownership, not a menu/worker/game-launch API yet. */
 struct saturn_kpa_range {const void *base;size_t bytes;};
-#define SATURN_KPA_LIVE_MAX 24u
+#define SATURN_KPA_LIVE_MAX 26u
 /* Additional still-live caller spans and optional writer preparation are
  * checked under admission before any FAT/cache/image access. Preparation
  * returns zero on success; failure releases admission and returns I/O. */

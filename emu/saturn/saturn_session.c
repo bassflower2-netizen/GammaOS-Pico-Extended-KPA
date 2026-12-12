@@ -8,6 +8,8 @@ static struct {
     struct saturn_fat_cd cd;
     fat_vol *volume;
     void *context;
+    struct saturn_kpa_range live[SATURN_SESSION_LIVE_MAX];uint32_t live_count;
+    void (*finish)(void *);
 } session;
 static int span(const void *p,size_t n)
 {return p && n<=((uintptr_t)-1)-(uintptr_t)p;}
@@ -30,6 +32,7 @@ static int selected(char out[256],const char *p,const char *prefix,unsigned medi
 static void clear(void)
 {
     session.held=session.active=session.failed=0;session.volume=0;session.context=0;
+    session.finish=0;session.live_count=0;memset(session.live,0,sizeof session.live);
     memset(&session.memory,0,sizeof session.memory);memset(&session.bios,0,sizeof session.bios);memset(&session.cd,0,sizeof session.cd);
 }
 struct launch {struct saturn_lk_config config;fat_vol *volume;const char *bios,*media;uint32_t seed;};
@@ -55,7 +58,7 @@ int saturn_session_begin(const struct saturn_session_request *request)
     if(session.busy || session.held)return -2;
     if(!span(request,sizeof *request) || (uintptr_t)request%__alignof__(*request))return -1;
     struct saturn_session_request q=*request;char bios[256],media[256];
-    if(!q.stack_seed || q.config.size!=sizeof q.config || q.config.version!=SATURN_LK_VERSION ||
+    if(q.live_count>SATURN_SESSION_LIVE_MAX || !q.stack_seed || q.config.size!=sizeof q.config || q.config.version!=SATURN_LK_VERSION ||
        q.config.pointer_bits!=sizeof(void *)*8u || (q.config.flags&~SATURN_LK_PAL) ||
        q.config.cd || q.config.boot_rom || q.config.rtc_unix_seconds>253402300799ULL || !q.config.video || !q.config.audio || q.config.pad_ports>3 ||
        (q.config.cart_ram_mib!=0&&q.config.cart_ram_mib!=1&&q.config.cart_ram_mib!=4) ||
@@ -72,11 +75,17 @@ int saturn_session_begin(const struct saturn_session_request *request)
     ADD((uintptr_t)q.config.monotonic_us,1);ADD((uintptr_t)q.config.digital_input,1);
     ADD((uintptr_t)q.config.save_backup,1);ADD((uintptr_t)q.config.diagnostic,1);
     ADD((uintptr_t)q.prepare,1);ADD(q.prepare_context,1);
+    ADD((uintptr_t)q.finish,1);
+    for(uint32_t i=0;i<q.live_count;i++) {
+        if(!q.live[i].base||!q.live[i].bytes)return -1;
+        ADD(q.live[i].base,q.live[i].bytes);
+    }
 #undef ADD
     session.busy=1;
     int rc=saturn_kpa_load_checked(q.volume,q.image_identity,live,count,q.prepare,q.prepare_context);
     if(rc){session.busy=0;return rc;}
     session.held=1;session.context=q.config.context;session.volume=q.media_path?q.volume:0;
+    session.finish=q.finish;session.live_count=q.live_count;memcpy(session.live,q.live,sizeof session.live);
     rc=saturn_kpa_memory(&session.memory);
     if(!rc) {
         struct launch launch={q.config,q.volume,bios,q.media_path?media:0,q.stack_seed};
@@ -109,6 +118,7 @@ static int output(void *p,size_t bytes)
        (session.context&&!apart(p,bytes,session.context,1)) ||
        (session.volume&&(!apart(p,bytes,session.volume,sizeof *session.volume) ||
         (session.volume->ctx&&!apart(p,bytes,session.volume->ctx,1)))))return -1;
+    for(uint32_t i=0;i<session.live_count;i++)if(!apart(p,bytes,session.live[i].base,session.live[i].bytes))return -1;
     return 0;
 }
 struct operation {void *out;size_t bytes;uint32_t address,discard,kind;};
@@ -120,7 +130,11 @@ static int operate(void *context,const struct saturn_lk_api *api,const struct sa
         case 1:return api->backup_copy(q->out,q->bytes);
         case 2:return api->backup_flush();
         case 3:return api->read32(q->address,q->out);
-        case 4:return api->retained()?(q->discard?api->end_discard_backup():api->end()):0;
+        case 4: {
+            int rc=api->retained()?(q->discard?api->end_discard_backup():api->end()):0;
+            if(!rc&&session.finish)session.finish(session.context);
+            return rc;
+        }
     }
     return -1;
 }

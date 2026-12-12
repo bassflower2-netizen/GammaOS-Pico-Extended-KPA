@@ -2,6 +2,7 @@
 #ifndef SATURN_SESSION_H
 #define SATURN_SESSION_H
 #include "saturn_kpa_owner.h"
+#define SATURN_SESSION_LIVE_MAX 8u
 struct saturn_session_request {
     fat_vol *volume;
     const char *bios_path; /* explicit direct a .bin child of /bios, exactly 512 KiB */
@@ -9,6 +10,12 @@ struct saturn_session_request {
     uint32_t image_identity,stack_seed;
     struct saturn_lk_config config; /* no caller-selected CD/BIOS or bootstrap */
     int (*prepare)(void *);void *prepare_context;
+    /* Adapter callbacks/contexts hidden behind config.context remain protected
+     * from pool writes and output aliases through successful close. */
+    struct saturn_kpa_range live[SATURN_SESSION_LIVE_MAX];uint32_t live_count;
+    /* Successful core close, still under common admission/owner call guard.
+     * Idempotent synchronous cleanup; config.context stays live through it. */
+    void (*finish)(void *);
 };
 /* Serialized worker-thread API, synchronous callbacks. Copies request/paths
  * before I/O, excludes all still-live caller metadata/contexts/code/backup

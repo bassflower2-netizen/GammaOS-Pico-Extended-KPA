@@ -47,11 +47,13 @@ OBJS += emu/neo/geo_core_loader.o emu/neo/geo_video.o emu/neo/geo_session.o emu/
 ifeq ($(KONKR_KPA),yes)
 OBJS += emu/gba/emu_ownership.o emu/neo/geo_kpa_owner.o emu/neo/geo_sd_run.o
 OBJS += emu/saturn/saturn_kpa_owner.o emu/saturn/saturn_session.o emu/saturn/saturn_boot.o emu/saturn/saturn_worker.o
+OBJS += emu/saturn/saturn_lk_host.o
 OBJS += cores/yabause-pico/image.o cores/yabause-pico/image_fat.o
 $(BUILDDIR)/emu/saturn/saturn_kpa_owner.o: CFLAGS += -Os
 $(BUILDDIR)/emu/saturn/saturn_session.o: CFLAGS += -Os
 $(BUILDDIR)/emu/saturn/saturn_boot.o: CFLAGS += -Os
 $(BUILDDIR)/emu/saturn/saturn_worker.o: CFLAGS += -Os
+$(BUILDDIR)/emu/saturn/saturn_lk_host.o: CFLAGS += -Os
 $(BUILDDIR)/cores/yabause-pico/image.o: CFLAGS += -Os
 $(BUILDDIR)/cores/yabause-pico/image_fat.o: CFLAGS += -Os
 OBJS += emu/neo/geo_state_menu.o cores/geolith-pico/sd_save.o

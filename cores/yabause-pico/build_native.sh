@@ -241,6 +241,7 @@ for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gb
              'emu/gba/core_file.c','emu/gba/core_file.h','emu/gba/emu_ownership.c','emu/gba/emu_ownership.h',
              'emu/ayaneo_rewind.h','emu/pico.mk','emu/saturn/saturn_kpa_owner.c','emu/saturn/saturn_kpa_owner.h',
              'emu/saturn/saturn_session.c','emu/saturn/saturn_session.h',
+             'emu/saturn/saturn_lk_host.c','emu/saturn/saturn_lk_host.h','emu/gba/card_writer.h',
              'platform/mt6785/include/platform/pico_bt.h','include/stdint.h',
              'tools/ayaneo/gba/build_sdcard.py','emu/gba/emu_stack.h','emu/gba/emu_stack_slots.h',
              'emu/saturn/saturn_boot.c','emu/saturn/saturn_boot.h','emu/gba/gba_driver.c',

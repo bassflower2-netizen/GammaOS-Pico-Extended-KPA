@@ -151,5 +151,20 @@ done
   cores/yabause-pico/image.c cores/yabause-pico/image_fat.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   "${testlibs[@]}" -o "$out/saturn-boot-test"
 timeout 30 "${runner[@]}" "$out/saturn-boot-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
+# Validate hardware services independently, then bind those exact services to
+# the real owned flat core and persistent worker in every scheduler scenario.
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+  -Icores/yabause-pico/test_headers cores/yabause-pico/lk_host_test.c emu/saturn/saturn_lk_host.c \
+  "${testlibs[@]}" -o "$out/saturn-lk-services-test"
+timeout 30 "${runner[@]}" "$out/saturn-lk-services-test"
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all \
+  -DKONKR_KPA -DSATURN_WORKER_TEST -DSATURN_HOST_TEST -I"$out" -Icores/yabause-pico/test_headers -Iplatform/mt6785/include \
+  cores/yabause-pico/image.c cores/yabause-pico/image_fat.c cores/yabause-pico/session_test.c \
+  cores/yabause-pico/worker_posix.c emu/saturn/saturn_lk_host.c emu/saturn/saturn_worker.c emu/saturn/saturn_kpa_owner.c \
+  emu/saturn/saturn_session.c emu/gba/emu_ownership.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+  "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-lk-host-test"
+for scenario in normal stack create resume; do
+  timeout 120 "${runner[@]}" "$out/saturn-lk-host-test" "$out/saturn-flat-NOT-FOR-FLASHING.image" "$scenario"
+done
 cp cores/yabause-pico/production_exports.map "$out/production_exports.map"
 (cd "$out" && sha256sum saturn-production-NOT-FOR-FLASHING.so saturn-flat-NOT-FOR-FLASHING.image) > "$out/production-SHA256SUMS"

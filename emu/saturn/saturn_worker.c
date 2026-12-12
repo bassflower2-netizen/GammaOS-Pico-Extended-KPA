@@ -24,14 +24,15 @@ static int outside(const void *p,size_t n)
 static int launch_live(void)
 {
     const struct saturn_session_request *q=&worker.launch;
-    if(!outside(q->volume,sizeof *q->volume) || (uintptr_t)q->volume%__alignof__(*q->volume))return -1;
+    if(q->live_count>SATURN_SESSION_LIVE_MAX || !outside(q->volume,sizeof *q->volume) || (uintptr_t)q->volume%__alignof__(*q->volume))return -1;
     const void *p[]={q->volume->ctx,q->config.context,q->config.backup_ram,q->prepare_context,
         (const void *)(uintptr_t)q->config.video,(const void *)(uintptr_t)q->config.audio,
         (const void *)(uintptr_t)q->config.monotonic_us,(const void *)(uintptr_t)q->config.digital_input,
         (const void *)(uintptr_t)q->config.save_backup,(const void *)(uintptr_t)q->config.diagnostic,
         (const void *)(uintptr_t)q->prepare,(const void *)(uintptr_t)q->volume->rd,
-        (const void *)(uintptr_t)q->volume->wr};
+        (const void *)(uintptr_t)q->volume->wr,(const void *)(uintptr_t)q->finish};
     for(unsigned i=0;i<sizeof p/sizeof p[0];i++)if(p[i]&&!outside(p[i],i==2?q->config.backup_bytes:1))return -1;
+    for(uint32_t i=0;i<q->live_count;i++)if(!q->live[i].bytes||!outside(q->live[i].base,q->live[i].bytes))return -1;
     return 0;
 }
 static int path(char out[256],const char *source)
