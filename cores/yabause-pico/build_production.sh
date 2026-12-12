@@ -108,7 +108,7 @@ mkdir -p "$out/lk-limits-include"
 cp include/stdint.h "$out/lk-limits-include/stdint.h"
 "$compiler" -std=gnu99 -Wall -Wextra -Werror -fsyntax-only -DKONKR_KPA -DCORE_FILE_USER_TEST \
   -I"$out/lk-limits-include" -Iplatform/mt6785/include \
-  cores/yabause-pico/image.c cores/yabause-pico/image_fat.c emu/saturn/saturn_kpa_owner.c emu/gba/core_file.c
+  cores/yabause-pico/image.c cores/yabause-pico/image_fat.c emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/gba/core_file.c
 printf '%s\n' 'Saturn integrated loaders/owner/cache compile with the actual minimal LK stdint header'
 mkdir -p "$out/owner-include/kernel"
 cat > "$out/owner-include/kernel/thread.h" <<'THREAD'
@@ -127,5 +127,13 @@ THREAD
   emu/saturn/saturn_kpa_owner.c emu/gba/emu_ownership.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-kpa-owner-test"
 timeout 120 "${runner[@]}" "$out/saturn-kpa-owner-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
+# Boot original generated BIOS reset vectors with optional real CS2/ISO media
+# through the KPA/session gate, without a shared-object link or manual bootstrap.
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+  -DKONKR_KPA -I"$out" -I"$out/owner-include" -Iplatform/mt6785/include \
+  cores/yabause-pico/image.c cores/yabause-pico/image_fat.c cores/yabause-pico/session_test.c \
+  emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/gba/emu_ownership.c \
+  emu/gba/fat_ro.c emu/gba/fat_exfat.c "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-session-test"
+timeout 120 "${runner[@]}" "$out/saturn-session-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
 cp cores/yabause-pico/production_exports.map "$out/production_exports.map"
 (cd "$out" && sha256sum saturn-production-NOT-FOR-FLASHING.so saturn-flat-NOT-FOR-FLASHING.image) > "$out/production-SHA256SUMS"

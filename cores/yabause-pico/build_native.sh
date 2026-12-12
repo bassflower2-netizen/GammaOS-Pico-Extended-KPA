@@ -239,6 +239,7 @@ for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gb
              'emu/ps1/ps1_iso.c','emu/ps1/ps1_iso.h','emu/ps1/ps1_exe.c','emu/ps1/ps1_exe.h',
              'emu/gba/core_file.c','emu/gba/core_file.h','emu/gba/emu_ownership.c','emu/gba/emu_ownership.h',
              'emu/ayaneo_rewind.h','emu/pico.mk','emu/saturn/saturn_kpa_owner.c','emu/saturn/saturn_kpa_owner.h',
+             'emu/saturn/saturn_session.c','emu/saturn/saturn_session.h',
              'platform/mt6785/include/platform/pico_bt.h','include/stdint.h']:
     source = Path(name)
     dest = bundle / source

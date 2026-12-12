@@ -71,6 +71,7 @@ jobs:
             ${{ runner.temp }}/saturn-native/production/saturn-flat-test
             ${{ runner.temp }}/saturn-native/production/saturn-fat-image-test
             ${{ runner.temp }}/saturn-native/production/saturn-kpa-owner-test
+            ${{ runner.temp }}/saturn-native/production/saturn-session-test
             ${{ runner.temp }}/saturn-native/production/flat-layout.json
             ${{ runner.temp }}/saturn-native/production/flat-identity.h
             ${{ runner.temp }}/saturn-native/production/production-imports.txt

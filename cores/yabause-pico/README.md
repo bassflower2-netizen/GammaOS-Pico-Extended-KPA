@@ -910,26 +910,87 @@ prototype (`unsigned long` versus ARM libc `size_t`). The cache source now
 uses the platform string header instead of redeclaring it; strict warnings
 and all cache/range checks remain enabled.
 
+## Owned BIOS/CD session over the real flat module
+
+`emu/saturn/saturn_session.c` now connects image ownership to actual machine
+admission. A request explicitly supplies a direct `/bios/` .bin, an optional
+direct `/roms/saturn/` ISO/BIN/CUE, the exact image identity, a nonzero stack
+seed and the public AV/input/clock/backup/diagnostic configuration. Caller
+selected typed media pointers and manual CPU bootstrap are rejected. The session
+copies request/path metadata, validates scalar options and loads only after
+all still-live spans have passed whole-pool exclusion checks.
+
+`saturn_kpa_load_checked` adds bounded caller ranges and synchronized writer
+preparation before any image/FAT/cache access. Requests, copied metadata, path
+buffers, callback addresses, contexts and initial backup bytes must exclude the
+complete reserved pool. Callback code cannot point into an image about to be
+overwritten. Preparation runs under common admission after preflight; failure
+releases the lease without SD reads. Existing simple image-load callers retain
+their original entry point.
+
+`saturn_kpa_call` holds the owner's transition guard for an entire synchronous
+module operation, including media selection before a machine is admitted.
+Read/cache/clock/AV/save callbacks cannot release/reload the image or obtain a
+new API while an operation is in progress. This closes the lifetime interval
+between loading an unseeded image and starting the actual core.
+
+The session seeds once, opens checked BIOS/CD metadata through the loaded
+public table, then calls begin on the owner's 220 MiB machine span with BIOS
+reset vectors (no manual bootstrap). Source selection metadata is forgotten
+after begin; BIOS and initial backup bytes are copied into owned memory.
+Attached CD retains the volume/card through close. Request/path buffers may be
+withdrawn during writer preparation because their snapshots are already live.
+BIOS-only sessions may withdraw the source volume after begin.
+
+Frame, backup dirty/copy/flush and bounded WRAM diagnostics go through the same
+guarded call path. Caller outputs exclude the entire pool, session metadata
+and live contexts. A failed frame parks further frames while backup recovery
+and close remain available. Normal close retries dirty persistence and retains
+admission on failure; discard requires an explicit request. Incomplete failed
+initialization also keeps admission if the core cannot prove cleanup. A worker
+must serialize calls on a dedicated stack outside this reusable pool.
+
+Mandatory host/ARM/QEMU tests boot original generated 512 KiB reset fixtures
+from fragmented FAT16/FAT32 through the real KPA owner and flat image. Twelve
+PAL/NTSC BIOS-only/ISO/mixed CUE sessions verify reset PC/SP via SH-2 WRAM
+counter/stack writes, owned backup bus writes and AV. The CUE contains generated
+cooked data plus a separate mathematical AUDIO track; existing exact CDDA PCM
+tests remain unchanged. No real BIOS, ROM or audio recording is supplied.
+
+Negative cases cover pre-I/O caller aliases, blocked competitors, invalid
+selection/options, writer failure, missing/short media, partial BIOS reads and
+CD I/O failure injected after typed selection but before core initialization.
+The latter proves the actual core's CS2 path uses the attached medium. Tests
+also prove request/path withdrawal during preparation, BIOS source withdrawal,
+callback reentry refusal, dirty-save retry, explicit discard, failed-clock frame
+parking and byte-identical read-only card contents. Existing native/production/
+flat/FAT/owner runs, LK-header probes, strict warnings and all 760 partial-init
+failure cases remain mandatory, with all original timeouts retained.
+
+`emu/pico.mk` now compiles this session into KPA alongside its owner. This is a
+software session entry point, not yet the persistent worker, selectable UI,
+reset/savestate implementation or a hardware-tested release.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`da1071d5fbe5f77304a7dea1055f854d8603db6e`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/da1071d5fbe5f77304a7dea1055f854d8603db6e),
-with [Extended run 48943272432](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48943272432)
-and [Neo run 48943272525](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48943272525).
-Fresh logs passed guarded FAT loading, actual SH-2 API host/ARM/QEMU execution,
-all 760 partial-init failures, closed module/seeded compiler stack/fatal probes,
-owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo, existing cores,
-both menu packs and full KPA firmware. Firmware artifact 16603714022 has
-42,618,420 bytes and SHA-256
-`c215d21791ea37c6a762ba5cbe75a50d6317fbb2b7f1bfe66ec8837f8094ae07`.
-Preserve it while the physical KPA owner finishes fresh CI. The earlier ARM32
-libubsan/libatomic repair and every original firmware gate are preserved.
+[`6f8e821006282ad8936d9fb7c7cd20fd6a7077cd`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/6f8e821006282ad8936d9fb7c7cd20fd6a7077cd),
+with [Extended run 48949113871](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48949113871)
+and [Neo run 48949113804](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48949113804).
+Fresh logs passed real KPA owner/common-arbiter/cache code on host/ARM/QEMU,
+LK-header compatibility, flat/FAT/actual SH-2 API execution, all 760 partial-init
+failures, closed module/seeded compiler stack/fatal probes, BIOS/CDDA/backup/input/
+clocks, PS1 host/ARM/native, Neo, existing cores, both menu packs and full KPA
+firmware. Firmware artifact 16606546184 has 42,618,365 bytes and SHA-256
+`e8d311454537a191ae298a37e8d5f340cfcacd271e8aadd9615587c7a6968fc7`.
+Preserve it while the owned BIOS/CD session finishes fresh CI. The earlier
+ARM32/libubsan and LK integer/header/cache-prototype repairs remain in place.
 
-Next: inspect actual KPA-owner host/ARM/QEMU and complete firmware logs and fix
-the first concrete failure. Exercise real BIOS/CD sessions through the owned
-flat API with original generated fixtures; package the matching ARM image and
-build identity for `/cores/saturn.img`. Then connect the guarded persistent
-worker, hardware input/AV, scanner, both menus, reset and separate manual/automatic
+Next: inspect actual session host/ARM/QEMU and complete firmware logs and fix
+the first concrete failure. Package the matching ARM image and build identity
+for `/cores/saturn.img`. Connect a guarded persistent worker with its own stable
+256 KiB stack outside the shared pool, hardware input/AV and synchronized writer
+preparation; then scanner, both menu themes, reset and separate manual/automatic
 persistence. Saturn is not yet a playable KPA menu system. Hardware tests, the
 consolidated download/recovery package and pausing the task follow all agreed
 software integration. No device flashing is added.
@@ -937,9 +998,9 @@ software integration. No device flashing is added.
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 
 ```sh
-# Includes closed production, flat, FAT and real KPA-owner execution:
+# Includes closed production, flat, FAT, owner and BIOS/CD session execution:
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-host host
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-arm arm-linux
-# Production/flat/FAT/owner integration alone:
+# Production/flat/FAT/owner/session integration alone:
 bash cores/yabause-pico/build_production.sh /path/to/yabause /tmp/saturn-production arm-linux
 ```

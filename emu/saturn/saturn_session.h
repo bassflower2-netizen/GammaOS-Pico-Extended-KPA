@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef SATURN_SESSION_H
+#define SATURN_SESSION_H
+#include "saturn_kpa_owner.h"
+struct saturn_session_request {
+    fat_vol *volume;
+    const char *bios_path; /* explicit direct a .bin child of /bios, exactly 512 KiB */
+    const char *media_path; /* optional direct /roms/saturn ISO/BIN/CUE */
+    uint32_t image_identity,stack_seed;
+    struct saturn_lk_config config; /* no caller-selected CD/BIOS or bootstrap */
+    int (*prepare)(void *);void *prepare_context;
+};
+/* Serialized worker-thread API, synchronous callbacks. Copies request/paths
+ * before I/O, excludes all still-live caller metadata/contexts/code/backup
+ * from the complete pool, then prepares the writer and loads the checked image
+ * under common admission. BIOS/CD metadata is selected through its public API;
+ * nonzero seed is explicit and BIOS reset vectors start the actual machine.
+ * BIOS bytes and optional initial backup are borrowed only through begin.
+ * Callbacks/context remain live through successful close; attached CD retains
+ * volume/card through close. An incomplete failed cleanup retains admission.
+ * No implicit BIOS/mode choice, manual CPU bootstrap, reset or savestate. */
+int saturn_session_begin(const struct saturn_session_request *);
+int saturn_session_retained(void);
+int saturn_session_frame(void);
+int saturn_session_backup_dirty(void);
+int saturn_session_backup_copy(void *,size_t);
+int saturn_session_backup_flush(void);
+/* Bounded high-WRAM diagnostic; output excludes all owned/live metadata. */
+int saturn_session_read32(uint32_t,uint32_t *);
+/* Normal close preserves dirty data on failure. Discard requires explicit 1. */
+int saturn_session_end(uint32_t discard);
+#endif

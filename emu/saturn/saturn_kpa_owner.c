@@ -36,10 +36,12 @@ static void release_owner(void)
     memset(&owned.module,0,sizeof owned.module);memset(&owned.memory,0,sizeof owned.memory);
     owned.base=0;owned.held=0;emu_core_release(EMU_CORE_SATURN);
 }
-int saturn_kpa_load(fat_vol *volume,uint32_t identity)
+int saturn_kpa_load_checked(fat_vol *volume,uint32_t identity,const struct saturn_kpa_range *live,uint32_t count,
+    int (*prepare)(void *),void *context)
 {
     if(owned.busy || owned.held)return -2;
-    if(!span(volume,sizeof *volume) || (uintptr_t)volume%__alignof__(*volume))return -1;
+    if(!span(volume,sizeof *volume) || (uintptr_t)volume%__alignof__(*volume) || count>SATURN_KPA_LIVE_MAX ||
+       (count && (!span(live,count*sizeof *live) || (uintptr_t)live%__alignof__(*live))))return -1;
     owned.busy=1;
     if(!emu_core_acquire(EMU_CORE_SATURN)){owned.busy=0;return -2;}
     owned.held=1;unsigned capacity=0;void *base=ayaneo_extended_arena_reserve(&capacity);
@@ -47,7 +49,13 @@ int saturn_kpa_load(fat_vol *volume,uint32_t identity)
     if(saturn_kpa_partition(base,capacity,&owned.memory) ||
        !apart(base,capacity,&owned,sizeof owned) || !apart(base,capacity,volume,sizeof *volume) ||
        (volume->ctx && (!span(volume->ctx,1) || !apart(base,capacity,volume->ctx,1))))goto fail;
+    if(count && !apart(base,capacity,live,count*sizeof *live))goto fail;
+    for(uint32_t i=0;i<count;i++)
+        if(!live[i].bytes || !span(live[i].base,live[i].bytes) || !apart(base,capacity,live[i].base,live[i].bytes))goto fail;
+    if((prepare && (!span((const void *)(uintptr_t)prepare,1) || !apart(base,capacity,(const void *)(uintptr_t)prepare,1))) ||
+       (context && (!span(context,1) || !apart(base,capacity,context,1))))goto fail;
     owned.base=base;
+    if(prepare && prepare(context)){rc=-5;goto fail;}
     struct saturn_image_fat_request request={volume,SATURN_KPA_PATH,
         owned.memory.staging,owned.memory.staging_bytes,owned.memory.image,owned.memory.image_bytes,
         identity,0,sync_image};
@@ -55,6 +63,17 @@ int saturn_kpa_load(fat_vol *volume,uint32_t identity)
     if(!rc){owned.busy=0;return 0;}
 fail:
     release_owner();owned.busy=0;return rc;
+}
+int saturn_kpa_load(fat_vol *volume,uint32_t identity)
+{return saturn_kpa_load_checked(volume,identity,0,0,0,0);}
+int saturn_kpa_call(int (*operation)(void *,const struct saturn_lk_api *,const struct saturn_kpa_memory *),void *context)
+{
+    if(owned.busy)return -2;
+    const struct saturn_lk_api *api=saturn_kpa_api();
+    if(!api || !operation || !span((const void *)(uintptr_t)operation,1) ||
+       !apart(owned.base,SATURN_KPA_POOL,(const void *)(uintptr_t)operation,1) ||
+       (context && (!span(context,1) || !apart(owned.base,SATURN_KPA_POOL,context,1))))return -1;
+    owned.busy=1;int rc=operation(context,api,&owned.memory);owned.busy=0;return rc;
 }
 const struct saturn_lk_api *saturn_kpa_api(void)
 {return !owned.busy && owned.held?saturn_image_fat_api(&owned.module):0;}

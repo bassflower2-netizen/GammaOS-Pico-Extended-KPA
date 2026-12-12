@@ -22,7 +22,19 @@ int saturn_kpa_partition(void *,uint32_t,struct saturn_kpa_memory *);
  * Holding the image also holds admission, including before begin and after
  * dirty/failed close. Release succeeds only after no retained core session.
  * This is KPA image ownership, not a menu/worker/game-launch API yet. */
+struct saturn_kpa_range {const void *base;size_t bytes;};
+#define SATURN_KPA_LIVE_MAX 24u
+/* Additional still-live caller spans and optional writer preparation are
+ * checked under admission before any FAT/cache/image access. Preparation
+ * returns zero on success; failure releases admission and returns I/O. */
+int saturn_kpa_load_checked(fat_vol *,uint32_t,const struct saturn_kpa_range *,uint32_t,
+    int (*prepare)(void *),void *);
 int saturn_kpa_load(fat_vol *,uint32_t);
+/* Guard a complete synchronous module operation, including media selection
+ * before core admission. Callbacks cannot release/reload the image or obtain
+ * a new API while the operation runs. The callback and context exclude the
+ * reserved pool and must not retain the borrowed memory view. */
+int saturn_kpa_call(int (*)(void *,const struct saturn_lk_api *,const struct saturn_kpa_memory *),void *);
 const struct saturn_lk_api *saturn_kpa_api(void);
 int saturn_kpa_memory(struct saturn_kpa_memory *);
 int saturn_kpa_release(void);
