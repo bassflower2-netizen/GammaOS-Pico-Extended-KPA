@@ -35,7 +35,7 @@ struct saturn_engine_config {
     void (*diagnostic)(void *,const struct saturn_diagnostic *);
 };
 /* Seed the module stack guard once with saturn_stack_seed before any entry.
- * Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
+ * Private bring-up adapter behind lk_api.h, not yet a KPA image. Interpreter, software VDP,
  * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
  * caller's aligned lifetime arena. Context/callbacks remain borrowed through
  * successful end. NULL disc/bios filenames remain required. bootstrap=1 keeps
@@ -67,7 +67,7 @@ struct saturn_engine_config {
  * per guarded publication. It runs with admission busy, after the core call;
  * recursion is ignored. Messages are observational and do not change return codes.
  * NULL disables publication; close releases all borrowed diagnostic state.
- * BIOS compatibility, LK services and the final overlay ABI are later stages.
+ * BIOS compatibility, LK services and the flat production overlay are later stages.
  * Failed initialization cleans up the attempted machine and releases admission.
  * An allocator ownership fault retains its span for explicit recovery; OOM
  * alone never authorizes retaining stale private backend pointers. */

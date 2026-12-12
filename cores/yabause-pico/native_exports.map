@@ -1,6 +1,19 @@
 /* Native probe surface, not the final LK overlay ABI. */
 {
   global:
+    saturn_lk_get_api;
+    saturn_engine_begin;
+    saturn_engine_retained;
+    saturn_engine_bootstrap;
+    saturn_engine_read32;
+    saturn_engine_cd_read;
+    saturn_engine_cd_audio;
+    saturn_engine_frame;
+    saturn_engine_end;
+    saturn_engine_backup_dirty;
+    saturn_engine_backup_copy;
+    saturn_engine_backup_flush;
+    saturn_engine_end_discard_backup;
     BiosRom;
     BiosRomMemoryReadByte;
     BupRam;

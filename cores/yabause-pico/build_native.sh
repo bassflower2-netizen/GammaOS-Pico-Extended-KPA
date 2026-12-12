@@ -72,7 +72,7 @@ for fault in copy-overflow string-overflow string-zero; do
   fi
 done
 
-for source in cores/yabause-pico/scsp_tables.c cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+for source in cores/yabause-pico/engine.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
   "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"
@@ -196,20 +196,24 @@ assert not (linked & removed), f'unused native frontend survived section collect
 print(f'Saturn closed native engine profile: {len(exports)} explicit exports; no native file/directory/process/descriptor/clock frontend imports; all direct heap calls use owned arena')
 PY
 "$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined \
-  cores/yabause-pico/engine.c cores/yabause-pico/native_test.c \
+  cores/yabause-pico/native_test.c \
   -lm \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-native-test"
 timeout 60 "${runner[@]}" "$out/saturn-native-test"
 "$compiler" "${flags[@]}" -fsanitize=undefined \
-  cores/yabause-pico/engine.c cores/yabause-pico/failure_test.c "${includes[@]}" \
+  cores/yabause-pico/failure_test.c "${includes[@]}" \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-failure-test"
 timeout 120 "${runner[@]}" "$out/saturn-failure-test"
 timeout 30 "${runner[@]}" "$out/saturn-failure-test" ownership
 timeout 120 "${runner[@]}" "$out/saturn-failure-test" ramcart
 "$compiler" "${flags[@]}" -fsanitize=undefined "${includes[@]}" \
-  cores/yabause-pico/engine.c cores/yabause-pico/cd_test.c \
+  cores/yabause-pico/cd_test.c \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-cd-test"
 timeout 120 "${runner[@]}" "$out/saturn-cd-test"
+"$compiler" "${flags[@]}" -fsanitize=undefined \
+  cores/yabause-pico/lk_api_test.c \
+  -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-lk-api-test"
+timeout 60 "${runner[@]}" "$out/saturn-lk-api-test"
 # Deliver corresponding source and notices with the native inventory. Upstream
 # yabauseut disc/boot binaries are not engine dependencies and are not packaged.
 python3 - "$source_dir" "$work/reproduce" <<'PY'

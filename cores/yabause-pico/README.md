@@ -682,28 +682,65 @@ services in the bring-up profile, not compiler instrumentation or a playable
 hardware overlay. The next step is a separate freestanding production build and
 checked LK ABI while retaining these native sanitizer/reference gates.
 
+## Versioned LK caller boundary (native module stage)
+
+`lk_api.h` now exposes a version-1 checked C function table without private
+Yabause headers. The caller queries `saturn_lk_get_api(1, sizeof(struct
+saturn_lk_api))`, verifies magic/version/table and config sizes, pointer width,
+capabilities, arena limits/alignment and shared FAT/CD/BIOS selection sizes,
+then calls `seed(nonzero_boot_value)` exactly once before protected entry.
+The scalar-only query and seed provider alone are unprotected bootstrap code;
+core protection and actual compiler-generated stack-failure probes remain.
+This native ABI is architecture-specific: 32/64-bit layouts must never mix.
+
+`begin` validates exact config size/version/width, flags and four zero reserved
+words before translating to the private engine config. It refuses overlapping
+arena/config storage, wraparound, bad alignment, unseeded admission and unknown
+options. Active admission returns busy before inspecting a replacement config.
+Typed checked media, BIOS, UTC, clock, two pads, AV, backup, RAM-cart, noise and
+diagnostic callbacks use the existing owned engine lifetimes. Config metadata
+is copied; callback context and selected CD volume/card remain borrowed through
+successful checked close. BIOS and initial backup bytes are copied at begin.
+The table preserves engine results: success 0, argument -1, busy -2, engine -3,
+dirty -4, I/O -5. Failed saves retain dirty RAM/admission for retry; discarding
+is an explicit separate call. Retained admission forbids unloading the module.
+
+Session control (`engine.c`) now lives inside the shared core, rather than
+being compiled into each test executable. The native inventory has 117 closed
+exports, including the table query and engine probes; this is not yet a flat
+production image/export policy. No complete savestate/reset, KPA worker or menu
+capability is advertised. The public-only-header executable drives the actual
+table through exact descriptor/unknown option rejection, unseeded/one-time
+seeding, copied config/backup source withdrawal, callback reentry refusal,
+PAL/NTSC SH-2 progress, AV/pads/clocks, 0/1/4 MiB carts and backup write failure,
+retention, retry and close. Existing host and ARM/QEMU sanitizer/reference,
+all 760 allocation-failure cases and BIOS/CD/CDDA gates remain mandatory.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`5c01318c94b6b0f19ff5e9119a984a84857adeef`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/5c01318c94b6b0f19ff5e9119a984a84857adeef),
-with [Extended run 48914708953](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48914708953)
-and [Neo run 48914708954](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48914708954).
+[`08aca3606f7b15e02c259ce0c560546ee0603139`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/08aca3606f7b15e02c259ce0c560546ee0603139),
+with [Extended run 48920711431](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48920711431)
+and [Neo run 48920711446](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48920711446).
 Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
-allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
-Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,425 bytes and SHA-256
-`1f01452fb368c6b132fc1e7b2473f69b2ce250806a5a3ebdb91b9d6d66437934`.
-Preserve it while the owned stack/fatal integration finishes fresh CI. The earlier ARM32
-libubsan/libatomic repair and every original firmware gate are preserved.
+allocation-failure cases, private once-seeded compiler stack/fatal probes,
+owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo, existing cores,
+both menu packs and full KPA firmware. The full firmware artifact 16593997059
+has 42,618,424 bytes and SHA-256
+`9b70730ec863030fd8a8cf9372e80a2aa9cb546d592674ea1a1a62ff360df8f6`.
+Preserve it while the checked LK caller boundary finishes fresh CI. The earlier
+ARM32 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU stack/fatal and firmware logs and
-fix the first concrete failure. Build the separate freestanding ARM production target with explicit compiler
-arithmetic support and a checked LK ABI, verify its import allowlist and real
-execution alongside the retained native sanitizer/reference gates. Only then connect the executable overlay, common KPA admission and
-guarded persistent worker, hardware input/AV, scanner, both menus, reset and
-separate manual/automatic persistence. Saturn is not yet a playable KPA menu
-system. Hardware tests, the consolidated download/recovery package and pausing
-the task follow all agreed software integration. No device flashing is added.
+Next: inspect actual host/ARM/QEMU ABI and firmware logs and fix the first
+concrete failure. Build a separate freestanding ARM production target with
+explicit compiler arithmetic support and the checked table as its entry,
+verify its import/export allowlist and real execution alongside the retained
+native sanitizer/reference gates. Only then connect the executable overlay,
+common KPA admission and guarded persistent worker, hardware input/AV, scanner,
+both menus, reset and separate manual/automatic persistence. Saturn is not yet
+a playable KPA menu system. Hardware tests, the consolidated download/recovery
+package and pausing the task follow all agreed software integration. No device
+flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 
