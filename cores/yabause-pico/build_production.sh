@@ -28,7 +28,7 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O3 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -fstack-protector-strong "${stackflags[@]}")
 objects=()
 for source in cores/yabause-pico/arena.c cores/yabause-pico/runtime.c cores/yabause-pico/fault.c \
-  cores/yabause-pico/engine.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c \
+  cores/yabause-pico/engine.c cores/yabause-pico/state_io.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c \
   cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c \
   cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c \
   cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c \

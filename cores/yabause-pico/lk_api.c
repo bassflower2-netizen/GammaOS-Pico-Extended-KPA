@@ -41,7 +41,8 @@ static const struct saturn_lk_api api={
     .end_discard_backup=saturn_engine_end_discard_backup,
     .cd_open=saturn_fat_cd_open,.bios_open=saturn_bios_open,
     .bootstrap=saturn_engine_bootstrap,.read32=saturn_engine_read32,
-    .cd_read=saturn_engine_cd_read,.cd_audio=saturn_engine_cd_audio,.reset=saturn_engine_reset
+    .cd_read=saturn_engine_cd_read,.cd_audio=saturn_engine_cd_audio,.reset=saturn_engine_reset,
+    .capture_size=saturn_engine_capture_size,.capture=saturn_engine_capture
 };
 /* The descriptor is obtained before the guard is seeded. This scalar-only
  * bootstrap query never invokes core code or callbacks. */

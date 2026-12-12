@@ -10,6 +10,8 @@
     saturn_engine_cd_audio;
     saturn_engine_frame;
     saturn_engine_reset;
+    saturn_engine_capture_size;
+    saturn_engine_capture;
     saturn_engine_end;
     saturn_engine_backup_dirty;
     saturn_engine_backup_copy;

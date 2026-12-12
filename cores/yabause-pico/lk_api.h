@@ -20,7 +20,8 @@
 #define SATURN_LK_CAP_DIAGNOSTIC (1u<<7)
 #define SATURN_LK_CAP_BOOTSTRAP (1u<<8)
 #define SATURN_LK_CAP_RESET (1u<<9)
-#define SATURN_LK_CAPABILITIES 0x3ffu
+#define SATURN_LK_CAP_CAPTURE (1u<<10)
+#define SATURN_LK_CAPABILITIES 0x7ffu
 /* Capabilities: owned BIOS, FAT CD/CDDA, digital pads, backup RAM, UTC RTC,
  * monotonic time, RAM cartridge, diagnostics and original-code bring-up.
  * Retained owned-BIOS reset is supported; full savestates are still pending.
@@ -63,6 +64,9 @@ struct saturn_lk_api {
     int (*cd_read)(uint32_t,void *,size_t);
     int (*cd_audio)(uint32_t);
     int (*reset)(void);
+    /* Native component capture only: not a restorable whole-machine state. */
+    int (*capture_size)(void);
+    int (*capture)(void *,size_t);
 };
 /* Bootstrap query only reads scalars/static data. Query exact version/table
  * size, verify descriptor and shared type sizes, then seed once before entry.

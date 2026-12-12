@@ -91,6 +91,10 @@ int saturn_engine_frame(void);
  * Device/CPU work RAM resets through upstream YabauseResetNoLoad; failed reset
  * parks frames while retaining backup/close recovery. No implicit file save. */
 int saturn_engine_reset(void);
+/* Bounded native component capture for serialization bring-up. Returns bytes
+ * or a negative status. No import/full-state guarantee or file publication. */
+int saturn_engine_capture_size(void);
+int saturn_engine_capture(void *,size_t);
 int saturn_engine_end(void);
 int saturn_engine_backup_dirty(void);
 int saturn_engine_backup_copy(void *,size_t);

@@ -360,3 +360,11 @@ replace("yabause/src/netlink.c",
         b'sprintf(NetlinkArea->portstring, "1337");',
         b'memcpy(NetlinkArea->portstring, "1337", sizeof "1337");')
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")
+
+# Every component serializer shares the bounded owned MemState service.
+file = destination / "yabause/src/memory.c"
+data = file.read_bytes()
+start = data.index(b"static int MemStateCurrentOffset = 0;")
+end = data.index(b"int YabSaveStateBuffer(", start)
+assert data.count(b"static int MemStateCurrentOffset = 0;") == 1
+file.write_bytes(data[:start] + b"/* MemState primitives supplied by owned state_io.c. */\n\n" + data[end:])

@@ -26,6 +26,8 @@ bash cores/yabause-pico/test_frontend.sh "$mode"
 python3 cores/yabause-pico/prepare_source.py "$source_dir" "$work/source"
 includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work/source/yabause/src/libretro/libretro-common/include")
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
+"$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined cores/yabause-pico/state_io.c cores/yabause-pico/state_io_test.c "${supportlibs[@]}" -o "$out/state-io-test"
+timeout 30 "${runner[@]}" "$out/state-io-test"
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
 # Only bootstrap/fatal code is unprotected; all original core flags remain.
@@ -74,7 +76,7 @@ for fault in copy-overflow string-overflow string-zero abs-min; do
   fi
 done
 
-for source in cores/yabause-pico/engine.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+for source in cores/yabause-pico/engine.c cores/yabause-pico/state_io.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
   "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"

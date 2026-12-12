@@ -10,6 +10,10 @@
 #include "scsp.h"
 #include "vdp2.h"
 #include "cs0.h"
+#include "scu.h"
+#include "smpc.h"
+#include "vdp1.h"
+#include "state_io.h"
 #include "libretro.h"
 #include <string.h>
 static struct saturn_engine_config host;
@@ -189,6 +193,47 @@ int saturn_engine_reset(void)
         failed=1;SaturnOwnedDiagnostic("Saturn retained reset failed");
     }
     saturn_diagnostic_flush();busy=0;return failed?SATURN_ENGINE:0;
+}
+/* Native component capture only; not a restorable whole-machine format.
+ * Missing owned-service/timing fields and safe import remain explicit work. */
+static int capture(void *out,size_t cap)
+{
+    unsigned mode=out?SATURN_STATE_WRITE:SATURN_STATE_COUNT;
+    if(saturn_state_begin(mode,out,cap))return SATURN_ARGUMENT;
+    void *stream=out;void **target=out?&stream:0;
+    static const char magic[8]="SATCAP01";uint32_t version=1,bits=sizeof(void *)*8u;
+    MemStateWrite((void *)magic,1,8,target);MemStateWrite(&version,4,1,target);MemStateWrite(&bits,4,1,target);
+    CartSaveState(target);Cs2SaveState(target);SH2SaveState(MSH2,target);SH2SaveState(SSH2,target);
+    SoundSaveState(target);ScuSaveState(target);SmpcSaveState(target);Vdp1SaveState(target);Vdp2SaveState(target);
+    int offset=MemStateWriteHeader(target,"WRAM",1);
+    MemStateWrite(BupRam,1,SATURN_BACKUP_BYTES,target);MemStateWrite(HighWram,1,0x100000,target);MemStateWrite(LowWram,1,0x100000,target);
+    MemStateFinishHeader(target,offset);return saturn_state_end();
+}
+int saturn_engine_capture_size(void)
+{
+    if(busy)return SATURN_BUSY;
+    if(ready())return SATURN_ENGINE;
+    busy=1;struct saturn_arena_stats before,after;saturn_arena_stats(&before);
+    int bytes=capture(0,0);saturn_arena_stats(&after);
+    if(after.failed||after.used!=before.used||after.live!=before.live||bytes<0){failed=1;bytes=SATURN_ENGINE;}
+    saturn_diagnostic_flush();busy=0;return bytes;
+}
+int saturn_engine_capture(void *out,size_t cap)
+{
+    if(busy)return SATURN_BUSY;
+    if(ready())return SATURN_ENGINE;
+    if(!out||!cap||cap>SATURN_STATE_MAX||overlaps(out,cap,arena,arena_bytes)||overlaps(out,cap,&host,sizeof host))return SATURN_ARGUMENT;
+    busy=1;struct saturn_arena_stats before,after;saturn_arena_stats(&before);
+    int bytes=capture(0,0);
+    saturn_arena_stats(&after);
+    if(after.failed||after.used!=before.used||after.live!=before.live){failed=1;bytes=SATURN_ENGINE;}
+    if(bytes>0&&(size_t)bytes>cap){saturn_diagnostic_flush();busy=0;return SATURN_ARGUMENT;}
+    int written=bytes>0?capture(out,(size_t)bytes):-1;saturn_arena_stats(&after);
+    if(bytes<0||written!=bytes||after.failed||after.used!=before.used||after.live!=before.live) {
+        if(bytes>0)memset(out,0,(size_t)bytes);
+        failed=1;written=SATURN_ENGINE;
+    }
+    saturn_diagnostic_flush();busy=0;return written;
 }
 static int backup_ready(void)
 {
