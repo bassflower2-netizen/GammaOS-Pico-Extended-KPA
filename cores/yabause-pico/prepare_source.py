@@ -350,4 +350,13 @@ unsigned int SaturnOwnedSCSPTable(unsigned table, unsigned index)
 for timer in ("timasd", "timbsd", "timcsd"):
     replace("yabause/src/scsp.c", f'(int)pow(2, (double)scsp.{timer})'.encode(),
             f'(int)(1u << (scsp.{timer} & 7u))'.encode())
+
+# Literal-only Netlink defaults are fixed byte strings, not format programs.
+# Freestanding compilation must not rely on compiler sprintf-to-strcpy folding.
+replace("yabause/src/netlink.c",
+        b'sprintf(NetlinkArea->ipstring, "127.0.0.1");',
+        b'memcpy(NetlinkArea->ipstring, "127.0.0.1", sizeof "127.0.0.1");')
+replace("yabause/src/netlink.c",
+        b'sprintf(NetlinkArea->portstring, "1337");',
+        b'memcpy(NetlinkArea->portstring, "1337", sizeof "1337");')
 print(f"Verified {len(manifest['files'])} upstream blobs/modes at {manifest['commit']}; applied checked Saturn port fixes")

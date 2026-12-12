@@ -63,12 +63,12 @@ PYFAULT
 objects+=("$out/runtime.o")
 "$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/runtime_test.c "$out/runtime.o" "${supportlibs[@]}" -o "$out/runtime-test"
 timeout 30 "${runner[@]}" "$out/runtime-test"
-for fault in copy-overflow string-overflow string-zero; do
+for fault in copy-overflow string-overflow string-zero abs-min; do
   if timeout 30 "${runner[@]}" "$out/runtime-test" "$fault" > "$out/runtime-$fault.txt" 2>&1; then
-    echo "Fortified overflow returned instead of trapping: $fault" >&2;exit 1
+    echo "Owned runtime fault returned instead of trapping: $fault" >&2;exit 1
   else
     rc=$?
-    test "$rc" -eq 132 || { echo "Fortified overflow did not stop with SIGILL: $fault status=$rc" >&2;exit 1; }
+    test "$rc" -eq 132 || { echo "Owned runtime fault did not stop with SIGILL: $fault status=$rc" >&2;exit 1; }
   fi
 done
 
@@ -81,7 +81,7 @@ done
 "$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c "${supportlibs[@]}" -o "$out/arena-test"
 timeout 30 "${runner[@]}" "$out/arena-test"
 shared='-shared -Wl,--no-undefined,-soname,yabause-native-NOT-FOR-FLASHING.so,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=memalign,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=strdup,--wrap=strndup'
-for name in memcpy memmove memset memcmp strlen strcmp strcpy strncpy __memcpy_chk __strcpy_chk __stack_chk_fail raise; do
+for name in memcpy memmove memset memcmp strlen strcmp strcpy strncpy strcat abs __memcpy_chk __strcpy_chk __stack_chk_fail raise; do
   shared+=",--wrap=$name"
 done
 shared+=" -Wl,--gc-sections,--version-script=$root/cores/yabause-pico/native_exports.map"
@@ -96,7 +96,7 @@ python3 - "$out/runtime-imports.txt" <<'PYRUNTIME'
 from pathlib import Path
 import sys
 names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
-assert not (names & {'memcpy','memmove','memset','memcmp','strlen','strcmp','strcpy','strncpy','__memcpy_chk','__strcpy_chk','malloc','calloc','realloc','free'}), 'owned runtime recurses to native providers'
+assert not (names & {'memcpy','memmove','memset','memcmp','strlen','strcmp','strcpy','strncpy','strcat','abs','__memcpy_chk','__strcpy_chk','malloc','calloc','realloc','free'}), 'owned runtime recurses to native providers'
 print('Saturn owned runtime has no native memory/string/heap provider imports; fortified failures remain nonreturning')
 PYRUNTIME
 python3 - "$out/yabause-native-NOT-FOR-FLASHING.so" <<'PYMATH'
@@ -185,7 +185,7 @@ import sys
 names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
 forbidden = {'malloc','calloc','realloc','free','memalign','aligned_alloc','posix_memalign','strdup','strndup','__strdup','__libc_malloc','__libc_calloc','__libc_realloc','__libc_free'}
 assert not (names & forbidden), f'unwrapped engine allocator: {names & forbidden}'
-native_frontend = {'raise','__stack_chk_guard','__stack_chk_fail','memcpy','memmove','memset','memcmp','strlen','strcmp','strcpy','strncpy','__memcpy_chk','__strcpy_chk','pow','powf','powl','exp','expf','expl','log','logf','logl','scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf','__isoc99_scanf','__isoc99_fscanf','__isoc99_vsscanf','printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
+native_frontend = {'raise','__stack_chk_guard','__stack_chk_fail','memcpy','memmove','memset','memcmp','strlen','strcmp','strcpy','strncpy','strcat','abs','__memcpy_chk','__strcpy_chk','pow','powf','powl','exp','expf','expl','log','logf','logl','scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf','__isoc99_scanf','__isoc99_fscanf','__isoc99_vsscanf','printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
 assert not (names & native_frontend), f'unused native frontend imports survived: {names & native_frontend}'
 exports = {line.split()[-1].split('@')[0] for line in Path(sys.argv[2]).read_text().splitlines() if line.split()}
 expected = set(re.findall(r'^\s+([A-Za-z_][A-Za-z_0-9]*);$', Path(sys.argv[3]).read_text(), re.M))
@@ -214,6 +214,7 @@ timeout 120 "${runner[@]}" "$out/saturn-cd-test"
   cores/yabause-pico/lk_api_test.c \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-lk-api-test"
 timeout 60 "${runner[@]}" "$out/saturn-lk-api-test"
+bash cores/yabause-pico/build_production.sh "$source_dir" "$out/production" "$mode"
 # Deliver corresponding source and notices with the native inventory. Upstream
 # yabauseut disc/boot binaries are not engine dependencies and are not packaged.
 python3 - "$source_dir" "$work/reproduce" <<'PY'

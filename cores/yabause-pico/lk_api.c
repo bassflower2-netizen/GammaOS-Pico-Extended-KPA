@@ -45,6 +45,6 @@ static const struct saturn_lk_api api={
 };
 /* The descriptor is obtained before the guard is seeded. This scalar-only
  * bootstrap query never invokes core code or callbacks. */
-__attribute__((__no_stack_protector__))
+__attribute__((__no_stack_protector__,__visibility__("default")))
 const struct saturn_lk_api *saturn_lk_get_api(uint32_t version,uint32_t bytes)
 {return version==SATURN_LK_VERSION&&bytes==sizeof api?&api:0;}

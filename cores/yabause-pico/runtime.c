@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "runtime.h"
 #include <stdint.h>
+#include <limits.h>
 /* GNU C alias words are used only when both addresses are naturally aligned.
  * Other alignment combinations stay byte based; no overread past count. */
 typedef uint32_t alias_word __attribute__((__may_alias__));
@@ -75,3 +76,8 @@ char *__wrap___strcpy_chk(char *out,const char *input,size_t capacity)
     if(count==capacity)__builtin_trap();
     return __wrap_memcpy(out,input,count+1u);
 }
+
+char *__wrap_strcat(char *out,const char *input)
+{__wrap_strcpy(out+__wrap_strlen(out),input);return out;}
+int __wrap_abs(int value)
+{if(value==INT_MIN)__builtin_trap();return value<0?-value:value;}

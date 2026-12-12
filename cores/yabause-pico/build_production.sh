@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Closed freestanding core under the native ELF loader; not a flat KPA image.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+source_dir=$(realpath "${1:?upstream source}")
+out=$(realpath -m "${2:?output directory}")
+mode=${3:?host or arm-linux}
+compiler=${CC:-cc};nmtool=nm;runner=();testlibs=();stackflags=()
+case "$mode" in
+  host) stackflags=(-mstack-protector-guard=global) ;;
+  arm-linux)
+    compiler=arm-linux-gnueabi-gcc;nmtool=arm-linux-gnueabi-nm
+    runner=(qemu-arm -L /usr/arm-linux-gnueabi)
+    testlibs=(-Wl,--push-state,--no-as-needed -latomic -Wl,--pop-state)
+    ;;
+  *) exit 2 ;;
+esac
+mkdir -p "$out"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+python3 cores/yabause-pico/generate_scsp_tables.py --check
+python3 cores/yabause-pico/prepare_source.py "$source_dir" "$work/source"
+includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work/source/yabause/src/libretro/libretro-common/include")
+# Production selects no native runtime, CRT or sanitizer. It retains explicit
+# strong stack protection; only the once-only seed/fatal provider is exempt.
+flags=(-std=gnu99 -O3 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -fstack-protector-strong "${stackflags[@]}")
+objects=()
+for source in cores/yabause-pico/arena.c cores/yabause-pico/runtime.c cores/yabause-pico/fault.c \
+  cores/yabause-pico/engine.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c \
+  cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c \
+  cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c \
+  cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c \
+  cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+  emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
+  object="$out/$(basename "${source%.c}").o"
+  extra=();if [[ "$source" == */fault.c ]];then extra=(-fno-stack-protector);fi
+  "$compiler" "${flags[@]}" "${extra[@]}" -Wall -Wextra -Werror "${includes[@]}" -c "$source" -o "$object"
+  objects+=("$object")
+done
+# Resolve compiler arithmetic from its explicit static provider. No libc,
+# libm, libgcc_s, OS service, startup object or native loader service is linked.
+libgcc=$("$compiler" -print-libgcc-file-name)
+test -f "$libgcc"
+shared="-nostdlib -shared -Wl,--no-undefined,-Bsymbolic,--gc-sections,-soname,saturn-production-NOT-FOR-FLASHING.so,--version-script=$root/cores/yabause-pico/production_exports.map,-Map=$out/production.map"
+for name in malloc calloc realloc free memalign aligned_alloc posix_memalign strdup strndup memcpy memmove memset memcmp strlen strcmp strcpy strncpy strcat abs __memcpy_chk __strcpy_chk __stack_chk_fail raise;do
+  shared+=",--wrap=$name"
+done
+CFLAGS="${flags[*]}" CXXFLAGS="${flags[*]}" \
+make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
+  platform=unix CC="$compiler" CXX="$compiler" CC_AS="$compiler" \
+  HAVE_SSE=0 HAVE_THREADS=0 HAVE_MUSASHI=1 ENABLE_CHD=0 ENABLE_ZLIB=0 \
+  FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 DEBUG=0 \
+  TARGET="$out/saturn-production-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} $libgcc"
+"$nmtool" -D --undefined-only "$out/saturn-production-NOT-FOR-FLASHING.so" > "$out/production-imports.txt"
+"$nmtool" -D --defined-only "$out/saturn-production-NOT-FOR-FLASHING.so" > "$out/production-exports.txt"
+"$nmtool" --undefined-only "$out/engine.o" > "$out/production-stack-imports.txt"
+readelf -W -d -h -l -r "$out/saturn-production-NOT-FOR-FLASHING.so" > "$out/production-elf.txt"
+python3 - "$out" "$mode" <<'PY'
+from pathlib import Path
+import sys
+import re
+out=Path(sys.argv[1])
+imports=out.joinpath('production-imports.txt').read_text().strip()
+assert not imports, f'production module still imports native services: {imports}'
+exports={line.split()[-1] for line in out.joinpath('production-exports.txt').read_text().splitlines() if line.split()}
+assert exports=={'saturn_lk_get_api'}, f'production exports leaked: {exports}'
+elf=out.joinpath('production-elf.txt').read_text()
+assert all(tag not in elf for tag in ['(NEEDED)','(INIT)','(INIT_ARRAY)','(FINI)','(FINI_ARRAY)','(TEXTREL)','(RPATH)','(RUNPATH)']), 'native runtime/startup dependency'
+assert 'DYN (Shared object file)' in elf
+assert not re.search(r'^\s*(INTERP|TLS)\s',elf,re.M), 'native interpreter/TLS segment'
+relocations=set(re.findall(r'\bR_[A-Z0-9_]+',elf))
+assert relocations and all(r.endswith('_RELATIVE') for r in relocations), f'non-relative production fixups: {relocations}'
+if sys.argv[2]=='arm-linux':assert 'ELF32' in elf and 'ARM' in elf
+stack=out.joinpath('production-stack-imports.txt').read_text()
+assert '__stack_chk_guard' in stack and '__stack_chk_fail' in stack, 'production engine lost stack protection'
+print('Saturn closed production ELF: zero imports/DT_NEEDED/CRT hooks; only relative fixups; sole LK query export; explicit static compiler arithmetic; strong private stack protection')
+PY
+# Same real public-API fixture as the sanitizer-backed native module. The
+# driver remains checked; no direct private engine symbol can satisfy it.
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+  cores/yabause-pico/lk_api_test.c -L"$out" -l:saturn-production-NOT-FOR-FLASHING.so \
+  '-Wl,-rpath,$ORIGIN' "${testlibs[@]}" -o "$out/saturn-production-api-test"
+timeout 60 "${runner[@]}" "$out/saturn-production-api-test"
+cp cores/yabause-pico/production_exports.map "$out/production_exports.map"
+(cd "$out" && sha256sum saturn-production-NOT-FOR-FLASHING.so) > "$out/production-SHA256SUMS"

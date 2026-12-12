@@ -716,35 +716,73 @@ PAL/NTSC SH-2 progress, AV/pads/clocks, 0/1/4 MiB carts and backup write failure
 retention, retry and close. Existing host and ARM/QEMU sanitizer/reference,
 all 760 allocation-failure cases and BIOS/CD/CDDA gates remain mandatory.
 
+## Closed freestanding production module (ELF execution stage)
+
+`build_production.sh` compiles the actual pinned core and owned session into a
+separate `-ffreestanding -fno-builtin -nostdlib` shared ELF. It uses no sanitizer,
+native CRT, libc, libm or dynamic compiler runtime; compiler arithmetic comes
+from the selected toolchain's explicit static libgcc. All core/service code
+retains strong private global stack protection; only the one-time seed/fatal
+provider and scalar bootstrap query are exempt. Production exports only
+`saturn_lk_get_api`; engine internals and native test probes are private.
+
+Mandatory checks reject any undefined symbol, DT_NEEDED/startup hook, native
+interpreter/TLS segment, text relocation, search path, unexpected export or
+non-relative dynamic fixup. The public-only-header API test links exclusively
+to this closed module and executes original SH-2 programs through its function
+table: PAL/NTSC, AV, pads, clocks, RAM expansion, copied backup, reentry refusal
+and persistence error/retention/retry. Both host and ARM/QEMU native jobs must
+also build and execute this production module before firmware can build; their
+existing sanitizer/reference and all 760 partial-init fault cases still run.
+The checked driver may use its host runtime; the module has zero such imports.
+The artifact includes the module, sole-export policy, executable API driver,
+link map, ELF/fixup/import/stack inventory, checksum and corresponding sources.
+
+Freestanding compilation exposed `abs`, core-option `strcat`, and two literal
+Netlink `sprintf` defaults previously folded into instructions/copies by GCC.
+Owned concatenation and integer absolute providers close the first two; INT_MIN
+traps before unrepresentable signed negation. Native tests compare boundaries,
+alignments, empty/nonempty prefixes, guards and return pointers with libc and
+require SIGILL for INT_MIN as well as all previous fortified failures. Pinned
+Netlink default strings now use exact NUL-inclusive copies, without introducing
+stdio formatting. Existing selected-device behavior is unchanged.
+
+This ELF still uses the native loader for segment mapping, zero-filled BSS
+and relative relocation. It is not a flat KPA overlay and is not packaged as
+playable Saturn firmware. No KPA worker/menu or complete savestate/reset is
+advertised. The next step is a checked fixed-layout ARM image and real flat
+loader execution of this sole-entry table, preserving all native gates.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`08aca3606f7b15e02c259ce0c560546ee0603139`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/08aca3606f7b15e02c259ce0c560546ee0603139),
-with [Extended run 48920711431](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48920711431)
-and [Neo run 48920711446](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48920711446).
-Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
-allocation-failure cases, private once-seeded compiler stack/fatal probes,
-owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo, existing cores,
-both menu packs and full KPA firmware. The full firmware artifact 16593997059
-has 42,618,424 bytes and SHA-256
-`9b70730ec863030fd8a8cf9372e80a2aa9cb546d592674ea1a1a62ff360df8f6`.
-Preserve it while the checked LK caller boundary finishes fresh CI. The earlier
+[`572ec5c1bdc4ed0fd677e1f497dfefe7b19770a6`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/572ec5c1bdc4ed0fd677e1f497dfefe7b19770a6),
+with [Extended run 48926706317](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48926706317)
+and [Neo run 48926706266](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48926706266).
+Fresh logs passed public LK API host/ARM/QEMU execution, all 760 partial-init
+fault cases, private seeded compiler stack/fatal probes, owned BIOS/CDDA/backup/
+input/clocks, PS1 host/ARM/native, Neo, existing cores, both menu packs and full
+KPA firmware. Firmware artifact 16597215073 has 42,618,419 bytes and SHA-256
+`a3b859addb0e247b9441f7d9c9ead5eea3b6ea24edebaa469f5164d7c15f8230`.
+Preserve it while the closed production module finishes fresh CI. The earlier
 ARM32 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU ABI and firmware logs and fix the first
-concrete failure. Build a separate freestanding ARM production target with
-explicit compiler arithmetic support and the checked table as its entry,
-verify its import/export allowlist and real execution alongside the retained
-native sanitizer/reference gates. Only then connect the executable overlay,
-common KPA admission and guarded persistent worker, hardware input/AV, scanner,
-both menus, reset and separate manual/automatic persistence. Saturn is not yet
-a playable KPA menu system. Hardware tests, the consolidated download/recovery
-package and pausing the task follow all agreed software integration. No device
-flashing is added.
+Next: inspect actual production host/ARM/QEMU and firmware logs and fix the
+first concrete failure. Verify ARM production layout/imports/relative fixups,
+then build a separate fixed-layout image and checked flat loader, including
+bounds/BSS/identity rejection and actual API execution. Only then connect the
+executable overlay, common KPA admission and guarded persistent worker,
+hardware input/AV, scanner, both menus, reset and separate manual/automatic
+persistence. Saturn is not yet a playable KPA menu system. Hardware tests, the
+consolidated download/recovery package and pausing the task follow all agreed
+software integration. No device flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 
 ```sh
+# Includes the closed production build and actual API execution:
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-host host
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-arm arm-linux
+# Production module alone, for the next flat-loader integration:
+bash cores/yabause-pico/build_production.sh /path/to/yabause /tmp/saturn-production arm-linux
 ```
