@@ -94,5 +94,11 @@ python3 cores/yabause-pico/pack_image.py "$out/saturn-production-NOT-FOR-FLASHIN
   -I"$out" cores/yabause-pico/image.c cores/yabause-pico/image_test.c "$out/flat-api-fixture.o" \
   "${testlibs[@]}" -o "$out/saturn-flat-test"
 timeout 120 "${runner[@]}" "$out/saturn-flat-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
+# The FAT wrapper uses the exact same image and real core, with no module link.
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+  -I"$out" cores/yabause-pico/image.c cores/yabause-pico/image_fat.c \
+  cores/yabause-pico/image_fat_test.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+  "$out/flat-api-fixture.o" "${testlibs[@]}" -o "$out/saturn-fat-image-test"
+timeout 120 "${runner[@]}" "$out/saturn-fat-image-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
 cp cores/yabause-pico/production_exports.map "$out/production_exports.map"
 (cd "$out" && sha256sum saturn-production-NOT-FOR-FLASHING.so saturn-flat-NOT-FOR-FLASHING.image) > "$out/production-SHA256SUMS"

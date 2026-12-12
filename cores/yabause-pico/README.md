@@ -802,25 +802,69 @@ KPA FAT selection, executable-slot ownership/cache wiring, persistent worker,
 menu, reset and complete savestate integration remain subsequent steps. Saturn
 is not yet selectable/playable in KPA firmware and no device is flashed.
 
+## Guarded read-only FAT image lifetime
+
+`image_fat.c` connects the checked flat loader to the real FAT16/32 reader.
+A zero-initialized `saturn_image_fat` object holds the image/API lifetime;
+`load` accepts a canonical absolute file path, an exact build identity, a
+separate staging span and caller-owned executable storage. It snapshots request
+and path before I/O, checks overflow/alignment/disjointness against the object,
+request, volume and callback contexts, and rejects exFAT or invalid file geometry.
+There is no heap, stdio, OS loader, archive or FAT write operation in the wrapper.
+
+The complete bounded file is read through `fat_open`/`fat_read`; partial reads
+and identity/layout failures publish no API and leave executable bytes unchanged.
+After any attempted payload read the complete selected staging extent is cleared,
+including unread tails. After verified copying, `sync(context, base, bytes)` must
+synchronize data and instruction caches before the query runs. Cache failure or
+an invalid descriptor clears the written executable image and publishes no API.
+The descriptor must reside inside the image, match all public sizes/target/
+capabilities/limits, and contain nonnull in-image operation pointers. Query does
+not seed the private guard; the caller still seeds once before machine entry.
+
+A busy/ready object rejects reload before reading another request. Callback-time
+reentry/release is refused during I/O/cache work. After loading, release refuses
+while `api->retained()` reports a live machine, including dirty save retention.
+Successful release retires metadata; executable storage remains the caller's
+until it is freed/reused. Source volume/card/staging/request are not borrowed
+after load returns. The caller serializes threads: this phase guard is not yet
+common KPA admission or a physical executable-slot allocator.
+
+The mandatory production host/ARM/QEMU fixture stores the actual built flat image
+in fragmented FAT16 and FAT32 cluster chains. It verifies no card writes, request/
+path withdrawal during block callbacks, source volume withdrawal before real
+SH-2 execution, staging cleanup, sync-before-query, live-session release refusal
+from real core callbacks, and exact API execution without linking a Saturn shared
+object. Negative cases cover aliases, canonical paths, unsupported exFAT, short
+reads after a copied prefix, oversized file metadata, wrong build identity,
+cache failure, null and escaped descriptor operations, and ready/loading reentry.
+Existing native/closed ELF/flat runs, sanitizer/reference checks and all 760
+partial-init failure cases remain mandatory. No original timeout is relaxed.
+
+This completes FAT image loading in software. KPA common admission, the physical
+image/machine memory windows and platform cache callback still need wiring;
+real BIOS/CD sessions through the flat API, worker/AV/menu/reset and complete
+savestate integration also remain. Saturn is not yet a playable KPA menu system.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`2aaf5e6e2c23a073eaf1a9bddbdad49b8e553325`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/2aaf5e6e2c23a073eaf1a9bddbdad49b8e553325),
-with [Extended run 48931762096](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48931762096)
-and [Neo run 48931762075](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48931762075).
-Fresh logs passed closed production module and public LK API host/ARM/QEMU,
-all 760 partial-init fault cases, private seeded compiler stack/fatal probes,
-owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo, existing cores,
-both menu packs and full KPA firmware. Firmware artifact 16598497426 has
-42,618,417 bytes and SHA-256
-`782970e23544027cf7b9b397eafa5b565e0b19abb17fd1b13f86e4b57a4d83d8`.
-Preserve it while the checked flat image/loader finishes fresh CI. The earlier
-ARM32 libubsan/libatomic repair and every original firmware gate are preserved.
+[`e83bab6da2867c6c414100dc24a5cf2f996138c3`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/e83bab6da2867c6c414100dc24a5cf2f996138c3),
+with [Extended run 48938279268](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48938279268)
+and [Neo run 48938279296](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48938279296).
+Fresh logs passed flat loading and actual SH-2 API execution on host/ARM/QEMU,
+all 760 partial-init failure cases, closed module/seeded compiler stack/fatal
+probes, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo, existing
+cores, both menu packs and full KPA firmware. Firmware artifact 16600814932 has
+42,618,426 bytes and SHA-256
+`12fb549da7ce560bd26f81445023519eb9be2f173a3a7430c359bc5d8df7ab32`.
+Preserve it while the guarded FAT lifetime finishes fresh CI. The earlier ARM32
+libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual flat-image host/ARM/QEMU and firmware logs and fix the first
-concrete failure. Integrate exact-image loading from read-only FAT with a checked
-build identity, common KPA admission, a bounded executable image slot and cache
-synchronization. Exercise real BIOS/CD sessions through the flat API, retaining
+Next: inspect actual FAT-loader host/ARM/QEMU and firmware logs and fix the first
+concrete failure. Connect common KPA admission, disjoint image/staging/machine
+windows and the platform cache callback to this FAT loader using the matching
+build identity. Exercise real BIOS/CD sessions through the flat API, retaining
 original-code fixtures. Then connect the guarded persistent worker, hardware
 input/AV, scanner, both menus, reset and separate manual/automatic persistence.
 Hardware tests, the consolidated download/recovery package and pausing the task
@@ -829,9 +873,9 @@ follow all agreed software integration. No device flashing is added.
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 
 ```sh
-# Includes closed production and flat-loader execution:
+# Includes closed production, flat and FAT-loader execution:
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-host host
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-arm arm-linux
-# Production/flat integration alone:
+# Production/flat/FAT integration alone:
 bash cores/yabause-pico/build_production.sh /path/to/yabause /tmp/saturn-production arm-linux
 ```
