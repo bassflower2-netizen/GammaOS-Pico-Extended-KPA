@@ -3436,11 +3436,13 @@ static int emu_thread(void *arg)
 	{
 		extern int geo_core_check(fat_vol *);
 		extern int ps1_core_check(fat_vol *);
+		extern int saturn_boot_prepare(fat_vol *);
 		extern void *ayaneo_extended_arena_reserve(unsigned int *);
-		/* Claim high DRAM before rewind publishes any allocation. Old cards
-		 * without either overlay keep all available rewind memory. Both cores
-		 * share this one reservation under emu_core_acquire admission. */
-		if (geo_core_check(&s_sd_vol) == CORE_FILE_OK || ps1_core_check(&s_sd_vol) == CORE_FILE_OK)
+		/* Saturn also needs its own permanent stack before rewind publishes
+		 * allocations. A Saturn-only card reserves both ranges. Other cards
+		 * preserve the old shared pool or their full ordinary rewind ring. */
+		if (saturn_boot_prepare(&s_sd_vol) &&
+		    (geo_core_check(&s_sd_vol) == CORE_FILE_OK || ps1_core_check(&s_sd_vol) == CORE_FILE_OK))
 			(void)ayaneo_extended_arena_reserve(0);
 	}
 	{ extern unsigned int ayaneo_rewind_map(void); ayaneo_rewind_map(); }   /* islands mapped now, so oem rewindmap works from the menu */

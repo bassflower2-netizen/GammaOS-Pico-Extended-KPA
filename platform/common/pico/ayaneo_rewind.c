@@ -16,6 +16,7 @@
 #include <arch/arm/mmu.h>
 #include <string.h>
 #include <printf.h>
+#include "../../../emu/gba/emu_stack_slots.h"
 #if defined(KONKR_BLOCK) || defined(KONKR_KPA)
 #include <platform/pico_bt.h>
 #endif
@@ -49,7 +50,7 @@ extern BOOT_ARGUMENT *g_boot_arg;
  * all (one section). */
 #define EMUSTK_PA     0x5FE00000u
 #define EMUSTK_SIZE   0x00200000u
-#define EMUSTK_SLOT   0x00040000u
+#define EMUSTK_SLOT   EMU_STACK_BYTES
 /* The box art import (emu/gba/pico_artimport.c): a PNG put on the card is read here whole and
  * turned into the menu's .ART at boot. */
 #define IMPORT_PA     0x60000000u
@@ -97,11 +98,16 @@ static int             s_mapped;
 static int             s_tried;
 static unsigned int    s_l2_owned;    /* bit g: the GB g second level table is our static page */
 #ifdef KONKR_KPA
-/* Requested before the first map when Geolith or the PS1 overlay is present.
+/* Requested before the first map when Geolith, PS1 or the Saturn image is present.
  * This allocation is removed from the rewind allocator for the whole boot. */
 #define NEO_ARENA_SIZE 0x10000000u
 static int s_neo_requested;
 static unsigned char *s_neo_base;
+/* The eight fixed slots already hold persistent threads. Saturn reserves a
+ * separate whole MMU section, outside the pool and every rewind allocation.
+ * Only its first 256 KiB are a stack; the section tail remains reserved too. */
+static int s_saturn_requested;
+static unsigned char *s_saturn_stack;
 #endif
 
 
@@ -219,8 +225,8 @@ unsigned int ayaneo_rewind_map(void)
 	if (!n)
 		return 0;
 #ifdef KONKR_KPA
-	/* The first island is largest. Keep 128 MiB for rewind's header
-	 * and its existing 64 MiB minimum, then reserve a shared 256 MiB prefix for Neo/PS1.
+	/* The first island is largest. Keep the existing 128 MiB rewind floor
+	 * after reserving a shared 256 MiB prefix for Neo/PS1/Saturn.
 	 * All fixed frontend windows and radio DMA were excluded above. */
 	if (s_neo_requested && s_seg_size[0] >= NEO_ARENA_SIZE + 2u * REWIND_MIN) {
 		s_neo_base = s_seg_va[0];
@@ -228,6 +234,16 @@ unsigned int ayaneo_rewind_map(void)
 		s_seg_phys[0] += NEO_ARENA_SIZE;
 		s_seg_size[0] -= NEO_ARENA_SIZE;
 		total -= NEO_ARENA_SIZE;
+		/* Keep the original reservation available on tight-memory SKUs. A
+		 * Saturn request may fail independently while Neo/PS1 retain their
+		 * exact 256 MiB and rewind retains its existing 128 MiB floor. */
+		if (s_saturn_requested && s_seg_size[0] >= SECTION_SIZE + 2u * REWIND_MIN) {
+			s_saturn_stack = s_seg_va[0];
+			s_seg_va[0] += SECTION_SIZE;
+			s_seg_phys[0] += SECTION_SIZE;
+			s_seg_size[0] -= SECTION_SIZE;
+			total -= SECTION_SIZE;
+		}
 	}
 #endif
 	s_seg_n = n;
@@ -255,6 +271,15 @@ void *ayaneo_extended_arena_reserve(unsigned int *size)
 void *ayaneo_neo_arena_reserve(unsigned int *size)
 {
 	return ayaneo_extended_arena_reserve(size);
+}
+void *ayaneo_saturn_stack_reserve(unsigned int *size)
+{
+	if (!s_tried) {
+		s_saturn_requested = s_neo_requested = 1;
+		ayaneo_rewind_map();
+	}
+	if (size) *size = s_saturn_stack ? EMU_STACK_BYTES : 0;
+	return s_saturn_stack;
 }
 #endif
 
@@ -299,6 +324,10 @@ void *ayaneo_emu_stack(unsigned int slot, unsigned int size)
 {
 	static int s_state;
 	unsigned char *p;
+#ifdef KONKR_KPA
+	if (slot == EMU_STACK_SATURN)
+		return size && size <= EMU_STACK_BYTES ? s_saturn_stack : 0;
+#endif
 	if (size > EMUSTK_SLOT || slot >= EMUSTK_SIZE / EMUSTK_SLOT) return 0;
 	p = (unsigned char *)fixed_window(EMUSTK_PA, EMUSTK_SIZE, &s_state);
 	return p ? p + slot * EMUSTK_SLOT : 0;

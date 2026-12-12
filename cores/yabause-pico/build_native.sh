@@ -21,6 +21,7 @@ mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 python3 cores/yabause-pico/generate_scsp_tables.py --check
+bash cores/geolith-pico/test_rewind_arena.sh "$mode"
 python3 cores/yabause-pico/prepare_source.py "$source_dir" "$work/source"
 includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work/source/yabause/src/libretro/libretro-common/include")
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
@@ -241,7 +242,10 @@ for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gb
              'emu/ayaneo_rewind.h','emu/pico.mk','emu/saturn/saturn_kpa_owner.c','emu/saturn/saturn_kpa_owner.h',
              'emu/saturn/saturn_session.c','emu/saturn/saturn_session.h',
              'platform/mt6785/include/platform/pico_bt.h','include/stdint.h',
-             'tools/ayaneo/gba/build_sdcard.py']:
+             'tools/ayaneo/gba/build_sdcard.py','emu/gba/emu_stack.h','emu/gba/emu_stack_slots.h',
+             'emu/saturn/saturn_boot.c','emu/saturn/saturn_boot.h','emu/gba/gba_driver.c',
+             'platform/common/pico/ayaneo_rewind.c','cores/geolith-pico/rewind_arena_test.c',
+             'cores/geolith-pico/test_rewind_arena.sh']:
     source = Path(name)
     dest = bundle / source
     dest.parent.mkdir(parents=True, exist_ok=True)

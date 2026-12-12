@@ -33,6 +33,11 @@ void *ayaneo_neo_arena_reserve(unsigned int *size);
 /* Same boot reservation shared by Neo Geo, PS1 and Saturn. Reserve before the first
  * rewind map; use only while holding the common emulator admission lease. */
 void *ayaneo_extended_arena_reserve(unsigned int *size);
+/* Explicit boot-only Saturn request: also reserves a separate, permanent
+ * 256 KiB stack in an additional mapped 2 MiB section after the shared pool.
+ * It never changes the pool's address/size or borrows a parked core's stack.
+ * A late, small or failed map returns NULL/zero without stealing live rewind. */
+void *ayaneo_saturn_stack_reserve(unsigned int *size);
 #endif
 
 /* ring lifecycle */

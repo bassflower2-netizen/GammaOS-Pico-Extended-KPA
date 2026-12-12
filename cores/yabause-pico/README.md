@@ -1009,36 +1009,80 @@ backup retry/discard fixtures, not a header-only packaging substitute. All prior
 native/ARM and partial-initialization failure gates remain required. The source
 artifact also includes these packaging helpers and the SD Python entry point.
 
+## Boot-selected permanent Saturn stack
+
+`emu/saturn/saturn_boot.c` is now called by the KPA frontend before rewind's
+first map. It reads only the first 64 image bytes through real FAT16/FAT32,
+checks the ARM32 flat ABI and bounded file/data/BSS/record layout, then explicitly
+requests Saturn's stack. This structural boot probe does not execute or stage
+the module and does not authenticate it; the owned launch loader still checks
+full CRC, exact externally selected build identity, fixups and the API. Missing,
+short, malformed, unsupported-target and exFAT inputs do not request memory.
+A Saturn-only card can now reserve memory without a Geo/PS1 overlay being present.
+
+The shared arena remains exactly 256 MiB at its original address. When Saturn
+is requested early and the largest mapped usable island has another 2 MiB to
+spare above the existing 128 MiB rewind floor, the mapper permanently excludes
+one additional MMU section immediately after the pool. Its first 256 KiB are
+`EMU_STACK_SATURN`; the remaining section tail also stays out of rewind for the
+whole boot. The region is selected from the existing mapped usable mblock,
+never a new hardcoded physical window, recovery/LK area or radio/RA DMA hole.
+The eight parked-core slots at 0x5fe00000..0x60000000 keep their exact IDs and
+addresses. The shared slot-ID header prevents the mapper and thread helper from
+disagreeing on Saturn's appended ninth ID.
+
+`ayaneo_saturn_stack_reserve` is a frontend boot-only request. A late request,
+failed mapping or insufficient memory returns NULL/zero without stealing an
+already live rewind ring. At the old exact memory threshold, Neo/PS1 still
+receive their unchanged 256 MiB pool and rewind still keeps 128 MiB; only the
+extra Saturn stack is unavailable. `ayaneo_emu_stack` subsequently returns the
+stable reserved view without remapping, including after a rewind reset. The
+thread helper creates Saturn on that stack and returns NULL if it is missing
+or oversized; it cannot silently use the small LK heap. Existing cores keep
+their historical fallback behavior. No Saturn thread is started by boot probing.
+
+The real platform mapper and actual thread helper are exercised in twelve
+fresh-boot scenarios on host and ARM QEMU: ordinary/old reservations, constrained
+DRAM, failed/late mapping, Saturn, exact old/new size thresholds, fixed frontend
+windows, network hole and the 4 GiB ceiling. Tests check the full 2 MiB exclusion,
+unchanged old stack addresses, idempotent reservation, rewind reset survival and
+absence of Saturn heap fallback. A separate bounded FAT boot probe test runs
+on host and ARM with malformed/short/missing images, untouched media and failed
+reservation results. The actual minimal LK stdint probe covers the new helper,
+and the complete firmware checks that `saturn_boot.o` was compiled. These new
+gates supplement the prior core, packaged-image and 760 partial-init checks.
+Corresponding source includes the real mapper, caller, stack headers and tests.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`e4df33ceda721d353717425710fa4fd0bb068d9d`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/e4df33ceda721d353717425710fa4fd0bb068d9d),
-with [Extended run 48952218222](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48952218222)
-and [Neo run 48952218287](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48952218287).
+[`ad6a16df37bea997266eb9ba1765c8f441cf6752`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/ad6a16df37bea997266eb9ba1765c8f441cf6752),
+with [Extended run 48959610190](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48959610190)
+and [Neo run 48959610126](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48959610126).
 Fresh logs passed the actual KPA owner/common arbiter/cache and BIOS/CD session
 on host and ARM QEMU, LK-header compatibility, flat/FAT/SH-2 execution, all 760
-partial-init failures, BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo,
-existing cores, both menu packs and full KPA firmware. Firmware artifact
-16607524636 has 42,618,356 bytes and SHA256
-`52731664f642415bcc29f41521b47c026b05af2597f9d6149d73de55a9ac46cf`.
-The independently verified ARM artifact 16607327944 has SHA256
-`17be79303878710ee31ae25465d7df4c58f9fd34b1f2e8dbb5626e9b13deda39`;
+partial-init failures, BIOS/CDDA/backup/input/clocks, 38 invalid packaging cases,
+execution of the packaged image, PS1 host/ARM/native, Neo, existing cores, both
+menu packs and full KPA firmware. Firmware artifact 16610991393 has 47,630,428
+bytes and SHA256
+`76c057789ee39529c9af9ff994d5193dd6676a360ce3ca5c4c5c52385b23bde6`.
+The independently verified ARM artifact 16610334636 has SHA256
+`e69f6c08e0ab51d4dd887681c2b22ea132680d4a8f93e4bbe43095c8c4a50ed7`;
 its production flat module has SHA256
 `d2135a9164cbe6842b4b87dee530ab41124f9c3ce1481d6b3dc29c76c01cdf4a`
-and build CRC `05f63ae8`. Preserve this fallback while exact SD packaging
+and build CRC `05f63ae8`. Preserve this fallback while the boot/stack integration
 finishes fresh CI. Earlier ARM32 and LK integer/header/cache repairs remain.
 
-Next: inspect packaged-module QEMU and full firmware logs, then connect a
-persistent Saturn worker with its own stable 256 KiB stack outside the shared
-256 MiB pool. The fixed emulator stack window at 0x5fe00000..0x60000000 already
-has all eight slots assigned through PS1; never reuse a parked core's stack or
-silently allocate Saturn's stack from the small LK heap. Reserve/map a new
-non-overlapping slot and test it against boot mapper/recovery/network ranges.
-Then connect hardware input/AV and synchronized writer preparation, scanner,
-both menu themes, reset and separate manual/automatic persistence. Saturn is
-not yet a playable KPA menu system. Hardware tests, the consolidated download/
-recovery package and pausing follow all agreed software integration. No device
-flashing is added.
+Next: inspect actual ARM/QEMU mapper/boot and complete firmware results. Then
+create a persistent `saturn_emu` worker on `EMU_STACK_SATURN` with Kick/Done
+command events and no heap/inline fallback. Route begin, frame, backup read/
+flush and retained/end through the existing guarded session; failed resume must
+retain the allocated stack until reboot. Keep callbacks/contexts alive, reject
+synchronous reentry, and prepare the card writer after common admission but
+before image writes. Then connect hardware input/AV, scanner, both menu themes,
+reset and separate manual/automatic persistence. Saturn is not yet a playable
+KPA menu system. Hardware tests, the consolidated download/recovery package and
+pausing follow all agreed software integration. No device flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 
@@ -1056,4 +1100,11 @@ To check a complete tested ARM artifact locally (QEMU is optional for packaging)
 python3 cores/yabause-pico/package_test.py /path/to/arm-artifact
 python3 cores/yabause-pico/package_test.py /path/to/arm-artifact --execute-arm
 SATURN_BUNDLE=/path/to/arm-artifact bash tools/ayaneo/gba/make_sdcard.sh
+```
+
+The mapper/stack integration also runs independently:
+
+```sh
+bash cores/geolith-pico/test_rewind_arena.sh host
+bash cores/geolith-pico/test_rewind_arena.sh arm-linux
 ```
