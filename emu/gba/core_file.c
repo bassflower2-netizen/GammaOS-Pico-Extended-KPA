@@ -29,10 +29,19 @@ static void core_sync_code(unsigned long start, unsigned long len)
 #endif
 }
 
+int core_file_sync_code(void *base, uint32_t bytes)
+{
+    uintptr_t start=(uintptr_t)base;
+    if (!start || !bytes || start>UINTPTR_MAX-CORE_CACHE_LINE ||
+        bytes>UINTPTR_MAX-CORE_CACHE_LINE-start) return -1;
+    core_sync_code((unsigned long)start,bytes);
+    return 0;
+}
+
 void *core_file_load(fat_vol *v, const char *path, unsigned vma, unsigned slot_size,
 		     unsigned magic, unsigned ver_lo, unsigned ver_hi, int *err)
 {
-	unsigned char *dst = (unsigned char *)vma;
+	unsigned char *dst = (unsigned char *)(uintptr_t)vma;
 	unsigned hdr[5];
 	fat_file f;
 	uint32_t len = 0;

@@ -841,41 +841,94 @@ cache failure, null and escaped descriptor operations, and ready/loading reentry
 Existing native/closed ELF/flat runs, sanitizer/reference checks and all 760
 partial-init failure cases remain mandatory. No original timeout is relaxed.
 
-This completes FAT image loading in software. KPA common admission, the physical
-image/machine memory windows and platform cache callback still need wiring;
-real BIOS/CD sessions through the flat API, worker/AV/menu/reset and complete
-savestate integration also remain. Saturn is not yet a playable KPA menu system.
+This completes FAT image loading in software. The KPA layer below binds common
+admission, physical windows and cache synchronization. Real BIOS/CD sessions
+through the flat API, worker/AV/menu/reset and complete savestate integration
+remain. Saturn is not yet a playable KPA menu system.
+
+## KPA shared admission, reserved windows and real cache service
+
+`emu/saturn/saturn_kpa_owner.c` now binds the FAT loader to actual KPA services.
+`EMU_CORE_SATURN` extends the existing common critical-section arbiter without
+renumbering older cores. Admission is acquired before the boot reservation,
+FAT access, executable writes or cache maintenance. Loading/ready owners refuse
+reentry. Every failed load releases admission; a successfully loaded image holds
+it before machine begin and until checked release after the core is no longer
+retained. Failed/dirty core close keeps the image, memory and common lease.
+
+The existing boot-only `ayaneo_extended_arena_reserve` supplies exactly the same
+256 MiB reservation already shared by Neo/PS1 and excluded from rewind. There
+is no new physical address or fallback allocation. The aligned partition is:
+
+| Span | Offset | Capacity |
+| --- | ---: | ---: |
+| Executable flat image/BSS | 0 | 16 MiB |
+| Temporary input staging | 16 MiB | 20 MiB |
+| Owned machine arena | 36 MiB | 220 MiB |
+
+Preflight rejects unavailable, smaller, unaligned or wrapping reservations,
+output aliases, overlap with fixed LK/menu/heap/stack/library/archive windows
+`[0x40000000, 0x63600000)`, radio/Wi-Fi/RA DMA, owner metadata, the FAT volume or
+its context. All spans come from the already mapped boot reservation; the
+allocator's existing usable-island/rewind exclusions remain unchanged.
+The image path is fixed to `/cores/saturn.img`. The expected CRC must come from
+the matching build manifest; it is not read back from the selected file.
+
+`core_file_sync_code` exposes the existing LK D-cache clean, I-cache/branch
+predictor invalidation and DSB/ISB sequence after null/empty/wrap checks. Saturn
+uses it before querying the image, with the complete initialized/BSS extent.
+Existing core loaders keep their previous behavior. Only test builds use the
+existing Linux cache primitive instead of privileged instructions; the firmware
+build compiles the real LK path. The high-DRAM reservation already uses the
+allocator's Normal-WriteBack mapping; no new MMU mapping is introduced.
+
+The API is deliberately image ownership first: load, obtain the checked API and
+machine view, seed once, begin on the returned machine span, then end and
+release. The future worker serializes all transitions on one thread. Image
+loading does not start a game, seed an arbitrary production value, choose a
+BIOS or discard dirty data automatically. `emu/pico.mk` builds the real KPA
+owner plus flat/FAT loaders only for KPA; no Saturn UI entry is enabled yet.
+
+Mandatory host/ARM/QEMU tests compile the actual KPA owner, common arbiter and
+cache helper. Platform reservation/critical-section primitives are deterministic
+fixture providers. Tests prove every competing core is excluded before I/O,
+wrong-owner release cannot unlock Saturn, reserve/read/cache callbacks refuse
+reentry, invalid spans/contexts fail before I/O, and I/O/identity/cache failures
+return the lease. Real fragmented FAT16/FAT32 loading then executes SH-2/AV and
+backup writes in the owned 220 MiB machine arena. Failed backup save retains
+admission and retry/end releases it. Pool-edge guards remain intact. Existing
+FAT and owner tests share original synthetic FAT helpers, without media assets.
 
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`e83bab6da2867c6c414100dc24a5cf2f996138c3`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/e83bab6da2867c6c414100dc24a5cf2f996138c3),
-with [Extended run 48938279268](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48938279268)
-and [Neo run 48938279296](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48938279296).
-Fresh logs passed flat loading and actual SH-2 API execution on host/ARM/QEMU,
-all 760 partial-init failure cases, closed module/seeded compiler stack/fatal
-probes, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo, existing
-cores, both menu packs and full KPA firmware. Firmware artifact 16600814932 has
-42,618,426 bytes and SHA-256
-`12fb549da7ce560bd26f81445023519eb9be2f173a3a7430c359bc5d8df7ab32`.
-Preserve it while the guarded FAT lifetime finishes fresh CI. The earlier ARM32
+[`da1071d5fbe5f77304a7dea1055f854d8603db6e`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/da1071d5fbe5f77304a7dea1055f854d8603db6e),
+with [Extended run 48943272432](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48943272432)
+and [Neo run 48943272525](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48943272525).
+Fresh logs passed guarded FAT loading, actual SH-2 API host/ARM/QEMU execution,
+all 760 partial-init failures, closed module/seeded compiler stack/fatal probes,
+owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo, existing cores,
+both menu packs and full KPA firmware. Firmware artifact 16603714022 has
+42,618,420 bytes and SHA-256
+`c215d21791ea37c6a762ba5cbe75a50d6317fbb2b7f1bfe66ec8837f8094ae07`.
+Preserve it while the physical KPA owner finishes fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual FAT-loader host/ARM/QEMU and firmware logs and fix the first
-concrete failure. Connect common KPA admission, disjoint image/staging/machine
-windows and the platform cache callback to this FAT loader using the matching
-build identity. Exercise real BIOS/CD sessions through the flat API, retaining
-original-code fixtures. Then connect the guarded persistent worker, hardware
-input/AV, scanner, both menus, reset and separate manual/automatic persistence.
-Hardware tests, the consolidated download/recovery package and pausing the task
-follow all agreed software integration. No device flashing is added.
+Next: inspect actual KPA-owner host/ARM/QEMU and complete firmware logs and fix
+the first concrete failure. Exercise real BIOS/CD sessions through the owned
+flat API with original generated fixtures; package the matching ARM image and
+build identity for `/cores/saturn.img`. Then connect the guarded persistent
+worker, hardware input/AV, scanner, both menus, reset and separate manual/automatic
+persistence. Saturn is not yet a playable KPA menu system. Hardware tests, the
+consolidated download/recovery package and pausing the task follow all agreed
+software integration. No device flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 
 ```sh
-# Includes closed production, flat and FAT-loader execution:
+# Includes closed production, flat, FAT and real KPA-owner execution:
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-host host
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-arm arm-linux
-# Production/flat/FAT integration alone:
+# Production/flat/FAT/owner integration alone:
 bash cores/yabause-pico/build_production.sh /path/to/yabause /tmp/saturn-production arm-linux
 ```

@@ -100,5 +100,24 @@ timeout 120 "${runner[@]}" "$out/saturn-flat-test" "$out/saturn-flat-NOT-FOR-FLA
   cores/yabause-pico/image_fat_test.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   "$out/flat-api-fixture.o" "${testlibs[@]}" -o "$out/saturn-fat-image-test"
 timeout 120 "${runner[@]}" "$out/saturn-fat-image-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
+# Compile the actual KPA owner, shared arbiter and LK cache helper. Only the
+# platform reservation/critical-section primitives are supplied by the fixture.
+mkdir -p "$out/owner-include/kernel"
+cat > "$out/owner-include/kernel/thread.h" <<'THREAD'
+#ifndef SATURN_OWNER_TEST_THREAD_H
+#define SATURN_OWNER_TEST_THREAD_H
+void enter_critical_section(void);
+void exit_critical_section(void);
+#endif
+THREAD
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+  -DCORE_FILE_USER_TEST -Dcore_file_sync_code=saturn_test_real_sync \
+  -c emu/gba/core_file.c -o "$out/owner-cache.o"
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+  -DKONKR_KPA -I"$out" -I"$out/owner-include" -Iplatform/mt6785/include \
+  cores/yabause-pico/image.c cores/yabause-pico/image_fat.c cores/yabause-pico/kpa_owner_test.c \
+  emu/saturn/saturn_kpa_owner.c emu/gba/emu_ownership.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+  "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-kpa-owner-test"
+timeout 120 "${runner[@]}" "$out/saturn-kpa-owner-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
 cp cores/yabause-pico/production_exports.map "$out/production_exports.map"
 (cd "$out" && sha256sum saturn-production-NOT-FOR-FLASHING.so saturn-flat-NOT-FOR-FLASHING.image) > "$out/production-SHA256SUMS"

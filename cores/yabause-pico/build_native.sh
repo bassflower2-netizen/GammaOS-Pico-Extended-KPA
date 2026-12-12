@@ -236,13 +236,16 @@ for source in adapter.iterdir():
         shutil.copy2(source, dest / source.name)
 for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gba/fat_exfat.h',
              'emu/ps1/ps1_disc.c','emu/ps1/ps1_disc.h','emu/ps1/ps1_media.c','emu/ps1/ps1_media.h',
-             'emu/ps1/ps1_iso.c','emu/ps1/ps1_iso.h','emu/ps1/ps1_exe.c','emu/ps1/ps1_exe.h']:
+             'emu/ps1/ps1_iso.c','emu/ps1/ps1_iso.h','emu/ps1/ps1_exe.c','emu/ps1/ps1_exe.h',
+             'emu/gba/core_file.c','emu/gba/core_file.h','emu/gba/emu_ownership.c','emu/gba/emu_ownership.h',
+             'emu/ayaneo_rewind.h','emu/pico.mk','emu/saturn/saturn_kpa_owner.c','emu/saturn/saturn_kpa_owner.h',
+             'platform/mt6785/include/platform/pico_bt.h']:
     source = Path(name)
     dest = bundle / source
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, dest)
 PY
-tar -czf "$out/corresponding-source-NOT-FOR-FLASHING.tar.gz" -C "$work/reproduce" upstream cores emu
+tar -czf "$out/corresponding-source-NOT-FOR-FLASHING.tar.gz" -C "$work/reproduce" upstream cores emu platform
 if tar -tzf "$out/corresponding-source-NOT-FOR-FLASHING.tar.gz" | grep -Ei '\.(bin|rom|iso|cue|chd)$'; then
   echo 'Unexpected media in source artifact' >&2;exit 1
 fi

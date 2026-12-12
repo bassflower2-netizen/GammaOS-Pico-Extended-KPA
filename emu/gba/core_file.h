@@ -40,6 +40,10 @@ enum {
 void *core_file_load(fat_vol *v, const char *path, unsigned vma, unsigned slot_size,
 		     unsigned magic, unsigned ver_lo, unsigned ver_hi, int *err);
 
+/* Shared LK cache maintenance for a separately checked executable image.
+ * Reject null/empty/wrapping spans before privileged operations. */
+int core_file_sync_code(void *base, uint32_t bytes);
+
 /* A short reason for a CORE_FILE_* code, for the menu and oem diag. */
 const char *core_file_error(int err);
 
