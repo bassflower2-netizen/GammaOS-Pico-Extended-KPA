@@ -83,5 +83,16 @@ PY
   cores/yabause-pico/lk_api_test.c -L"$out" -l:saturn-production-NOT-FOR-FLASHING.so \
   '-Wl,-rpath,$ORIGIN' "${testlibs[@]}" -o "$out/saturn-production-api-test"
 timeout 60 "${runner[@]}" "$out/saturn-production-api-test"
+# Extract bounded flat segments/fixups, then execute without linking the module
+# or invoking a native ELF loader. Keep both independent execution paths.
+python3 cores/yabause-pico/pack_image_test.py "$out/saturn-production-NOT-FOR-FLASHING.so"
+python3 cores/yabause-pico/pack_image.py "$out/saturn-production-NOT-FOR-FLASHING.so" "$out"
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+  -Dmain=saturn_api_fixture -Dsaturn_lk_get_api=saturn_test_query \
+  -c cores/yabause-pico/lk_api_test.c -o "$out/flat-api-fixture.o"
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+  -I"$out" cores/yabause-pico/image.c cores/yabause-pico/image_test.c "$out/flat-api-fixture.o" \
+  "${testlibs[@]}" -o "$out/saturn-flat-test"
+timeout 120 "${runner[@]}" "$out/saturn-flat-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
 cp cores/yabause-pico/production_exports.map "$out/production_exports.map"
-(cd "$out" && sha256sum saturn-production-NOT-FOR-FLASHING.so) > "$out/production-SHA256SUMS"
+(cd "$out" && sha256sum saturn-production-NOT-FOR-FLASHING.so saturn-flat-NOT-FOR-FLASHING.image) > "$out/production-SHA256SUMS"

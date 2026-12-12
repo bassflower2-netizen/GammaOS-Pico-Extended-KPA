@@ -51,7 +51,7 @@ jobs:
           test -x cores/yabause-pico/build_native.sh
           test -x cores/yabause-pico/build_production.sh
           bash -n cores/yabause-pico/build_native.sh cores/yabause-pico/build_production.sh
-          python3 -m py_compile cores/yabause-pico/prepare_source.py
+          python3 -m py_compile cores/yabause-pico/prepare_source.py cores/yabause-pico/pack_image.py cores/yabause-pico/pack_image_test.py
       - name: Build and execute the real Saturn engine with an owned arena
         env:
           PROBE_MODE: ${{ matrix.mode }}
@@ -67,6 +67,10 @@ jobs:
             ${{ runner.temp }}/saturn-native/saturn-lk-api-test
             ${{ runner.temp }}/saturn-native/production/saturn-production-NOT-FOR-FLASHING.so
             ${{ runner.temp }}/saturn-native/production/saturn-production-api-test
+            ${{ runner.temp }}/saturn-native/production/saturn-flat-NOT-FOR-FLASHING.image
+            ${{ runner.temp }}/saturn-native/production/saturn-flat-test
+            ${{ runner.temp }}/saturn-native/production/flat-layout.json
+            ${{ runner.temp }}/saturn-native/production/flat-identity.h
             ${{ runner.temp }}/saturn-native/production/production-imports.txt
             ${{ runner.temp }}/saturn-native/production/production-exports.txt
             ${{ runner.temp }}/saturn-native/production/production-stack-imports.txt

@@ -753,36 +753,85 @@ playable Saturn firmware. No KPA worker/menu or complete savestate/reset is
 advertised. The next step is a checked fixed-layout ARM image and real flat
 loader execution of this sole-entry table, preserving all native gates.
 
+## Checked flat image and real loader execution
+
+`pack_image.py` extracts the closed production ELF into a deterministic relative
+layout. The ARM target must be little-endian ARM32 EABI5 soft-float; host proof
+uses x86-64. It accepts only disjoint bounded PT_LOAD segments, a sole executable
+LK query, initialized writable relative fixup targets and in-image addends. It
+rejects native imports/startup/TLS/interpreter requirements, W+X segments,
+symbolic/unsupported/duplicate fixups, truncated records and mismatched ABI.
+The output has no dependency on an ELF or dynamic-symbol loader.
+
+The 64-byte little-endian `SATFLAT1` header contains format/header sizes,
+machine/pointer width, image/data extents, query offset, fixup count/table/data
+offsets, CRC32 build identity, LK ABI version and zero reserved words. Sorted
+8-byte records contain a 32-bit target offset and a 32-bit relative addend;
+the pointer-width-specific load writes `base + addend`. File size is exact:
+header + records + initialized data. Image extent includes zero-filled BSS.
+Limits are 16 MiB image, 65,536 fixups and 4 KiB destination alignment.
+`flat-layout.json` records extents, segments, counts, CRC and ELF/image SHA-256;
+`flat-identity.h` binds the execution fixture to this exact build. CRC detects
+wrong builds/corruption and does not authenticate executable code.
+
+`image.c` is a portable allocation-free loader. It checks all byte counts,
+target/width/ABI, identity, ordered aligned fixup spans, overflow and destination/
+source/output disjointness before any write. Rejection preserves storage and
+output. Success clears the complete image including BSS, copies data, applies
+relative pointers and returns the query address. Source bytes remain immutable
+during load. The caller supplies separate executable image storage, synchronizes
+instruction/data caches before entry, then queries/validates the public table
+and seeds once. Storage must remain live until checked end releases admission;
+it is distinct from the aligned 64..256 MiB machine arena.
+
+Both production jobs now execute the same original public-API fixture through
+this loader at two different bases and again at the first base. The driver
+links no Saturn shared object and uses no dlopen: only the returned flat query
+can supply the real core. It proves BSS/guard/seed reset, PAL/NTSC SH-2 frames,
+AV/input/clocks, RAM carts and backup failure/retention/retry. Negative image
+fixtures cover identity/data corruption, target/ABI/format/reserved metadata,
+truncation/trailing bytes, overflow, aliasing, capacity, bad/duplicate/unsorted
+fixups and unchanged output/storage. Separate malformed real ELF cases reject
+before the packer publishes files. Existing native/production ELF execution,
+all sanitizer/reference and all 760 partial-init fault cases remain required.
+The artifact includes the flat image, executable fixture, layout/identity,
+module inventories and exact corresponding source. No media assets are added.
+
+This completes in-memory flat loading under host and ARM/QEMU software tests;
+KPA FAT selection, executable-slot ownership/cache wiring, persistent worker,
+menu, reset and complete savestate integration remain subsequent steps. Saturn
+is not yet selectable/playable in KPA firmware and no device is flashed.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`572ec5c1bdc4ed0fd677e1f497dfefe7b19770a6`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/572ec5c1bdc4ed0fd677e1f497dfefe7b19770a6),
-with [Extended run 48926706317](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48926706317)
-and [Neo run 48926706266](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48926706266).
-Fresh logs passed public LK API host/ARM/QEMU execution, all 760 partial-init
-fault cases, private seeded compiler stack/fatal probes, owned BIOS/CDDA/backup/
-input/clocks, PS1 host/ARM/native, Neo, existing cores, both menu packs and full
-KPA firmware. Firmware artifact 16597215073 has 42,618,419 bytes and SHA-256
-`a3b859addb0e247b9441f7d9c9ead5eea3b6ea24edebaa469f5164d7c15f8230`.
-Preserve it while the closed production module finishes fresh CI. The earlier
+[`2aaf5e6e2c23a073eaf1a9bddbdad49b8e553325`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/2aaf5e6e2c23a073eaf1a9bddbdad49b8e553325),
+with [Extended run 48931762096](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48931762096)
+and [Neo run 48931762075](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48931762075).
+Fresh logs passed closed production module and public LK API host/ARM/QEMU,
+all 760 partial-init fault cases, private seeded compiler stack/fatal probes,
+owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo, existing cores,
+both menu packs and full KPA firmware. Firmware artifact 16598497426 has
+42,618,417 bytes and SHA-256
+`782970e23544027cf7b9b397eafa5b565e0b19abb17fd1b13f86e4b57a4d83d8`.
+Preserve it while the checked flat image/loader finishes fresh CI. The earlier
 ARM32 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual production host/ARM/QEMU and firmware logs and fix the
-first concrete failure. Verify ARM production layout/imports/relative fixups,
-then build a separate fixed-layout image and checked flat loader, including
-bounds/BSS/identity rejection and actual API execution. Only then connect the
-executable overlay, common KPA admission and guarded persistent worker,
-hardware input/AV, scanner, both menus, reset and separate manual/automatic
-persistence. Saturn is not yet a playable KPA menu system. Hardware tests, the
-consolidated download/recovery package and pausing the task follow all agreed
-software integration. No device flashing is added.
+Next: inspect actual flat-image host/ARM/QEMU and firmware logs and fix the first
+concrete failure. Integrate exact-image loading from read-only FAT with a checked
+build identity, common KPA admission, a bounded executable image slot and cache
+synchronization. Exercise real BIOS/CD sessions through the flat API, retaining
+original-code fixtures. Then connect the guarded persistent worker, hardware
+input/AV, scanner, both menus, reset and separate manual/automatic persistence.
+Hardware tests, the consolidated download/recovery package and pausing the task
+follow all agreed software integration. No device flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 
 ```sh
-# Includes the closed production build and actual API execution:
+# Includes closed production and flat-loader execution:
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-host host
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-arm arm-linux
-# Production module alone, for the next flat-loader integration:
+# Production/flat integration alone:
 bash cores/yabause-pico/build_production.sh /path/to/yabause /tmp/saturn-production arm-linux
 ```
