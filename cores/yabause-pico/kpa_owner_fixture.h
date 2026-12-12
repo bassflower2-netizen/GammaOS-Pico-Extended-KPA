@@ -5,12 +5,19 @@
 #include "../../emu/gba/emu_ownership.h"
 #include "../../emu/gba/core_file.h"
 #include "image_fat_fixture.h"
-static unsigned critical,critical_calls,reserves,syncs,cache_fail;
+static unsigned reserves,syncs,cache_fail;
+#ifndef SATURN_WORKER_TEST
+static unsigned critical,critical_calls;
+#else
+#define critical saturn_test_critical_active()
+#endif
 static void *reservation;static unsigned reservation_bytes;
 static size_t file_bytes;
 static void (*additional_transition)(void);
+#ifndef SATURN_WORKER_TEST
 void enter_critical_section(void) {assert(!critical);critical=1;++critical_calls;}
 void exit_critical_section(void) {assert(critical==1);critical=0;}
+#endif
 static void excluded(void)
 {
     for(int id=EMU_CORE_GBA;id<EMU_CORE_COUNT;id++)assert(!emu_core_acquire((enum emu_core_id)id));

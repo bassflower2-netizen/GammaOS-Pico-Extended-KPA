@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef SATURN_WORKER_H
+#define SATURN_WORKER_H
+#include "saturn_session.h"
+/* Frontend command API. One permanent thread on EMU_STACK_SATURN; no inline or
+ * heap fallback. Every command waits for its Done event. Request and path
+ * metadata are copied before dispatch; volume/contexts/callback code stay live
+ * through successful close and output buffers through the command's return.
+ * Synchronous reentry or another caller while a command runs returns -2.
+ * A failed resume poisons the allocated thread/stack until a fresh boot.
+ * Only this worker may call session/owner APIs once the frontend adopts it.
+ * Backup operations are not full manual/automatic savestates or reset. */
+int saturn_worker_begin(const struct saturn_session_request *);
+int saturn_worker_retained(void);
+int saturn_worker_frame(void);
+int saturn_worker_backup_dirty(void);
+int saturn_worker_backup_copy(void *,size_t);
+int saturn_worker_backup_flush(void);
+int saturn_worker_read32(uint32_t,uint32_t *);
+/* Dirty/failed normal close retains admission for retry. Explicit discard=1
+ * is required to abandon backup changes. Idle close is idempotent. */
+int saturn_worker_end(uint32_t discard);
+#endif

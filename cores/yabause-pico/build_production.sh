@@ -135,6 +135,17 @@ timeout 120 "${runner[@]}" "$out/saturn-kpa-owner-test" "$out/saturn-flat-NOT-FO
   emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/gba/emu_ownership.c \
   emu/gba/fat_ro.c emu/gba/fat_exfat.c "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-session-test"
 timeout 120 "${runner[@]}" "$out/saturn-session-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
+# Re-run the actual owned flat BIOS/CD machine through production Kick/Done
+# dispatch on a guarded real 256 KiB stack, including scheduler failure paths.
+"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all \
+  -DKONKR_KPA -DSATURN_WORKER_TEST -I"$out" -Icores/yabause-pico/test_headers -Iplatform/mt6785/include \
+  cores/yabause-pico/image.c cores/yabause-pico/image_fat.c cores/yabause-pico/session_test.c \
+  cores/yabause-pico/worker_posix.c emu/saturn/saturn_worker.c emu/saturn/saturn_kpa_owner.c \
+  emu/saturn/saturn_session.c emu/gba/emu_ownership.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+  "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-worker-test"
+for scenario in normal stack create resume; do
+  timeout 120 "${runner[@]}" "$out/saturn-worker-test" "$out/saturn-flat-NOT-FOR-FLASHING.image" "$scenario"
+done
 "$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
   -DKONKR_KPA cores/yabause-pico/boot_test.c emu/saturn/saturn_boot.c \
   cores/yabause-pico/image.c cores/yabause-pico/image_fat.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \

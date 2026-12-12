@@ -22,7 +22,8 @@
 #define SATURN_LK_CAPABILITIES 0x1ffu
 /* Capabilities: owned BIOS, FAT CD/CDDA, digital pads, backup RAM, UTC RTC,
  * monotonic time, RAM cartridge, diagnostics and original-code bring-up.
- * No full savestate/reset or KPA worker/menu support is advertised yet. */
+ * No full savestate/reset/menu support is advertised yet. The KPA worker is
+ * a caller-side adapter around this unchanged core table. */
 struct saturn_lk_config {
     uint32_t size,version,pointer_bits,flags;
     uint32_t reserved[4];

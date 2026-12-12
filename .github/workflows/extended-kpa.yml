@@ -76,6 +76,7 @@ jobs:
             ${{ runner.temp }}/saturn-native/production/saturn-kpa-owner-test
             ${{ runner.temp }}/saturn-native/production/saturn-session-test
             ${{ runner.temp }}/saturn-native/production/saturn-boot-test
+            ${{ runner.temp }}/saturn-native/production/saturn-worker-test
             ${{ runner.temp }}/saturn-native/production/flat-layout.json
             ${{ runner.temp }}/saturn-native/production/flat-identity.h
             ${{ runner.temp }}/saturn-native/production/production-imports.txt
@@ -288,6 +289,7 @@ jobs:
           test -s build-k85v1_64_kpa/emu/saturn/saturn_kpa_owner.o
           test -s build-k85v1_64_kpa/emu/saturn/saturn_session.o
           test -s build-k85v1_64_kpa/emu/saturn/saturn_boot.o
+          test -s build-k85v1_64_kpa/emu/saturn/saturn_worker.o
           test -s build-k85v1_64_kpa/emu/lynx/handy_core_loader.o
           test -s build-k85v1_64_kpa/emu/lynx/handy_sd_run.o
           cmp "$RUNNER_TEMP/handy-arm-probe/handy-pico.blob" out/sdcard/cores/handy-pico.blob

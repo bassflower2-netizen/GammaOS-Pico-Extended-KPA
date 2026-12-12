@@ -1053,41 +1053,89 @@ and the complete firmware checks that `saturn_boot.o` was compiled. These new
 gates supplement the prior core, packaged-image and 760 partial-init checks.
 Corresponding source includes the real mapper, caller, stack headers and tests.
 
+## Persistent Saturn Kick/Done worker
+
+`emu/saturn/saturn_worker.c` provides the frontend's serialized command entry
+points for begin, frame, retained status, backup dirty/copy/flush, bounded WRAM
+read and normal/explicit-discard close. The first begin creates `saturn_emu` on
+the boot-reserved `EMU_STACK_SATURN` slot using `thread_create_on_stack`, then
+reuses that same thread across sessions. No command runs inline or uses a heap
+stack. Missing stack or failed thread creation can be retried; failed resume
+poisons the allocated thread/stack until a fresh boot, without recreating it.
+Boot probing itself still starts no thread.
+
+Every request reserves the command gate under the real critical-section API,
+snapshots launch metadata and bounded BIOS/media paths, signals Kick and waits
+for Done (retrying interrupted event waits). The worker calls the existing
+session/owner APIs. Core frames and digital input, clock, video/audio, writer
+preparation and save callbacks therefore execute on that same dedicated stack.
+Initial backup and request/path metadata may be withdrawn after begin returns;
+volume/card and callback contexts/code retain the session's documented lifetime.
+Output buffers stay live until their synchronous command returns. Once adopted
+by the frontend, only this worker may call the session/owner APIs directly.
+
+Callback reentry and concurrent requests return BUSY before touching command
+state. Outputs and still-live launch contexts, volume, backup and callback code
+cannot alias the worker's private control state or stack. The owner additionally
+rejects a FAT read callback inside the shared pool before preparation or any
+image I/O; loading cannot overwrite its own reader. Request/path/initial-backup
+references are cleared after begin. Failed frame parking and failed/dirty close
+preserve the existing lease and retry rules; only discard=1 abandons unsaved
+backup. An already idle close is idempotent. Backup operations are not full
+savestates; no unsupported reset or menu state operation is fabricated.
+
+The existing real BIOS/CD test compiles a second time through the production
+worker API. The only replacement boundary is LK scheduling/events/physical
+stack reservation: pthreads provide a real 256 KiB stack with inaccessible guard
+pages. All FAT16/32, image loading, actual owner/arbiter/cache, BIOS vectors,
+PAL/NTSC SH-2 frames, two digital pads, AV, media/source withdrawal and backup
+retry/discard paths stay real. Every callback verifies its thread and stack.
+A separate concurrent caller checks BUSY behavior, and both threads receive an
+interrupted event wait. Normal, absent-stack, failed-create/retry and failed-
+resume/never-recreate scenarios run on host and ARM QEMU. The ARM packaging test
+also executes this worker on the image extracted from the newly generated SD
+card. Existing direct-session, boot/mapper, core and 760 partial-init gates are
+retained. The complete KPA build must compile `saturn_worker.o`.
+
+The corresponding source includes worker/dispatcher, scheduler test provider
+and test headers. This completes the reusable worker entry point; hardware
+video/audio/input presentation, frontend pacing/menu and full states remain
+separate integration work. The native core's ABI and executable bytes need no
+worker-specific imports or a new format.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`ad6a16df37bea997266eb9ba1765c8f441cf6752`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/ad6a16df37bea997266eb9ba1765c8f441cf6752),
-with [Extended run 48959610190](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48959610190)
-and [Neo run 48959610126](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48959610126).
-Fresh logs passed the actual KPA owner/common arbiter/cache and BIOS/CD session
-on host and ARM QEMU, LK-header compatibility, flat/FAT/SH-2 execution, all 760
-partial-init failures, BIOS/CDDA/backup/input/clocks, 38 invalid packaging cases,
-execution of the packaged image, PS1 host/ARM/native, Neo, existing cores, both
-menu packs and full KPA firmware. Firmware artifact 16610991393 has 47,630,428
-bytes and SHA256
-`76c057789ee39529c9af9ff994d5193dd6676a360ce3ca5c4c5c52385b23bde6`.
-The independently verified ARM artifact 16610334636 has SHA256
-`e69f6c08e0ab51d4dd887681c2b22ea132680d4a8f93e4bbe43095c8c4a50ed7`;
+[`7f8d1c16280055054de6f96c2c6b1f26d2c0543a`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/7f8d1c16280055054de6f96c2c6b1f26d2c0543a),
+with [Extended run 48964785985](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48964785985)
+and [Neo run 48964786026](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48964786026).
+Fresh logs passed twelve actual mapper/thread-factory scenarios on host and
+ARM QEMU, bounded FAT boot detection, real owner/session and packaged-image
+execution, LK-header compatibility, all 760 partial-init failures, 38 invalid
+packaging cases, PS1 host/ARM/native, Neo, existing cores, both menu packs and
+full KPA firmware. Firmware artifact 16612962993 has 47,728,690 bytes and SHA256
+`2ccf19055f9a8e460b169884942f45b0321ae9e36d313a5ed1d24f7bebf1f7cf`.
+The independently verified ARM artifact 16613112251 has SHA256
+`4162992c05dc08e3080c5906ccee58e953e53b74a4c0e6c3ec31916dd1ece9cd`;
 its production flat module has SHA256
 `d2135a9164cbe6842b4b87dee530ab41124f9c3ce1481d6b3dc29c76c01cdf4a`
-and build CRC `05f63ae8`. Preserve this fallback while the boot/stack integration
-finishes fresh CI. Earlier ARM32 and LK integer/header/cache repairs remain.
+and build CRC `05f63ae8`. Preserve this fallback while the worker finishes
+fresh CI. Earlier ARM32 and LK integer/header/cache repairs remain.
 
-Next: inspect actual ARM/QEMU mapper/boot and complete firmware results. Then
-create a persistent `saturn_emu` worker on `EMU_STACK_SATURN` with Kick/Done
-command events and no heap/inline fallback. Route begin, frame, backup read/
-flush and retained/end through the existing guarded session; failed resume must
-retain the allocated stack until reboot. Keep callbacks/contexts alive, reject
-synchronous reentry, and prepare the card writer after common admission but
-before image writes. Then connect hardware input/AV, scanner, both menu themes,
-reset and separate manual/automatic persistence. Saturn is not yet a playable
-KPA menu system. Hardware tests, the consolidated download/recovery package and
-pausing follow all agreed software integration. No device flashing is added.
+Next: inspect real guarded-stack ARM/QEMU worker and complete firmware results.
+Connect a Saturn hardware host adapter that supplies the worker's explicit
+matching image identity, BIOS/media selections, input/clock/AV callbacks and
+synchronized card-writer preparation. Keep the existing memory lease and
+callback lifetimes; route frames through this worker, never the frontend stack.
+Then add frontend pacing/menu, scanner, both menu themes, reset and separate
+manual/automatic persistence. Saturn is not yet a playable KPA menu system.
+Hardware tests, the consolidated download/recovery package and pausing follow
+all agreed software integration. No device flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 
 ```sh
-# Includes closed production, flat, FAT, owner and BIOS/CD session execution:
+# Includes production/flat/FAT, mapper/boot, direct session and guarded worker:
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-host host
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-arm arm-linux
 # Production/flat/FAT/owner/session integration alone:

@@ -245,7 +245,8 @@ for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gb
              'tools/ayaneo/gba/build_sdcard.py','emu/gba/emu_stack.h','emu/gba/emu_stack_slots.h',
              'emu/saturn/saturn_boot.c','emu/saturn/saturn_boot.h','emu/gba/gba_driver.c',
              'platform/common/pico/ayaneo_rewind.c','cores/geolith-pico/rewind_arena_test.c',
-             'cores/geolith-pico/test_rewind_arena.sh']:
+             'cores/geolith-pico/test_rewind_arena.sh','emu/saturn/saturn_worker.c','emu/saturn/saturn_worker.h',
+             'cores/yabause-pico/test_headers/kernel/thread.h','cores/yabause-pico/test_headers/kernel/event.h']:
     source = Path(name)
     dest = bundle / source
     dest.parent.mkdir(parents=True, exist_ok=True)

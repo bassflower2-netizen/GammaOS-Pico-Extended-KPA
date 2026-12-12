@@ -22,7 +22,7 @@ GUIDE = ("Saturn software integration in progress; no menu launch is enabled yet
          "Supply your own exactly 512 KiB BIOS as an explicitly selected /bios/*.bin.\n"
          "Unarchived ISO/BIN/CUE files belong directly in /roms/saturn; CUE tracks stay beside the CUE.\n"
          "No BIOS, ROM or disc images are included. Archives and CHD are not enabled.\n"
-         "The owned BIOS/CD session passes host and ARM QEMU tests. Worker, menu, reset and\n"
+         "The owned BIOS/CD worker passes host and ARM QEMU tests. Hardware frontend, menu, reset and\n"
          "manual/automatic savestates are still pending; this package does not enable them.\n"
          "Corresponding source and notices: /licences/yabause-pico. Hardware untested.\n")
 
