@@ -12,7 +12,7 @@ case "$mode" in
   arm-linux) compiler=arm-linux-gnueabi-gcc;runner=(qemu-arm -L /usr/arm-linux-gnueabi);libs=(-Wl,--push-state,--no-as-needed -latomic -Wl,--pop-state) ;;
   *) exit 2 ;;
 esac
-flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all)
+flags=(-DFAT_WR_LINUX_TEST -pthread -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all)
 "$compiler" "${flags[@]}" -DKONKR_KPA -Icores/yabause-pico/test_headers \
   cores/yabause-pico/frontend_test.c emu/saturn/saturn_cart_path.c \
   emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c "${libs[@]}" -o "$work/lifecycle"

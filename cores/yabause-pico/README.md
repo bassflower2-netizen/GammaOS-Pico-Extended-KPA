@@ -1212,6 +1212,10 @@ owner also excludes a pool-aliased FAT writer callback before any I/O. No BIOS
 or game file is written. FAT writes are not a transactional/power-loss-proof
 filesystem operation; retained dirty RAM supports write/close retry while on.
 
+The Linux frontend fixture explicitly selects the FAT writer's existing
+`FAT_WR_LINUX_TEST` pthread-mutex provider (with `-pthread`) on host and ARM. This
+keeps real write serialization in QEMU; the firmware retains its LK mutex path.
+
 Mandatory host tests execute the real scanner and FAT16/32 selected-path logic
 on both KPA and non-KPA profiles. The actual frontend state machine runs with
 real FAT readers/writers on host and ARM QEMU, with deterministic hardware
