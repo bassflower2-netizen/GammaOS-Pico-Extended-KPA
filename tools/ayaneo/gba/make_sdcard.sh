@@ -120,6 +120,9 @@ if [ -n "${PS1_BLOB:-}" ]; then
     [ -s "$PS1_BLOB" ] || { echo "!! PS1_BLOB missing" >&2; exit 1; }
     CORE_ARGS+=(--core "pcsx-rearmed-pico=$PS1_BLOB")
 fi
+if [ -n "${SATURN_BUNDLE:-}" ]; then
+    CORE_ARGS+=(--saturn-bundle "$SATURN_BUNDLE")
+fi
 python3 tools/ayaneo/gba/build_sdcard.py out/snes_pack.bin out/sdcard "${CORE_ARGS[@]}" || exit 1
 # Preserve the tested engine's GPL, embedded font/zlib notices and exact source
 # inventory beside the delivered PS1 overlay.

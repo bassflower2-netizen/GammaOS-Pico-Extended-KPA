@@ -51,11 +51,14 @@ jobs:
           test -x cores/yabause-pico/build_native.sh
           test -x cores/yabause-pico/build_production.sh
           bash -n cores/yabause-pico/build_native.sh cores/yabause-pico/build_production.sh
-          python3 -m py_compile cores/yabause-pico/prepare_source.py cores/yabause-pico/pack_image.py cores/yabause-pico/pack_image_test.py
+          python3 -m py_compile cores/yabause-pico/prepare_source.py cores/yabause-pico/pack_image.py cores/yabause-pico/pack_image_test.py cores/yabause-pico/package_sd.py cores/yabause-pico/package_test.py
       - name: Build and execute the real Saturn engine with an owned arena
         env:
           PROBE_MODE: ${{ matrix.mode }}
         run: bash cores/yabause-pico/build_native.sh yabause-upstream "$RUNNER_TEMP/saturn-native" "$PROBE_MODE"
+      - name: Package exact ARM Saturn image and execute delivered BIOS/CD session
+        if: matrix.mode == 'arm-linux'
+        run: python3 cores/yabause-pico/package_test.py "$RUNNER_TEMP/saturn-native" --execute-arm
       - uses: actions/upload-artifact@v4
         with:
           name: Saturn-native-${{ matrix.mode }}-NOT-FOR-FLASHING
@@ -257,8 +260,14 @@ jobs:
         run: |
           test -x tools/ayaneo/gba/make_sdcard.sh
           bash -n tools/ayaneo/gba/make_sdcard.sh build_konkr_kpa.sh
+      - name: Fetch the QEMU-tested Saturn image and corresponding source from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: Saturn-native-arm-linux-NOT-FOR-FLASHING
+          path: ${{ runner.temp }}/saturn-tested
       - name: Build KPA bootloader and SD card
         env:
+          SATURN_BUNDLE: ${{ runner.temp }}/saturn-tested
           PS1_BLOB: ${{ runner.temp }}/ps1-tested/pcsx-flat-NOT-FOR-FLASHING.blob
           GEO_BLOB: ${{ runner.temp }}/geolith-tested/geolith-probe-NOT-FOR-FLASHING.blob
           PCE_BLOB: ${{ runner.temp }}/pce-native/pce-fast-pico.blob
@@ -268,6 +277,15 @@ jobs:
         run: |
           set -eu
           test -s out/lk_a_kpa_signed.img
+          cmp "$RUNNER_TEMP/saturn-tested/production/saturn-flat-NOT-FOR-FLASHING.image" out/sdcard/cores/saturn.img
+          cmp "$RUNNER_TEMP/saturn-tested/corresponding-source-NOT-FOR-FLASHING.tar.gz" out/sdcard/licences/yabause-pico/corresponding-source-NOT-FOR-FLASHING.tar.gz
+          cmp "$RUNNER_TEMP/saturn-tested/COPYING" out/sdcard/licences/yabause-pico/COPYING
+          (cd out/sdcard && sha256sum -c licences/yabause-pico/SHA256SUMS)
+          test -s out/sdcard/cores/saturn.json
+          test -d out/sdcard/roms/saturn
+          test -s out/sdcard/saves/saturn/README.txt
+          test -s build-k85v1_64_kpa/emu/saturn/saturn_kpa_owner.o
+          test -s build-k85v1_64_kpa/emu/saturn/saturn_session.o
           test -s build-k85v1_64_kpa/emu/lynx/handy_core_loader.o
           test -s build-k85v1_64_kpa/emu/lynx/handy_sd_run.o
           cmp "$RUNNER_TEMP/handy-arm-probe/handy-pico.blob" out/sdcard/cores/handy-pico.blob

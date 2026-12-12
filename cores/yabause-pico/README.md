@@ -971,29 +971,74 @@ failure cases remain mandatory, with all original timeouts retained.
 software session entry point, not yet the persistent worker, selectable UI,
 reset/savestate implementation or a hardware-tested release.
 
+## Exact ARM module in the SD template
+
+The complete integration workflow downloads `Saturn-native-arm-linux-NOT-FOR-FLASHING`
+from the same run after both Saturn gates pass. `SATURN_BUNDLE` opts the normal
+`make_sdcard.sh` entry point into `build_sdcard.py --saturn-bundle`. The new
+`package_sd.py` validates every input before replacing an existing output tree.
+It accepts only ARM32 EABI5 soft-float production output, not the host probe.
+
+The card receives the exact QEMU-tested flat bytes as `/cores/saturn.img`, with
+`/cores/saturn.json` describing the matching CRC, SHA256, API version, layout and
+corresponding-source identity. This is the path the existing KPA owner loads;
+the future worker must pass this matching build CRC, never infer an identity
+from an arbitrary image. CRC/SHA identify bytes and do not authenticate code.
+The packager checks all ordered relative fixups, file/data/BSS bounds, the
+production ELF identity, sole API export and empty imports, exact build sums,
+pinned upstream inventory, all 1,226 original vendor blobs/modes, platform
+session sources and the corresponding source archive before any card writes.
+
+`/licences/yabause-pico` carries COPYING, the exact port README from that source
+archive, upstream inventory, original flat layout and complete corresponding
+source. Its SHA256SUMS can be checked from the card root. `/roms/saturn` is empty;
+`/saves/saturn/README.txt` explains explicit 512 KiB BIOS selection, direct
+ISO/BIN/CUE input, absent media and the current session-only integration.
+No Saturn worker, scanner/menu entry, reset or savestate is enabled by packaging.
+Omitting the bundle removes all Saturn-specific output on a clean template
+build and preserves the existing optional core contracts.
+
+`package_test.py` exercises the actual production SD entry point with the real
+ARM artifact, legacy-core coexistence, matching identity/notices/source, empty
+media, omitted-bundle removal and whole-output preservation across malformed
+headers, CRC/fixups/layout, ELF exports/imports, missing files and source errors.
+The ARM job additionally runs the actual `saturn-session-test` under QEMU on
+`cores/saturn.img` extracted from the newly generated card. Thus the delivered
+bytes execute the real FAT16/32 BIOS reset, mixed CUE, PAL/NTSC SH-2/AV and dirty
+backup retry/discard fixtures, not a header-only packaging substitute. All prior
+native/ARM and partial-initialization failure gates remain required. The source
+artifact also includes these packaging helpers and the SD Python entry point.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`6f8e821006282ad8936d9fb7c7cd20fd6a7077cd`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/6f8e821006282ad8936d9fb7c7cd20fd6a7077cd),
-with [Extended run 48949113871](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48949113871)
-and [Neo run 48949113804](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48949113804).
-Fresh logs passed real KPA owner/common-arbiter/cache code on host/ARM/QEMU,
-LK-header compatibility, flat/FAT/actual SH-2 API execution, all 760 partial-init
-failures, closed module/seeded compiler stack/fatal probes, BIOS/CDDA/backup/input/
-clocks, PS1 host/ARM/native, Neo, existing cores, both menu packs and full KPA
-firmware. Firmware artifact 16606546184 has 42,618,365 bytes and SHA-256
-`e8d311454537a191ae298a37e8d5f340cfcacd271e8aadd9615587c7a6968fc7`.
-Preserve it while the owned BIOS/CD session finishes fresh CI. The earlier
-ARM32/libubsan and LK integer/header/cache-prototype repairs remain in place.
+[`e4df33ceda721d353717425710fa4fd0bb068d9d`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/e4df33ceda721d353717425710fa4fd0bb068d9d),
+with [Extended run 48952218222](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48952218222)
+and [Neo run 48952218287](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48952218287).
+Fresh logs passed the actual KPA owner/common arbiter/cache and BIOS/CD session
+on host and ARM QEMU, LK-header compatibility, flat/FAT/SH-2 execution, all 760
+partial-init failures, BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native, Neo,
+existing cores, both menu packs and full KPA firmware. Firmware artifact
+16607524636 has 42,618,356 bytes and SHA256
+`52731664f642415bcc29f41521b47c026b05af2597f9d6149d73de55a9ac46cf`.
+The independently verified ARM artifact 16607327944 has SHA256
+`17be79303878710ee31ae25465d7df4c58f9fd34b1f2e8dbb5626e9b13deda39`;
+its production flat module has SHA256
+`d2135a9164cbe6842b4b87dee530ab41124f9c3ce1481d6b3dc29c76c01cdf4a`
+and build CRC `05f63ae8`. Preserve this fallback while exact SD packaging
+finishes fresh CI. Earlier ARM32 and LK integer/header/cache repairs remain.
 
-Next: inspect actual session host/ARM/QEMU and complete firmware logs and fix
-the first concrete failure. Package the matching ARM image and build identity
-for `/cores/saturn.img`. Connect a guarded persistent worker with its own stable
-256 KiB stack outside the shared pool, hardware input/AV and synchronized writer
-preparation; then scanner, both menu themes, reset and separate manual/automatic
-persistence. Saturn is not yet a playable KPA menu system. Hardware tests, the
-consolidated download/recovery package and pausing the task follow all agreed
-software integration. No device flashing is added.
+Next: inspect packaged-module QEMU and full firmware logs, then connect a
+persistent Saturn worker with its own stable 256 KiB stack outside the shared
+256 MiB pool. The fixed emulator stack window at 0x5fe00000..0x60000000 already
+has all eight slots assigned through PS1; never reuse a parked core's stack or
+silently allocate Saturn's stack from the small LK heap. Reserve/map a new
+non-overlapping slot and test it against boot mapper/recovery/network ranges.
+Then connect hardware input/AV and synchronized writer preparation, scanner,
+both menu themes, reset and separate manual/automatic persistence. Saturn is
+not yet a playable KPA menu system. Hardware tests, the consolidated download/
+recovery package and pausing follow all agreed software integration. No device
+flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree:
 
@@ -1003,4 +1048,12 @@ bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-host host
 bash cores/yabause-pico/build_native.sh /path/to/yabause /tmp/saturn-arm arm-linux
 # Production/flat/FAT/owner/session integration alone:
 bash cores/yabause-pico/build_production.sh /path/to/yabause /tmp/saturn-production arm-linux
+```
+
+To check a complete tested ARM artifact locally (QEMU is optional for packaging):
+
+```sh
+python3 cores/yabause-pico/package_test.py /path/to/arm-artifact
+python3 cores/yabause-pico/package_test.py /path/to/arm-artifact --execute-arm
+SATURN_BUNDLE=/path/to/arm-artifact bash tools/ayaneo/gba/make_sdcard.sh
 ```

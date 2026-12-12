@@ -12,7 +12,8 @@ Writes <out dir>/:
     roms/<system>/       one folder per system the menu lists
 Copy the folder's contents to the root of a FAT32 or exFAT card.
 """
-import argparse, os, shutil, struct, sys, zlib
+import argparse, os, shutil, struct, sys, tarfile, zlib
+from pathlib import Path
 
 SNES_MAGIC = 0x5A534E53                       # "SNSZ" little-endian
 RAW_MAX = 0x51800000 - 0x50000000 - 2 * 1024 * 1024   # gba_snes_menu.c SNES_RAW_MAX
@@ -86,6 +87,7 @@ def main():
     ap.add_argument("pack", help="the raw menu pack (pack_snes.py output)")
     ap.add_argument("out", help="the card template folder (emptied first)")
     ap.add_argument("--core", action="append", default=[], metavar="NAME=PATH")
+    ap.add_argument("--saturn-bundle", help="complete QEMU-tested ARM Saturn artifact directory")
     a = ap.parse_args()
 
     pack = open(a.pack, "rb").read()
@@ -104,6 +106,15 @@ def main():
             sys.exit("invalid or duplicate core specification: " + spec)
         data = open(path, "rb").read()
         cores[name] = (data, check_core(name, data))
+
+    saturn = {}
+    if a.saturn_bundle:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "cores/yabause-pico"))
+        from package_sd import prepare_saturn
+        try:
+            saturn = prepare_saturn(a.saturn_bundle)
+        except (ValueError, OSError, EOFError, tarfile.TarError) as error:
+            sys.exit(str(error))
 
     if os.path.isdir(a.out):
         shutil.rmtree(a.out)
@@ -161,6 +172,17 @@ def main():
         with open(os.path.join(a.out, "cores", name + ".blob"), "wb") as f:
             f.write(data)
         print("  cores/%s.blob  %d bytes, ABI %d" % (name, len(data), ver))
+    if saturn:
+        os.makedirs(os.path.join(a.out, "roms", "saturn"))
+        for name, data in saturn.items():
+            dest = Path(a.out) / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        with open(os.path.join(a.out, "bios", "README.txt"), "a", newline="\n") as f:
+            f.write("\nSaturn: explicitly selected 512 KiB /bios/*.bin; no BIOS included.\n"
+                    "ISO/BIN/CUE: /roms/saturn. Session only; menu/worker not enabled yet.\n"
+                    "See /saves/saturn/README.txt and /licences/yabause-pico.\n")
+        print("  cores/saturn.img  %d bytes, checked ARM flat ABI 1" % len(saturn['cores/saturn.img']))
     print("  gammaos/menu.pack  %d bytes (%d raw)" % (12 + len(comp), len(pack)))
 
 
