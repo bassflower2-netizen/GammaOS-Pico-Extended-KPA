@@ -20,6 +20,7 @@ static char diagnostic_source[512];
 static struct saturn_diagnostic diagnostic_copy;
 static void show(void *ctx,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
 {
+    assert(saturn_stack_seed(UINT32_C(0x1234))==-1&&saturn_stack_ready());
     assert(ctx==&videos&&p&&w>=320&&h>=224&&pitch==(size_t)w*2u);++videos;
     assert(saturn_engine_frame()==SATURN_BUSY&&saturn_engine_end()==SATURN_BUSY);++reentry;
     if(diagnostic_trigger) {
@@ -621,12 +622,16 @@ static void scsp_table_tests(void *memory,size_t bytes)
 }
 int main(void)
 {
-    native_rom_rejection_tests();
-    noise_service_tests();
-    calendar_tests();
     const size_t bytes=SATURN_ENGINE_ARENA_MIN;
     unsigned char *storage;assert(!posix_memalign((void **)&storage,32,bytes+64));
     unsigned char *memory=storage+32;
+    struct saturn_engine_config unseeded={.size=sizeof unseeded,.bootstrap=1};
+    assert(!saturn_stack_ready()&&saturn_engine_begin(memory,bytes,&unseeded)==SATURN_ARGUMENT&&!saturn_engine_retained());
+    assert(saturn_stack_seed(0)==-1&&!saturn_stack_ready());
+    assert(!saturn_stack_seed(UINT32_C(0x6ba79100))&&saturn_stack_ready());
+    native_rom_rejection_tests();
+    noise_service_tests();
+    calendar_tests();
     for(unsigned profile=0;profile<4;profile++) {
         memset(storage,0xa5,32);memset(memory+bytes,0x5a,32);
         struct saturn_engine_config config={.size=sizeof config,.pal=profile&1u,.bootstrap=1,

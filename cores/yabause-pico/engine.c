@@ -70,6 +70,7 @@ static int close_owned(void)
 int saturn_engine_begin(void *memory,size_t bytes,const struct saturn_engine_config *cfg)
 {
     if(admitted || busy)return SATURN_BUSY;
+    if(!saturn_stack_ready())return SATURN_ARGUMENT;
     if(!memory || ((uintptr_t)memory&31u) || bytes<SATURN_ENGINE_ARENA_MIN || bytes>256u*1024u*1024u ||
        bytes>UINTPTR_MAX-(uintptr_t)memory || !cfg || cfg->size!=sizeof(*cfg) || cfg->pal>1 || cfg->bootstrap>1 ||
        (!cfg->bootstrap && !cfg->boot_rom) || cfg->rtc_unix_seconds>SATURN_RTC_MAX || cfg->pad_ports>3 ||

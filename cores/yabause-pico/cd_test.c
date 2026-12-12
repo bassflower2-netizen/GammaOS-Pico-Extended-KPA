@@ -406,6 +406,7 @@ static void bios_tests(void *memory,size_t bytes,struct disk *d,fat_vol *cd_vol)
 }
 int main(void)
 {
+    assert(!saturn_stack_seed(UINT32_C(0x6ba79100))&&saturn_stack_ready());
     const size_t bytes=SATURN_ENGINE_ARENA_MIN;uint8_t *allocation;
     assert(!posix_memalign((void **)&allocation,32,bytes+64));uint8_t *memory=allocation+32;
     for(unsigned fat32=0;fat32<2;fat32++) {

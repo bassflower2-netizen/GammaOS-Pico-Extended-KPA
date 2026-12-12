@@ -12,6 +12,7 @@
 #include "backup.h"
 #include "noise.h"
 #include "diagnostic.h"
+#include "fault.h"
 #define SATURN_ENGINE_ARENA_MIN (64u*1024u*1024u)
 enum { SATURN_OK=0,SATURN_ARGUMENT=-1,SATURN_BUSY=-2,SATURN_ENGINE=-3,SATURN_DIRTY=-4,SATURN_IO=-5 };
 struct saturn_engine_config {
@@ -33,7 +34,8 @@ struct saturn_engine_config {
     uint32_t noise_seed;
     void (*diagnostic)(void *,const struct saturn_diagnostic *);
 };
-/* Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
+/* Seed the module stack guard once with saturn_stack_seed before any entry.
+ * Native bring-up adapter, not yet a KPA image/ABI. Interpreter, software VDP,
  * Musashi/SCSP, no worker threads or JIT. All direct core allocations use the
  * caller's aligned lifetime arena. Context/callbacks remain borrowed through
  * successful end. NULL disc/bios filenames remain required. bootstrap=1 keeps

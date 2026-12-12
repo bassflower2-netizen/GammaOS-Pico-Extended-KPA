@@ -20,6 +20,7 @@ static const uint8_t program[]={0xd1,0x03,0xe0,0x00,0x70,0x01,0x21,0x02,0xaf,0xf
     0x00,0x09,0x00,0x09,0x06,0x00,0x80,0x00};
 int main(int argc,char **argv)
 {
+    assert(!saturn_stack_seed(UINT32_C(0x6ba79100))&&saturn_stack_ready());
     const size_t bytes=SATURN_ENGINE_ARENA_MIN;unsigned char *allocation;
     assert(!posix_memalign((void **)&allocation,32,bytes+64));unsigned char *memory=allocation+32;
     struct saturn_engine_config config={.size=sizeof config,.bootstrap=1,.video=show,.audio=sound,.diagnostic=report};

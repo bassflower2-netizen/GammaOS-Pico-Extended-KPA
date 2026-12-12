@@ -61,6 +61,8 @@
     retro_set_input_poll;
     retro_set_input_state;
     retro_set_video_refresh;
+    saturn_stack_seed;
+    saturn_stack_ready;
     saturn_arena_begin;
     saturn_arena_fail_after;
     saturn_arena_release;

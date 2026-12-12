@@ -26,6 +26,38 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
+# Only bootstrap/fatal code is unprotected; all original core flags remain.
+"$compiler" "${flags[@]}" -fPIC -fno-stack-protector -fsanitize=undefined -c cores/yabause-pico/fault.c -o "$out/fault.o"
+objects+=("$out/fault.o")
+stackflags=(-fstack-protector-all)
+if [[ "$mode" == host ]]; then stackflags+=(-mstack-protector-guard=global); fi
+"$compiler" "${flags[@]}" "${stackflags[@]}" -c cores/yabause-pico/stack_probe.c -o "$out/stack-probe.o"
+"$nmtool" --undefined-only "$out/stack-probe.o" > "$out/stack-probe-imports.txt"
+python3 - "$out/stack-probe-imports.txt" <<'PYSTACK'
+from pathlib import Path
+import sys
+names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
+assert {'__stack_chk_guard','__stack_chk_fail'} <= names, 'probe must contain actual compiler-generated stack checks'
+PYSTACK
+"$compiler" "${flags[@]}" -fno-stack-protector -fsanitize=undefined cores/yabause-pico/fault_test.c "$out/fault.o" "$out/stack-probe.o" -Wl,--wrap=__stack_chk_fail,--wrap=raise "${supportlibs[@]}" -o "$out/fault-test"
+timeout 30 "${runner[@]}" "$out/fault-test"
+for fault in stack signal direct; do
+  if timeout 30 "${runner[@]}" "$out/fault-test" "$fault" > "$out/fault-$fault.txt" 2>&1; then
+    echo "Fatal/stack violation returned: $fault" >&2;exit 1
+  else
+    rc=$?
+    test "$rc" -eq 132 || { echo "Fatal/stack violation did not trap with SIGILL: $fault status=$rc" >&2;exit 1; }
+  fi
+done
+"$nmtool" --undefined-only "$out/fault.o" > "$out/fault-imports.txt"
+python3 - "$out/fault-imports.txt" <<'PYFAULT'
+from pathlib import Path
+import sys
+names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
+assert not (names - {'_GLOBAL_OFFSET_TABLE_'}), f'bootstrap/fatal provider must be self-contained: {names}'
+print('Saturn owned stack/fatal provider preserves actual compiler stack checks and nonreturning failure without native signal handlers')
+PYFAULT
+
 # No builtin/loop-pattern lowering may turn the providers back into libc calls.
 "$compiler" "${flags[@]}" -O3 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fPIC -fsanitize=undefined -c cores/yabause-pico/runtime.c -o "$out/runtime.o"
 objects+=("$out/runtime.o")
@@ -49,7 +81,7 @@ done
 "$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c "${supportlibs[@]}" -o "$out/arena-test"
 timeout 30 "${runner[@]}" "$out/arena-test"
 shared='-shared -Wl,--no-undefined,-soname,yabause-native-NOT-FOR-FLASHING.so,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=memalign,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=strdup,--wrap=strndup'
-for name in memcpy memmove memset memcmp strlen strcmp strcpy strncpy __memcpy_chk __strcpy_chk; do
+for name in memcpy memmove memset memcmp strlen strcmp strcpy strncpy __memcpy_chk __strcpy_chk __stack_chk_fail raise; do
   shared+=",--wrap=$name"
 done
 shared+=" -Wl,--gc-sections,--version-script=$root/cores/yabause-pico/native_exports.map"
@@ -153,7 +185,7 @@ import sys
 names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
 forbidden = {'malloc','calloc','realloc','free','memalign','aligned_alloc','posix_memalign','strdup','strndup','__strdup','__libc_malloc','__libc_calloc','__libc_realloc','__libc_free'}
 assert not (names & forbidden), f'unwrapped engine allocator: {names & forbidden}'
-native_frontend = {'memcpy','memmove','memset','memcmp','strlen','strcmp','strcpy','strncpy','__memcpy_chk','__strcpy_chk','pow','powf','powl','exp','expf','expl','log','logf','logl','scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf','__isoc99_scanf','__isoc99_fscanf','__isoc99_vsscanf','printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
+native_frontend = {'raise','__stack_chk_guard','__stack_chk_fail','memcpy','memmove','memset','memcmp','strlen','strcmp','strcpy','strncpy','__memcpy_chk','__strcpy_chk','pow','powf','powl','exp','expf','expl','log','logf','logl','scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf','__isoc99_scanf','__isoc99_fscanf','__isoc99_vsscanf','printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
 assert not (names & native_frontend), f'unused native frontend imports survived: {names & native_frontend}'
 exports = {line.split()[-1].split('@')[0] for line in Path(sys.argv[2]).read_text().splitlines() if line.split()}
 expected = set(re.findall(r'^\s+([A-Za-z_][A-Za-z_0-9]*);$', Path(sys.argv[3]).read_text(), re.M))

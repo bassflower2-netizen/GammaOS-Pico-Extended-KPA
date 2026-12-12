@@ -619,7 +619,7 @@ is used. The runtime has a separate compilation boundary with builtin/loop-call
 lowering disabled, so the compiler cannot silently turn it into recursive libc
 calls. Compiler arithmetic and native instrumentation remain separate work.
 
-Freshly downloaded ARM artifact 16585699726 at the green fallback was verified
+Freshly downloaded ARM artifact 16585699726 from the prior 5390500 baseline was verified
 against its exact 5,347,602-byte size and SHA-256
 1ef8355dd8cb9ff009eabe39189b8c1fac87d45b8a2f7181e3ae6bb16c9b96de.
 Its real import list also contains compiler-generated __memcpy_chk and
@@ -641,24 +641,65 @@ required with unchanged existing timeouts. Wrappers are hidden inside the native
 profile; the public 102-probe surface is unchanged. This is native core runtime
 integration, not yet a playable LK overlay or a performance/hardware result.
 
+## Module-lifetime stack guard and fail-stop compiler faults
+
+The owned module now provides its private stack guard and routes native
+__stack_chk_fail and compiler raise calls to a self-contained, nonreturning
+fault provider. Stack corruption and arithmetic-failure dispatch record a local
+fault code and execute a target trap. They do not return success, allocate,
+format, call native POSIX signal handlers or attempt callbacks on an unsafe
+stack. LK exception presentation/recovery remains a later integration stage.
+The checked 5c01318 ARM artifact 16590063518 exposes exactly these remaining
+native stack/signal imports; its 5,358,239-byte ZIP and SHA-256
+24ca4d02c047483401194018f3ebe585fadf604d4dcc5ac988a25c473a93d452
+were verified along with exact runtime source/mode correspondence.
+
+The loader must call saturn_stack_seed with a nonzero boot value once, before
+any protected module API call. Zero values and every reseeding attempt reject;
+the guard remains stable across initialization failures, games, callbacks and
+checked close. The engine refuses unseeded admission. No per-game rekey can
+invalidate a live protected stack frame. Test fixture seeds are not a production
+entropy source; supplying the boot value belongs to the future LK loader.
+Guard visibility is hidden so the module/test provider cannot interpose on the
+host C library's independent stack guard. Two bootstrap probes extend the native
+bring-up surface from 102 to 104, without defining the final LK ABI.
+
+Only this guard-initialization/fatal provider is built without self-protection:
+a guard setter cannot protect itself against the value it initializes. Original
+core protection flags and sanitizer gates remain unchanged. The separate test
+driver is also unprotected while seeding, and a dedicated probe is explicitly
+compiled with -fstack-protector-all (global guard on host; the observed global
+ARM ABI on ARM). An object gate requires the compiler's guard/failure references.
+Changing the probe's comparison value must trigger that actual generated check;
+separate direct-failure and compiler-signal tests also require SIGILL. The provider
+object must have no runtime imports, and the linked module rejects native
+stack/raise imports. Existing fortified overflow traps remain mandatory.
+
+Regressions also check unseeded/zero-seed rejection, immutable reseeding policy,
+callback-time reseed rejection with live core frames, all prior 760 allocation
+failures and the full host/ARM engine suite. This closes native stack/signal
+services in the bring-up profile, not compiler instrumentation or a playable
+hardware overlay. The next step is a separate freestanding production build and
+checked LK ABI while retaining these native sanitizer/reference gates.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`53905008866044b6f08db1c03d41531d523b3cfe`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/53905008866044b6f08db1c03d41531d523b3cfe),
-with [Extended run 48907580941](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48907580941)
-and [Neo run 48907580945](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48907580945).
+[`5c01318c94b6b0f19ff5e9119a984a84857adeef`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/5c01318c94b6b0f19ff5e9119a984a84857adeef),
+with [Extended run 48914708953](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48914708953)
+and [Neo run 48914708954](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48914708954).
 Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
 allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
 Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,402 bytes and SHA-256
-`87bed9a7063fcef824104287c3181fc21938a9a46c9c3da3ba7ef3d06d4b5582`.
-Preserve it while the owned memory/string runtime finishes fresh CI. The earlier ARM32
+artifact has 42,618,425 bytes and SHA-256
+`1f01452fb368c6b132fc1e7b2473f69b2ce250806a5a3ebdb91b9d6d66437934`.
+Preserve it while the owned stack/fatal integration finishes fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU owned-runtime and firmware logs and
-fix the first concrete failure. Inspect the new ARM imports and supply explicit fail-stop stack/exception
-and compiler-arithmetic runtime providers for the LK adapter, then verify the
-freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
+Next: inspect actual host/ARM/QEMU stack/fatal and firmware logs and
+fix the first concrete failure. Build the separate freestanding ARM production target with explicit compiler
+arithmetic support and a checked LK ABI, verify its import allowlist and real
+execution alongside the retained native sanitizer/reference gates. Only then connect the executable overlay, common KPA admission and
 guarded persistent worker, hardware input/AV, scanner, both menus, reset and
 separate manual/automatic persistence. Saturn is not yet a playable KPA menu
 system. Hardware tests, the consolidated download/recovery package and pausing
