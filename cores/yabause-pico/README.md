@@ -606,24 +606,59 @@ One read-only native table probe extends the temporary export set from 101 to
 102 without establishing the final overlay ABI. All prior 760 allocation-failure
 cases, source/mode checks and original emulator/firmware gates remain mandatory.
 
+## Owned memory/string runtime with fortified failure semantics
+
+The selected engine now routes memcpy/memmove/memset/memcmp and
+strlen/strcmp/strcpy/strncpy to an explicit owned runtime module. Link wrapping
+covers original core objects and the shared adapter/service objects. Providers
+use bounded byte operations and naturally aligned 32-bit GNU alias words, with
+no read beyond the requested count; memmove chooses the safe overlap direction.
+String ordering uses unsigned bytes and strncpy retains its normal padding and
+nontermination-on-clipping semantics. No heap, callbacks or native libc provider
+is used. The runtime has a separate compilation boundary with builtin/loop-call
+lowering disabled, so the compiler cannot silently turn it into recursive libc
+calls. Compiler arithmetic and native instrumentation remain separate work.
+
+Freshly downloaded ARM artifact 16585699726 at the green fallback was verified
+against its exact 5,347,602-byte size and SHA-256
+1ef8355dd8cb9ff009eabe39189b8c1fac87d45b8a2f7181e3ae6bb16c9b96de.
+Its real import list also contains compiler-generated __memcpy_chk and
+__strcpy_chk. These now consume the same owned providers only after capacity
+validation. Overflow is a nonreturning target trap; it never becomes a normal
+return or a partial copy. Three separate host/ARM process tests require SIGILL
+for copy overflow, string overflow and zero-capacity rejection before source
+access. Existing stack guards, sanitizer checks and their runtime dependencies
+are not disabled or replaced by success stubs. The later LK exception/recovery
+provider must preserve this fail-stop policy.
+
+A required object gate rejects native memory/string/heap provider imports from
+the owned runtime itself. The full linked engine also rejects all eight native
+primitives and their two fortified variants. Portable regression compares with
+host libc for alignments, lengths, overlap directions, unsigned ordering,
+termination/padding, guards and valid fortified capacities. Full actual engine,
+BIOS/CDDA, field parsing, SCSP tables and all 760 allocation-failure cases remain
+required with unchanged existing timeouts. Wrappers are hidden inside the native
+profile; the public 102-probe surface is unchanged. This is native core runtime
+integration, not yet a playable LK overlay or a performance/hardware result.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`186080dcabe985c247ce32e5ef465f001f0fcd46`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/186080dcabe985c247ce32e5ef465f001f0fcd46),
-with [Extended run 48899510615](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48899510615)
-and [Neo run 48899510724](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48899510724).
+[`53905008866044b6f08db1c03d41531d523b3cfe`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/53905008866044b6f08db1c03d41531d523b3cfe),
+with [Extended run 48907580941](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48907580941)
+and [Neo run 48907580945](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48907580945).
 Fresh logs passed Saturn host/ARM/QEMU closed native exports and all 760
 allocation-failure cases, owned BIOS/CDDA/backup/input/clocks, PS1 host/ARM/native,
 Neo, existing cores, both menu packs and full KPA firmware. The full firmware
-artifact has 42,618,412 bytes and SHA-256
-`5e4a3921b6e3341c2174ff4e271d07940aef060271005f6acfe231c0245b47ce`.
-Preserve it while immutable SCSP math finishes fresh CI. The earlier ARM32
+artifact has 42,618,402 bytes and SHA-256
+`87bed9a7063fcef824104287c3181fc21938a9a46c9c3da3ba7ef3d06d4b5582`.
+Preserve it while the owned memory/string runtime finishes fresh CI. The earlier ARM32
 libubsan/libatomic repair and every original firmware gate are preserved.
 
-Next: inspect actual host/ARM/QEMU SCSP-table and firmware logs and
-fix the first concrete failure. Build the freestanding ARM runtime inventory with explicit memory/string
-providers and compiler arithmetic support, supply the LK adapter, then verify
-the freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
+Next: inspect actual host/ARM/QEMU owned-runtime and firmware logs and
+fix the first concrete failure. Inspect the new ARM imports and supply explicit fail-stop stack/exception
+and compiler-arithmetic runtime providers for the LK adapter, then verify the
+freestanding import allowlist. Only then connect the executable overlay, common KPA admission and
 guarded persistent worker, hardware input/AV, scanner, both menus, reset and
 separate manual/automatic persistence. Saturn is not yet a playable KPA menu
 system. Hardware tests, the consolidated download/recovery package and pausing

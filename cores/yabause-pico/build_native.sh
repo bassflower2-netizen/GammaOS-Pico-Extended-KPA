@@ -26,6 +26,20 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
+# No builtin/loop-pattern lowering may turn the providers back into libc calls.
+"$compiler" "${flags[@]}" -O3 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fPIC -fsanitize=undefined -c cores/yabause-pico/runtime.c -o "$out/runtime.o"
+objects+=("$out/runtime.o")
+"$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/runtime_test.c "$out/runtime.o" "${supportlibs[@]}" -o "$out/runtime-test"
+timeout 30 "${runner[@]}" "$out/runtime-test"
+for fault in copy-overflow string-overflow string-zero; do
+  if timeout 30 "${runner[@]}" "$out/runtime-test" "$fault" > "$out/runtime-$fault.txt" 2>&1; then
+    echo "Fortified overflow returned instead of trapping: $fault" >&2;exit 1
+  else
+    rc=$?
+    test "$rc" -eq 132 || { echo "Fortified overflow did not stop with SIGILL: $fault status=$rc" >&2;exit 1; }
+  fi
+done
+
 for source in cores/yabause-pico/scsp_tables.c cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
@@ -35,6 +49,9 @@ done
 "$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c "${supportlibs[@]}" -o "$out/arena-test"
 timeout 30 "${runner[@]}" "$out/arena-test"
 shared='-shared -Wl,--no-undefined,-soname,yabause-native-NOT-FOR-FLASHING.so,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=memalign,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=strdup,--wrap=strndup'
+for name in memcpy memmove memset memcmp strlen strcmp strcpy strncpy __memcpy_chk __strcpy_chk; do
+  shared+=",--wrap=$name"
+done
 shared+=" -Wl,--gc-sections,--version-script=$root/cores/yabause-pico/native_exports.map"
 make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
   platform=unix CC="$compiler" CXX="$compiler" CC_AS="$compiler" \
@@ -42,6 +59,14 @@ make -C "$work/source/yabause/src/libretro" -j"${SATURN_JOBS:-2}" \
   FASTMATH=0 DYNAREC=0 USE_PLAY_JIT=0 \
   DEBUG=0 \
   TARGET="$out/yabause-native-NOT-FOR-FLASHING.so" SHARED="$shared" LIBS="${objects[*]} -fsanitize=undefined ${supportlibs[*]}"
+"$nmtool" --undefined-only "$out/runtime.o" > "$out/runtime-imports.txt"
+python3 - "$out/runtime-imports.txt" <<'PYRUNTIME'
+from pathlib import Path
+import sys
+names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
+assert not (names & {'memcpy','memmove','memset','memcmp','strlen','strcmp','strcpy','strncpy','__memcpy_chk','__strcpy_chk','malloc','calloc','realloc','free'}), 'owned runtime recurses to native providers'
+print('Saturn owned runtime has no native memory/string/heap provider imports; fortified failures remain nonreturning')
+PYRUNTIME
 python3 - "$out/yabause-native-NOT-FOR-FLASHING.so" <<'PYMATH'
 import subprocess
 import sys
@@ -128,7 +153,7 @@ import sys
 names = {line.split()[-1].split('@')[0] for line in Path(sys.argv[1]).read_text().splitlines() if line.split()}
 forbidden = {'malloc','calloc','realloc','free','memalign','aligned_alloc','posix_memalign','strdup','strndup','__strdup','__libc_malloc','__libc_calloc','__libc_realloc','__libc_free'}
 assert not (names & forbidden), f'unwrapped engine allocator: {names & forbidden}'
-native_frontend = {'pow','powf','powl','exp','expf','expl','log','logf','logl','scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf','__isoc99_scanf','__isoc99_fscanf','__isoc99_vsscanf','printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
+native_frontend = {'memcpy','memmove','memset','memcmp','strlen','strcmp','strcpy','strncpy','__memcpy_chk','__strcpy_chk','pow','powf','powl','exp','expf','expl','log','logf','logl','scanf','sscanf','fscanf','vscanf','vsscanf','vfscanf','__isoc99_sscanf','__isoc99_scanf','__isoc99_fscanf','__isoc99_vsscanf','printf','putchar','puts','fprintf','vfprintf','vprintf','sprintf','vsprintf','snprintf','vsnprintf','__printf_chk','__sprintf_chk','__vsprintf_chk','rand','srand','random','srandom','rand_r','random_r','getrandom','getentropy','fopen','fopen64','freopen','freopen64','fclose','fread','fwrite','fseek','fseeko','fseeko64','ftell','ftello','ftello64','fflush','open','open64','close','read','write','lseek','lseek64','stat','stat64','fstat','fstat64','mkdir','opendir','readdir','readdir64','closedir','popen','pclose','remove','rename','ftruncate','gettimeofday','clock_gettime','clock','time','localtime','localtime_r','setlocale','mbstowcs','wcstombs'}
 assert not (names & native_frontend), f'unused native frontend imports survived: {names & native_frontend}'
 exports = {line.split()[-1].split('@')[0] for line in Path(sys.argv[2]).read_text().splitlines() if line.split()}
 expected = set(re.findall(r'^\s+([A-Za-z_][A-Za-z_0-9]*);$', Path(sys.argv[3]).read_text(), re.M))
