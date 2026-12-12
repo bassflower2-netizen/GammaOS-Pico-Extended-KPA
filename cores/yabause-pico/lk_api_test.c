@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later; original SH-2 fixture, no BIOS/ROM. */
 #define _POSIX_C_SOURCE 200112L
 #include "lk_api.h"
+#include "cart_capture_test.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,7 +71,8 @@ int main(void)
         assert(api->reset()==-1); /* Synthetic bootstrap cannot promise BIOS reset. */
         memset(&cfg,0,sizeof cfg);memset(seed,0,api->backup_bytes);
         assert(!api->backup_copy(copy,api->backup_bytes)&&!memcmp(copy,saved,api->backup_bytes)&&!api->backup_dirty());
-        assert(!api->bootstrap(0,loop,sizeof loop,0x06001000,0x06001000));
+        uint8_t program[128];size_t program_bytes=cart_program(program,loop,sizeof loop);
+        assert(!api->bootstrap(0,program,program_bytes,0x06001000,0x06001000));
         assert(!api->bootstrap(1,backup,sizeof backup,0x06002000,0x06002000));
         assert(!api->frame()&&s.videos&&s.audio&&s.pads==1&&s.ticks==2);
         uint32_t before,after;assert(!api->read32(0x06008000,&before)&&before);
@@ -86,18 +88,19 @@ int main(void)
         assert(api->capture(memory,(size_t)count)==-1&&api->capture(0,1)==-1);
         assert(api->capture(capture+1,(size_t)count)==count&&api->capture_size()==count);
         assert(api->capture(again,(size_t)count)==count&&!memcmp(capture+1,again,(size_t)count));
-        assert(capture[0]==0xa5&&capture[count+1]==0xa5&&!memcmp(capture+1,"SATCAP01",8));
-        const char *ids[]={"CART","CS2 ","MSH2","SSH2","SCSP","SCU ","SMPC","VDP1","VDP2","WRAM"};
+        assert(capture[0]==0xa5&&capture[count+1]==0xa5&&!memcmp(capture+1,"SATCAP02",8));
+        const char *ids[]={"CART","CS2 ","MSH2","SSH2","SCSP","SCU ","SMPC","VDP1","VDP2","CRAM","WRAM"};
         size_t cursor=16;
         for(unsigned i=0;i<sizeof ids/sizeof *ids;i++) {
             uint32_t version,length;assert(cursor+12u<=(size_t)count);
             assert(!memcmp(capture+1+cursor,ids[i],4));
             memcpy(&version,capture+1+cursor+4,4);memcpy(&length,capture+1+cursor+8,4);
             assert(version&&length<=(size_t)count-cursor-12);
-            if(i==9)assert(length==api->backup_bytes+2u*1024u*1024u&&!memcmp(capture+1+cursor+12,seed,api->backup_bytes));
+            if(i==10)assert(length==api->backup_bytes+2u*1024u*1024u&&!memcmp(capture+1+cursor+12,seed,api->backup_bytes));
             cursor+=12u+length;
         }
         assert(cursor==(size_t)count);
+        cart_capture(capture+1,(size_t)count,cart==2?4:cart);
         assert(!memcmp(&snapshot,&s,sizeof s)&&!api->read32(0x06008000,&before)&&before==after);
         assert(!api->backup_copy(copy,api->backup_bytes)&&!memcmp(copy,seed,api->backup_bytes)&&api->backup_dirty()==dirty);
         assert(!api->frame()&&!api->read32(0x06008000,&before)&&before>after);

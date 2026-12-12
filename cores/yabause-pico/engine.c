@@ -198,14 +198,23 @@ int saturn_engine_reset(void)
  * Missing owned-service/timing fields and safe import remain explicit work. */
 static int capture(void *out,size_t cap)
 {
+    uint32_t mib=host.cart_ram_mib,ram_bytes=mib*1024u*1024u;
+    int type=mib==1?CART_DRAM8MBIT:mib==4?CART_DRAM32MBIT:CART_NONE;
+    if(!inside(CartridgeArea,sizeof *CartridgeArea)||CartridgeArea->carttype!=type||
+       (ram_bytes?!inside(CartridgeArea->dram,ram_bytes):CartridgeArea->dram!=0))return SATURN_ENGINE;
     unsigned mode=out?SATURN_STATE_WRITE:SATURN_STATE_COUNT;
     if(saturn_state_begin(mode,out,cap))return SATURN_ARGUMENT;
     void *stream=out;void **target=out?&stream:0;
-    static const char magic[8]="SATCAP01";uint32_t version=1,bits=sizeof(void *)*8u;
+    static const char magic[8]="SATCAP02";uint32_t version=2,bits=sizeof(void *)*8u;
     MemStateWrite((void *)magic,1,8,target);MemStateWrite(&version,4,1,target);MemStateWrite(&bits,4,1,target);
     CartSaveState(target);Cs2SaveState(target);SH2SaveState(MSH2,target);SH2SaveState(SSH2,target);
     SoundSaveState(target);ScuSaveState(target);SmpcSaveState(target);Vdp1SaveState(target);Vdp2SaveState(target);
-    int offset=MemStateWriteHeader(target,"WRAM",1);
+    /* Upstream CART stores type alone. Preserve the actual admitted native
+     * RAM backing separately, with explicit selected size and no allocation. */
+    int offset=MemStateWriteHeader(target,"CRAM",1);
+    MemStateWrite(&mib,4,1,target);MemStateWrite(&ram_bytes,4,1,target);
+    MemStateWrite(CartridgeArea->dram,1,ram_bytes,target);MemStateFinishHeader(target,offset);
+    offset=MemStateWriteHeader(target,"WRAM",1);
     MemStateWrite(BupRam,1,SATURN_BACKUP_BYTES,target);MemStateWrite(HighWram,1,0x100000,target);MemStateWrite(LowWram,1,0x100000,target);
     MemStateFinishHeader(target,offset);return saturn_state_end();
 }

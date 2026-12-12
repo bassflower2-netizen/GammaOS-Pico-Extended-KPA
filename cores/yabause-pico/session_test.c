@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include "../../emu/saturn/saturn_session.h"
 #include "pad.h"
+#include "cart_capture_test.h"
 #ifdef SATURN_WORKER_TEST
 #include "../../emu/saturn/saturn_worker.h"
 #include "worker_posix.h"
@@ -86,7 +87,7 @@ static void guarded(void)
 }
 /* Actual public core capture, through whichever adapter this fixture builds.
  * BIOS/CD, input, AV and dirty backup have already run on the owned machine. */
-static void capture_session(void *pool,uint8_t *copy,const uint8_t *expected,uint32_t counter,void *live_seed)
+static void capture_session(void *pool,uint8_t *copy,const uint8_t *expected,uint32_t counter,void *live_seed,unsigned mib)
 {
 #ifdef SATURN_HOST_TEST
     assert(!saturn_lk_pause(0));
@@ -117,7 +118,8 @@ static void capture_session(void *pool,uint8_t *copy,const uint8_t *expected,uin
 #endif
     assert(saturn_session_capture(out+1,(size_t)count)==count);
     assert(saturn_session_capture_size()==count&&saturn_session_capture(again,(size_t)count)==count);
-    assert(!memcmp(out+1,again,(size_t)count)&&!memcmp(out+1,"SATCAP01",8));
+    assert(!memcmp(out+1,again,(size_t)count)&&!memcmp(out+1,"SATCAP02",8));
+    cart_capture(out+1,(size_t)count,mib);
     assert(out[0]==0xa5&&out[count+1]==0xa5);
     assert(saturn_session_backup_dirty()==1&&!saturn_session_backup_copy(copy,65536)&&!memcmp(copy,expected,65536));
     uint32_t after;assert(!saturn_session_read32(0x06008000,&after)&&after==counter);
@@ -201,7 +203,8 @@ static void make_media(struct medium *m,unsigned fat32,const uint8_t *image,size
     /* Real reset PC/SP, counter, and backup bus write; never manual bootstrap. */
     const uint8_t program[]={0xd1,0x05,0xd2,0x06,0x11,0xf1,0xe0,0x5a,0x22,0x00,0xe0,0x00,
         0x70,0x01,0x21,0x02,0xaf,0xfc,0x00,0x09,0x00,0x09,0x00,0x09,0x06,0x00,0x80,0x00,0x00,0x18,0x00,0x00};
-    memcpy(bios+0x100,program,sizeof program);m->bios=add_file(d,&next,m->bios_dir,0,"SATURN  BIN",bios,0x80000);free(bios);
+    uint8_t cartridge_program[128];size_t program_bytes=cart_program(cartridge_program,program,sizeof program);
+    memcpy(bios+0x100,cartridge_program,program_bytes);m->bios=add_file(d,&next,m->bios_dir,0,"SATURN  BIN",bios,0x80000);free(bios);
     entry(d->bytes+(size_t)m->bios_dir*512+32,"SHORT   BIN",0,m->bios,0x7ffff);
     uint8_t *iso=calloc(24,2048);assert(iso);memcpy(iso,"SEGA SEGASATURN ",16);memcpy(iso+0x30,"20261212",8);iso[0x40]='J';
     m->cd=add_file(d,&next,saturn,0,"ORIGINALISO",iso,24*2048);free(iso);
@@ -383,7 +386,7 @@ int main(int argc,char **argv)
         for(unsigned pal=0;pal<2;pal++)for(unsigned disc=0;disc<3;disc++) {
             char bios_path[32]="/bios/saturn.bin",media_path[64];
             strcpy(media_path,disc==2?"/roms/saturn/mixed.cue":"/roms/saturn/original.iso");
-            q=request(&volume,seed);q.config.flags=pal?SATURN_LK_PAL:0;q.bios_path=bios_path;q.media_path=disc?media_path:0;
+            q=request(&volume,seed);q.config.flags=pal?SATURN_LK_PAL:0;q.config.cart_ram_mib=disc==2?4:disc;q.bios_path=bios_path;q.media_path=disc?media_path:0;
             q.live_count=1;q.live[0]=(struct saturn_kpa_range){seed,65536};
             sink.request=&q;sink.bios_path=bios_path;sink.media_path=disc?media_path:0;sink.withdraw=1;
             for(unsigned i=0;i<65536;i++)seed[i]=(uint8_t)(i*31u+17u);
@@ -430,7 +433,7 @@ int main(int argc,char **argv)
                 assert(!saturn_lk_pause(1));
 #endif
             }
-            capture_session(pool,copy,expected,counter,seed);
+            capture_session(pool,copy,expected,counter,seed,disc==2?4:disc);
 #ifdef SATURN_HOST_TEST
             assert(!saturn_lk_pause(0));
 #endif
@@ -483,6 +486,7 @@ int main(int argc,char **argv)
 #ifdef SATURN_CARD_TEST
     puts("Saturn packaged-card selected identity reached real owned BIOS/CD/SH-2/AV with source withdrawal and close recovery");
 #endif
+    puts("Saturn complete native RAM-cartridge capture passed: absent/1/4 MiB selection, guest-written bank/end markers, every byte/length/version, real BIOS/CD worker/paused routes, deterministic capture after retained reset and guarded output");
     puts("Saturn serialized native capture passed: real PAL/NTSC BIOS/CD, deterministic exports, dirty backup/CPU/AV/time preservation, all-pool/stack/live exclusions, short output refusal, no media/cache/arena reacquire and failure parking");
     puts("Saturn retained owned-BIOS reset passed: repeated PAL/NTSC BIOS/CD CPU restart, exact dirty backup, no BIOS reload/save/image-cache/arena reacquire, guarded worker, mid-reset CD I/O parking and failed-frame refusal");
     puts("Saturn owned flat BIOS/CD session passed: real fragmented FAT16/FAT32 BIOS reset PC/SP, ISO/CUE/CS2 admission, PAL/NTSC SH-2/AV, source withdrawal, guarded callbacks, pre-I/O caller spans/writer preparation, backup retry/discard and failed-frame parking");return 0;

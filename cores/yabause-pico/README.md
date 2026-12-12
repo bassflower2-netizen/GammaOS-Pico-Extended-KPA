@@ -1290,15 +1290,15 @@ native test profile has 120 explicitly enumerated exports.
 
 Capture measures before writing and refuses short buffers without changing
 output. It rejects the emulation arena, holds the engine busy guard and checks
-that arena used/live counts remain unchanged. `SATCAP01` records format version
+that arena used/live counts remain unchanged. `SATCAP02` records format version 2
 and native pointer width followed by the actual CART, CS2, master/slave SH2,
-SCSP/68K, SCU, SMPC, VDP1/2 and WRAM/backup serializers. It bypasses the upstream
+SCSP/68K, SCU, SMPC, VDP1/2, native cartridge RAM and WRAM/backup serializers. It bypasses the upstream
 whole-state screenshot/movie/temporary allocation path. All buffers must be
 valid caller-owned allocations outside the module, callback state and arena.
 
 This is **capture-only internal bring-up**, not a restorable whole-machine
-state or portable interchange format. The upstream CART writer records type
-without RAM-cart contents; owned RTC/ticks/pads/noise, renderer/timing details,
+state or portable interchange format. The explicit CRAM block below supplies
+the RAM-cart contents omitted by upstream CART; owned RTC/ticks/pads/noise, renderer/timing details,
 media/build identity and a fully preflighted import still require integration.
 The frontend therefore offers no state-slot Save/Load or automatic snapshots.
 Capture now runs through the serialized session/worker/paused hardware route
@@ -1306,7 +1306,7 @@ below. Native layouts and pointers must not be persisted as an allegedly
 reusable save file.
 
 Host and ARM/QEMU gates exercise real native and closed production modules, plus
-the relocated flat image: repeated exports must be byte-identical; all ten
+the relocated flat image: repeated exports must be byte-identical; all eleven
 chunk IDs, lengths and final extent match; the backup chunk is byte-exact;
 short buffers and arena aliases refuse; callbacks cannot reenter capture;
 CPU counter, callback counts and backup dirty/data remain unchanged; execution
@@ -1352,33 +1352,64 @@ This completes command/lifetime routing for the capture-only bring-up format;
 it still supplies no verified import, full-state completeness, user file slots
 or automatic suspend. No new menu entry advertises Save/Load.
 
+## Complete native RAM-cartridge capture
+
+The bounded export now includes the actual admitted 1- or 4-MiB RAM cartridge.
+Before either count or write, the engine verifies the cartridge object lies
+inside its arena, its native type matches the copied selected mode, and its
+entire RAM backing lies inside that same arena. Absent cartridge mode requires
+no RAM backing. A mismatch fails capture and parks the core; it never substitutes
+blank RAM or follows an unchecked pointer.
+
+The capture-only envelope is now `SATCAP02`, native format version 2. After the
+original nine component chunks and before WRAM, the new `CRAM` chunk version 1
+contains two native uint32 fields: selected MiB (0/1/4) and RAM byte length
+(0/1,048,576/4,194,304), followed by every byte of the selected native backing.
+An absent cartridge still emits the two zero fields, with no RAM payload.
+Upstream CART remains untouched and continues to record native type separately.
+No allocation, native file, BIOS read, callback or arena reacquisition is added.
+The shared 16-MiB bound, public API table/config/capability mask and serialized
+worker/paused-hardware contracts are unchanged. Clients must check the envelope
+version; version 1 lacks this payload and is not interchangeable with version 2.
+Neither version is an advertised restorable whole-machine state.
+
+Original generated SH-2 fixture code now writes distinct bytes through the real
+bus into both 1-MiB banks, the last byte of the second bank, and the final address
+of the 4-MiB cartridge. Export tests check the mode, exact metadata/chunk length,
+all RAM bytes including untouched zeroes, missing-cartridge emptiness and the
+format version. Native, closed production, relocated flat and real generated
+BIOS/CD sessions run PAL/NTSC with no/1/4-MiB selections. The latter also run on
+FAT16/32 through direct session, actual worker, paused hardware and packaged-card
+routes after repeated retained resets. All existing deterministic-export,
+short-buffer, alias, callback/time/AV/CPU/backup preservation and failure/close
+recovery gates remain enabled, with their original timeouts.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`8b44b6a113c770faf241a91fa09c04562d11f9ab`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/8b44b6a113c770faf241a91fa09c04562d11f9ab),
-with [Extended run 49012138493](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49012138493)
-and [Neo run 49012138390](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49012138390).
-Fresh job logs verify bounded native capture on host/ARM QEMU, closed production
-and relocated flat modules, all original reset/owner/worker/FAT checks,
-delivered-image execution and complete firmware including all previous cores
-and both menu themes. Firmware artifact 16632943486 was independently downloaded:
-48,050,080 bytes, SHA256
-`c9594509bf2585ab2b6b78fb24e3db9aa8a16fc1a7b3c2116f696f87e2990320`.
-Its nine Saturn files exactly match tested ARM artifact 16632184427 (8,399,810
-bytes, SHA256 `dc07d936ea29f3c87598d01157276f4163955060dc6716ec12c3b3b313fa83a8`).
+[`125c897a08d5e69863bf2c131d67f25d0d40d4e8`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/125c897a08d5e69863bf2c131d67f25d0d40d4e8),
+with [Extended run 49017274027](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49017274027)
+and [Neo run 49017274033](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49017274033).
+Fresh job logs verify real native capture through the permanent worker and
+paused hardware on host/ARM QEMU, PAL/NTSC BIOS/CD, all-pool/stack/live exclusions,
+unchanged CPU/backup/AV/time, delivered-image execution and complete firmware.
+Firmware artifact 16634679947 was independently downloaded: 48,053,136 bytes,
+SHA256 `1d618d33f85393dd9ff5bee436088dfdb59c1842a23f5c26775c222665e4bffe`.
+Its nine Saturn files exactly match tested ARM artifact 16635461086 (8,432,593
+bytes, SHA256 `fcacce80387ddb5c0bb7e8876aa5dc37a51603b34d9ab5ed6611d93d89b718f9`).
 The production flat module SHA256 is
 `b8f1541f2ba7fe44c5f428bc5f575b624a3bd4e2232512f5c69932b2968ea880`.
 The 1,368 corresponding-source files and pinned vendor modes match the commit;
 the signed firmware retains all twelve prior blob cores and both menu packs.
-Preserve this fallback while the new worker/paused capture route is checked.
+Preserve this fallback while native RAM-cartridge capture is checked.
 
-Next: inspect the new capture-route host/ARM QEMU and full firmware results.
-Then add missing owned-service/timing/RAM-cart state, identity-bound structural
-validation before mutation, and verified import. Only then add checked file
-slots; automatic suspend/resume must remain independent of manual slots.
-Hardware behavior/performance remains untested. Hardware tests, the consolidated
-download/recovery package and pausing follow all agreed software integration.
-No device flashing is added.
+Next: inspect the new RAM-cartridge capture host/ARM QEMU and full firmware
+results. Then add missing owned RTC/ticks/pads/noise and renderer/timing state,
+identity-bound structural validation before mutation, and verified import.
+Only then add checked file slots; automatic suspend/resume must remain
+independent of manual slots. Hardware behavior/performance remains untested.
+Hardware tests, the consolidated download/recovery package and pausing follow
+all agreed software integration. No device flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree. The host
 frontend scanner also needs zlib development headers/library (`zlib1g-dev`); the
