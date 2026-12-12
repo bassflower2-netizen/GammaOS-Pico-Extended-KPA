@@ -11,4 +11,6 @@ void saturn_rtc_begin(uint64_t);
 void saturn_rtc_frame(unsigned);
 void saturn_rtc_release(void);
 void SaturnOwnedRtc(unsigned char *);
+/* Internal read-only capture under the engine busy guard; valid outputs. */
+void saturn_rtc_capture(uint64_t *,uint32_t *);
 #endif

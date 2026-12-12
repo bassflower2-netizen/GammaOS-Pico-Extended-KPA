@@ -10,4 +10,6 @@ void saturn_noise_release(void);
 uint32_t SaturnOwnedNoise(void);
 /* Native probe of the actual SCSP tables, not final overlay ABI. */
 uint32_t SaturnOwnedNoiseDigest(void);
+/* Current PRNG state without consuming its next value; engine guard only. */
+uint32_t saturn_noise_capture(void);
 #endif

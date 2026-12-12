@@ -35,3 +35,6 @@ void saturn_rtc_frame(unsigned pal)
 }
 void saturn_rtc_release(void) {seconds=0;fraction=0;}
 void SaturnOwnedRtc(unsigned char *out) {(void)saturn_rtc_encode(seconds,out);}
+
+void saturn_rtc_capture(uint64_t *value,uint32_t *subsecond)
+{*value=seconds;*subsecond=fraction;}

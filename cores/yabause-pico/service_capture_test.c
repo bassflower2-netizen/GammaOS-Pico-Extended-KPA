@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later; owned service capture contracts. */
+#include "rtc.h"
+#include "ticks.h"
+#include "noise.h"
+#include <assert.h>
+#include <stdio.h>
+static unsigned calls;static uint64_t supplied;static int fail;
+static int clock_us(void *ctx,uint64_t *out) {assert(ctx==&calls);++calls;*out=supplied;return fail;}
+static uint32_t step(uint32_t x) {x^=x<<13;x^=x>>17;x^=x<<5;return x;}
+int main(void)
+{
+    uint64_t value;uint32_t fraction,fields[3];
+    for(unsigned pal=0;pal<2;pal++) {
+        saturn_rtc_begin(951868799);saturn_ticks_bind(0,0);
+        uint64_t units=0,thirds=0;
+        for(unsigned i=0;i<125;i++) {
+            saturn_rtc_frame(pal);saturn_ticks_frame(pal);units+=pal?1200u:1001u;thirds+=pal?60000u:50050u;
+            for(unsigned repeat=0;repeat<3;repeat++) {
+                saturn_rtc_capture(&value,&fraction);assert(value==951868799u+units/60000u&&fraction==units%60000u);
+                saturn_ticks_capture(&value,fields);assert(value==thirds/3u&&fields[0]==thirds%3u&&!fields[1]&&!fields[2]);
+            }
+        }
+    }
+    saturn_rtc_begin(SATURN_RTC_MAX);for(unsigned i=0;i<61;i++)saturn_rtc_frame(0);
+    saturn_rtc_capture(&value,&fraction);assert(value==SATURN_RTC_MAX&&fraction==(61u*1001u)%60000u);
+    saturn_ticks_bind(&calls,clock_us);supplied=123456;
+    assert(!saturn_ticks_sample()&&calls==1);
+    for(unsigned i=0;i<5;i++){saturn_ticks_capture(&value,fields);assert(value==supplied&&!fields[0]&&fields[1]==1&&fields[2]==1&&calls==1);saturn_ticks_frame(i&1u);}
+    supplied=123457;assert(!saturn_ticks_sample()&&calls==2);
+    fail=1;assert(saturn_ticks_sample()==-1&&saturn_ticks_fault()&&calls==3);
+    saturn_ticks_capture(&value,fields);assert(value==supplied&&calls==3);
+    saturn_ticks_release();saturn_ticks_capture(&value,fields);assert(!value&&!fields[0]&&!fields[1]&&!fields[2]);
+    saturn_rtc_release();saturn_rtc_capture(&value,&fraction);assert(!value&&!fraction);
+    for(unsigned i=0;i<3;i++) {
+        uint32_t expected=i?i:0x53435350u;saturn_noise_begin(i);
+        for(unsigned n=0;n<100;n++) {
+            assert(saturn_noise_capture()==expected&&saturn_noise_capture()==expected);
+            expected=step(expected);assert(SaturnOwnedNoise()==expected);
+        }
+    }
+    saturn_noise_release();assert(!saturn_noise_capture());
+    puts("Saturn read-only service capture: RTC fractions/saturation, virtual/external ticks, no callback sampling, exact non-consuming PRNG and release state passed");return 0;
+}

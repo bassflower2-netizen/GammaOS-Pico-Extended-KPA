@@ -28,6 +28,8 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O1 -g -Wall -Wextra -Werror -ffunction-sections -fdata-sections -fno-sanitize-recover=all -DSATURN_ARENA_TESTING)
 "$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined cores/yabause-pico/state_io.c cores/yabause-pico/state_io_test.c "${supportlibs[@]}" -o "$out/state-io-test"
 timeout 30 "${runner[@]}" "$out/state-io-test"
+"$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/rtc.c cores/yabause-pico/ticks.c cores/yabause-pico/noise.c cores/yabause-pico/service_capture_test.c "${supportlibs[@]}" -o "$out/service-capture-test"
+timeout 30 "${runner[@]}" "$out/service-capture-test"
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
 # Only bootstrap/fatal code is unprotected; all original core flags remain.

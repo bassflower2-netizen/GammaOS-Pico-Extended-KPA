@@ -14,6 +14,7 @@
 #include "smpc.h"
 #include "vdp1.h"
 #include "state_io.h"
+#include "peripheral.h"
 #include "libretro.h"
 #include <string.h>
 static struct saturn_engine_config host;
@@ -205,7 +206,7 @@ static int capture(void *out,size_t cap)
     unsigned mode=out?SATURN_STATE_WRITE:SATURN_STATE_COUNT;
     if(saturn_state_begin(mode,out,cap))return SATURN_ARGUMENT;
     void *stream=out;void **target=out?&stream:0;
-    static const char magic[8]="SATCAP02";uint32_t version=2,bits=sizeof(void *)*8u;
+    static const char magic[8]="SATCAP03";uint32_t version=3,bits=sizeof(void *)*8u;
     MemStateWrite((void *)magic,1,8,target);MemStateWrite(&version,4,1,target);MemStateWrite(&bits,4,1,target);
     CartSaveState(target);Cs2SaveState(target);SH2SaveState(MSH2,target);SH2SaveState(SSH2,target);
     SoundSaveState(target);ScuSaveState(target);SmpcSaveState(target);Vdp1SaveState(target);Vdp2SaveState(target);
@@ -214,6 +215,25 @@ static int capture(void *out,size_t cap)
     int offset=MemStateWriteHeader(target,"CRAM",1);
     MemStateWrite(&mib,4,1,target);MemStateWrite(&ram_bytes,4,1,target);
     MemStateWrite(CartridgeArea->dram,1,ram_bytes,target);MemStateFinishHeader(target,offset);
+    /* Owned service state is read without sampling callbacks, advancing clocks
+     * or consuming noise. Never serialize host callback/context pointers. */
+    uint64_t rtc_seconds,monotonic;uint32_t rtc_fraction,timing[3];
+    saturn_rtc_capture(&rtc_seconds,&rtc_fraction);saturn_ticks_capture(&monotonic,timing);
+    uint32_t noise=saturn_noise_capture(),ports=host.pad_ports;
+    offset=MemStateWriteHeader(target,"ORTC",1);
+    MemStateWrite(&rtc_seconds,8,1,target);MemStateWrite(&rtc_fraction,4,1,target);MemStateFinishHeader(target,offset);
+    offset=MemStateWriteHeader(target,"OTIM",1);
+    MemStateWrite(&monotonic,8,1,target);MemStateWrite(timing,4,3,target);MemStateFinishHeader(target,offset);
+    offset=MemStateWriteHeader(target,"ONOI",1);
+    MemStateWrite(&noise,4,1,target);MemStateFinishHeader(target,offset);
+    offset=MemStateWriteHeader(target,"OPAD",1);
+    MemStateWrite(&ports,4,1,target);
+    PortData_struct *pad[]={&PORTDATA1,&PORTDATA2};
+    for(unsigned i=0;i<2;i++) {
+        MemStateWrite(&pad[i]->offset,4,1,target);MemStateWrite(&pad[i]->size,4,1,target);
+        MemStateWrite(pad[i]->data,1,256,target);
+    }
+    MemStateFinishHeader(target,offset);
     offset=MemStateWriteHeader(target,"WRAM",1);
     MemStateWrite(BupRam,1,SATURN_BACKUP_BYTES,target);MemStateWrite(HighWram,1,0x100000,target);MemStateWrite(LowWram,1,0x100000,target);
     MemStateFinishHeader(target,offset);return saturn_state_end();

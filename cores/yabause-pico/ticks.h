@@ -11,4 +11,7 @@ int saturn_ticks_fault(void);
 void saturn_ticks_frame(unsigned);
 void saturn_ticks_release(void);
 uint64_t SaturnOwnedTicks(void);
+/* Read-only internal capture: fraction, sampled flag, external-source flag.
+ * Callback/context are process bindings and are never serialized. */
+void saturn_ticks_capture(uint64_t *,uint32_t [3]);
 #endif

@@ -3,6 +3,7 @@
 #include "../../emu/saturn/saturn_session.h"
 #include "pad.h"
 #include "cart_capture_test.h"
+#include "service_capture_test.h"
 #ifdef SATURN_WORKER_TEST
 #include "../../emu/saturn/saturn_worker.h"
 #include "worker_posix.h"
@@ -87,7 +88,7 @@ static void guarded(void)
 }
 /* Actual public core capture, through whichever adapter this fixture builds.
  * BIOS/CD, input, AV and dirty backup have already run on the owned machine. */
-static void capture_session(void *pool,uint8_t *copy,const uint8_t *expected,uint32_t counter,void *live_seed,unsigned mib)
+static void capture_session(void *pool,uint8_t *copy,const uint8_t *expected,uint32_t counter,void *live_seed,unsigned mib,unsigned pal)
 {
 #ifdef SATURN_HOST_TEST
     assert(!saturn_lk_pause(0));
@@ -118,8 +119,11 @@ static void capture_session(void *pool,uint8_t *copy,const uint8_t *expected,uin
 #endif
     assert(saturn_session_capture(out+1,(size_t)count)==count);
     assert(saturn_session_capture_size()==count&&saturn_session_capture(again,(size_t)count)==count);
-    assert(!memcmp(out+1,again,(size_t)count)&&!memcmp(out+1,"SATCAP02",8));
+    assert(!memcmp(out+1,again,(size_t)count)&&!memcmp(out+1,"SATCAP03",8));
     cart_capture(out+1,(size_t)count,mib);
+    /* Four frames (one before reset and one after each retained reset) have
+     * elapsed. Reset retains the owned clock; capture itself must not tick. */
+    service_capture(out+1,(size_t)count,0,4u*(pal?1200u:1001u),(uint64_t)sink.ticks*1000u,0,1,3,0);
     assert(out[0]==0xa5&&out[count+1]==0xa5);
     assert(saturn_session_backup_dirty()==1&&!saturn_session_backup_copy(copy,65536)&&!memcmp(copy,expected,65536));
     uint32_t after;assert(!saturn_session_read32(0x06008000,&after)&&after==counter);
@@ -433,7 +437,7 @@ int main(int argc,char **argv)
                 assert(!saturn_lk_pause(1));
 #endif
             }
-            capture_session(pool,copy,expected,counter,seed,disc==2?4:disc);
+            capture_session(pool,copy,expected,counter,seed,disc==2?4:disc,pal);
 #ifdef SATURN_HOST_TEST
             assert(!saturn_lk_pause(0));
 #endif
@@ -486,6 +490,7 @@ int main(int argc,char **argv)
 #ifdef SATURN_CARD_TEST
     puts("Saturn packaged-card selected identity reached real owned BIOS/CD/SH-2/AV with source withdrawal and close recovery");
 #endif
+    puts("Saturn actual owned-service capture passed: exact RTC/tick fractions, unchanged external callbacks, non-consuming noise and complete positive-pad wire/cursor state through BIOS/CD worker/paused routes");
     puts("Saturn complete native RAM-cartridge capture passed: absent/1/4 MiB selection, guest-written bank/end markers, every byte/length/version, real BIOS/CD worker/paused routes, deterministic capture after retained reset and guarded output");
     puts("Saturn serialized native capture passed: real PAL/NTSC BIOS/CD, deterministic exports, dirty backup/CPU/AV/time preservation, all-pool/stack/live exclusions, short output refusal, no media/cache/arena reacquire and failure parking");
     puts("Saturn retained owned-BIOS reset passed: repeated PAL/NTSC BIOS/CD CPU restart, exact dirty backup, no BIOS reload/save/image-cache/arena reacquire, guarded worker, mid-reset CD I/O parking and failed-frame refusal");

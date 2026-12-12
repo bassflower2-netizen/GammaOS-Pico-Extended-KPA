@@ -28,3 +28,6 @@ void saturn_ticks_frame(unsigned pal)
 }
 void saturn_ticks_release(void)
 {context=0;read_us=0;ticks=0;sampled=faulted=fraction=0;}
+
+void saturn_ticks_capture(uint64_t *value,uint32_t fields[3])
+{*value=ticks;fields[0]=fraction;fields[1]=sampled;fields[2]=read_us!=0;}

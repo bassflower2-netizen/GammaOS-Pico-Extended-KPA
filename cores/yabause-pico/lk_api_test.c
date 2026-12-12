@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200112L
 #include "lk_api.h"
 #include "cart_capture_test.h"
+#include "service_capture_test.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,19 +89,20 @@ int main(void)
         assert(api->capture(memory,(size_t)count)==-1&&api->capture(0,1)==-1);
         assert(api->capture(capture+1,(size_t)count)==count&&api->capture_size()==count);
         assert(api->capture(again,(size_t)count)==count&&!memcmp(capture+1,again,(size_t)count));
-        assert(capture[0]==0xa5&&capture[count+1]==0xa5&&!memcmp(capture+1,"SATCAP02",8));
-        const char *ids[]={"CART","CS2 ","MSH2","SSH2","SCSP","SCU ","SMPC","VDP1","VDP2","CRAM","WRAM"};
+        assert(capture[0]==0xa5&&capture[count+1]==0xa5&&!memcmp(capture+1,"SATCAP03",8));
+        const char *ids[]={"CART","CS2 ","MSH2","SSH2","SCSP","SCU ","SMPC","VDP1","VDP2","CRAM","ORTC","OTIM","ONOI","OPAD","WRAM"};
         size_t cursor=16;
         for(unsigned i=0;i<sizeof ids/sizeof *ids;i++) {
             uint32_t version,length;assert(cursor+12u<=(size_t)count);
             assert(!memcmp(capture+1+cursor,ids[i],4));
             memcpy(&version,capture+1+cursor+4,4);memcpy(&length,capture+1+cursor+8,4);
             assert(version&&length<=(size_t)count-cursor-12);
-            if(i==10)assert(length==api->backup_bytes+2u*1024u*1024u&&!memcmp(capture+1+cursor+12,seed,api->backup_bytes));
+            if(i==14)assert(length==api->backup_bytes+2u*1024u*1024u&&!memcmp(capture+1+cursor+12,seed,api->backup_bytes));
             cursor+=12u+length;
         }
         assert(cursor==(size_t)count);
         cart_capture(capture+1,(size_t)count,cart==2?4:cart);
+        service_capture(capture+1,(size_t)count,951868799u,2u*(pal?1200u:1001u),(uint64_t)s.ticks*1000u,0,1,3,1);
         assert(!memcmp(&snapshot,&s,sizeof s)&&!api->read32(0x06008000,&before)&&before==after);
         assert(!api->backup_copy(copy,api->backup_bytes)&&!memcmp(copy,seed,api->backup_bytes)&&api->backup_dirty()==dirty);
         assert(!api->frame()&&!api->read32(0x06008000,&before)&&before>after);
@@ -109,6 +111,13 @@ int main(void)
         assert(!api->end_discard_backup()&&!api->retained());
         cfg=(struct saturn_lk_config){.size=sizeof cfg,.version=1,.pointer_bits=8*sizeof(void *),.flags=SATURN_LK_BOOTSTRAP|(pal?SATURN_LK_PAL:0),.context=&s,.save_backup=save};
         assert(!api->begin(memory,bytes,&cfg)&&!api->bootstrap(0,backup,sizeof backup,0x06001000,0x06001000)&&!api->frame()&&api->backup_dirty()==1);
+        /* NULL clock/input bindings exercise owned virtual time and unplugged
+         * port bytes through the very same closed/flat public API. */
+        int virtual_bytes=api->capture_size();assert(virtual_bytes>0);
+        uint8_t *virtual_state=malloc((size_t)virtual_bytes);assert(virtual_state);
+        assert(api->capture(virtual_state,(size_t)virtual_bytes)==virtual_bytes);
+        service_capture(virtual_state,(size_t)virtual_bytes,0,pal?1200u:1001u,pal?20000u:16683u,pal?0u:1u,0,0,0);
+        free(virtual_state);
         s.fail=1;assert(api->backup_flush()==-5&&api->end()==-5&&api->retained()&&api->backup_dirty()==1);
         s.fail=0;assert(!api->backup_flush()&&!api->backup_dirty()&&s.writes==3&&saved[1]==0x5a);
         assert(!api->end()&&!api->retained());
