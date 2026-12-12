@@ -7,6 +7,7 @@ static unsigned running,held,paused,frames,begins,ends,discards,close_fail,force
 static unsigned polls,release_key,tick=0xffff0000u,backup_choice;
 static uint8_t bytes[65536];
 static struct saturn_session_request selected;
+static unsigned resets,reset_failure;
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *out)
 {(void)ctx;assert(!fseek(disk,(long)lba*512,SEEK_SET));return (unsigned)fread(out,512,n,disk);}
 static unsigned wr(void *ctx,uint32_t lba,uint32_t n,const void *in)
@@ -73,7 +74,7 @@ unsigned pico_input_raw(void)
         if(game.row==0)return 1u<<PB_DOWN;
         return control_changes?1u<<PB_B:1u<<PB_A;
     }
-    unsigned target=choice==2&&!controls?2u:close_fail||force_failure||backup_choice==0?6u:5u;
+    unsigned target=choice==7&&!resets?7u:choice==2&&!controls?2u:close_fail||force_failure||backup_choice==0?6u:5u;
     if(game.row!=target)return 1u<<PB_DOWN;
     return 1u<<PB_A;
 }
@@ -88,6 +89,7 @@ int saturn_lk_begin_card(const struct saturn_session_request *q)
 }
 int saturn_lk_retained(void) {return (int)held;}
 int saturn_lk_pause(uint32_t value) {assert(held&&value<2);paused=value;return 0;}
+int saturn_lk_reset(void) {assert(held&&paused);++resets;return reset_failure?-3:0;}
 int saturn_lk_frame(uint16_t a,uint16_t b)
 {assert(held&&!paused&&!b&&a==(SATURN_PAD_A|SATURN_PAD_C|SATURN_PAD_Z|SATURN_PAD_L|SATURN_PAD_START));++frames;return 0;}
 int saturn_lk_backup_flush(void) {assert(held);return selected.config.save_backup?selected.config.save_backup(selected.config.context,bytes,sizeof bytes):-1;}
@@ -111,14 +113,14 @@ int main(int argc,char **argv)
     for(unsigned i=0;i<sizeof bytes;i++)bytes[i]=(uint8_t)(i*17u+37u);
     assert(pads(0xffff)==SATURN_PAD_ALL);
     cancel=1;saturn_sd_session(&v,&rom);assert(!begins&&!held);cancel=0;polls=release_key=0;
-    for(unsigned scenario=0;scenario<5;scenario++) {
-        choice=scenario==1?1u:scenario==2?2u:0;backup_choice=scenario==4?0u:scenario==3?1u:2u;
-        force_failure=scenario==4;power=scenario==3;frames=paused=polls=release_key=close_fail=controls=control_changes=0;
+    for(unsigned scenario=0;scenario<7;scenario++) {
+        choice=scenario>=5?7u:scenario==1?1u:scenario==2?2u:0;backup_choice=scenario==4?0u:scenario==3?1u:2u;
+        reset_failure=scenario==6;resets=0;force_failure=scenario==4;power=scenario==3;frames=paused=polls=release_key=close_fail=controls=control_changes=0;
         unsigned before=begins;saturn_sd_session(&v,&rom);assert(begins==before+1&&!held&&!running&&!requested);
-        assert(fat_name_eq(game.backup_name,"Own.bkr"));if(scenario==1)assert(close_fail&&discards);if(scenario==2)assert(controls&&control_changes);if(scenario==3)assert(powered);
+        assert(fat_name_eq(game.backup_name,"Own.bkr"));if(scenario==1)assert(close_fail&&discards);if(scenario==2)assert(controls&&control_changes);if(scenario==3)assert(powered);if(scenario>=5)assert(resets==1);if(scenario==6)assert(game.fault&&frames==2);
     }
     assert(!errors&&ends>=begins);fat_file saved;assert(!fat_open(&v,"/saves/saturn/Own.bkr",&saved)&&saved.size==65536);
     uint8_t copy[65536];assert(fat_read(&saved,0,copy,sizeof copy)==sizeof copy&&!memcmp(copy,bytes,sizeof copy));
     assert(!fat_open(&v,"/roms/saturn/Own.cue",&media)&&media.size==sizeof cue);char check[sizeof cue];assert(fat_read(&media,0,check,sizeof check)==sizeof check&&!memcmp(check,cue,sizeof cue));
-    fclose(disk);puts("Saturn real FAT frontend lifecycle passed: explicit BIOS/PAL/cart/backup, mapped pads, timer wrap, pause/controls, saved-backup readback, dirty close/discard, failed start, power cleanup and media preservation");return 0;
+    fclose(disk);puts("Saturn real FAT frontend lifecycle passed: explicit BIOS/PAL/cart/backup, mapped pads, timer wrap, pause/controls, retained reset/failure parking, saved-backup readback, dirty close/discard, failed start, power cleanup and media preservation");return 0;
 }

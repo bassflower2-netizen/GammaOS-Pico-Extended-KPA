@@ -19,11 +19,12 @@
 #define SATURN_LK_CAP_RAM_CART (1u<<6)
 #define SATURN_LK_CAP_DIAGNOSTIC (1u<<7)
 #define SATURN_LK_CAP_BOOTSTRAP (1u<<8)
-#define SATURN_LK_CAPABILITIES 0x1ffu
+#define SATURN_LK_CAP_RESET (1u<<9)
+#define SATURN_LK_CAPABILITIES 0x3ffu
 /* Capabilities: owned BIOS, FAT CD/CDDA, digital pads, backup RAM, UTC RTC,
  * monotonic time, RAM cartridge, diagnostics and original-code bring-up.
- * No full savestate/reset/menu support is advertised yet. The KPA worker is
- * a caller-side adapter around this unchanged core table. */
+ * Retained owned-BIOS reset is supported; full savestates are still pending.
+ * Query the exact table size/capabilities; older table variants refuse. */
 struct saturn_lk_config {
     uint32_t size,version,pointer_bits,flags;
     uint32_t reserved[4];
@@ -61,6 +62,7 @@ struct saturn_lk_api {
     int (*read32)(uint32_t,uint32_t *);
     int (*cd_read)(uint32_t,void *,size_t);
     int (*cd_audio)(uint32_t);
+    int (*reset)(void);
 };
 /* Bootstrap query only reads scalars/static data. Query exact version/table
  * size, verify descriptor and shared type sizes, then seed once before entry.

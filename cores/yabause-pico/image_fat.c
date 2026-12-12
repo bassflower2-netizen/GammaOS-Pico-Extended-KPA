@@ -39,7 +39,7 @@ static int descriptor(const struct saturn_image *image,const struct saturn_lk_ap
 #define CHECK(name) if(!api->name || !inside(image,(const void *)(uintptr_t)api->name,1))return -1
     CHECK(seed);CHECK(begin);CHECK(frame);CHECK(end);CHECK(retained);CHECK(backup_dirty);
     CHECK(backup_copy);CHECK(backup_flush);CHECK(end_discard_backup);CHECK(cd_open);
-    CHECK(bios_open);CHECK(bootstrap);CHECK(read32);CHECK(cd_read);CHECK(cd_audio);
+    CHECK(bios_open);CHECK(bootstrap);CHECK(read32);CHECK(cd_read);CHECK(cd_audio);CHECK(reset);
 #undef CHECK
     return 0;
 }

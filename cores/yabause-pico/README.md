@@ -1227,30 +1227,70 @@ verify Saturn assets in both packs. Corresponding source contains 1,365
 files including all 1,226 pinned engine files and the new UI/build/test sources.
 
 This is an experimental software-connected Saturn frontend, not a hardware
-performance or compatibility result. Reset and full manual/automatic savestates
-remain pending. Next verify native/ARM/frontend/firmware CI, then implement a
-checked retained reset before full states and separate suspend/resume storage.
+performance or compatibility result. At that stage reset and full manual/automatic savestates
+remained pending. That frontend stage is green; the retained-reset integration below is the
+next stage before full states and separate suspend/resume storage.
+
+## Retained owned-BIOS CPU/device reset
+
+The menu now dispatches a paused `saturn_lk_reset` through Kick/Done, session and
+owner guards to the actual `YabauseResetNoLoad` implementation. It restarts CPUs
+and device state from BIOS bytes already inside the admitted arena. No core
+close/reopen, BIOS/image reload, stack re-seed, arena reacquire or implicit file
+save occurs. Selected CD metadata, RAM cartridge and owned clocks stay bound.
+The 64-KiB backup and dirty flag survive reset, including unpersisted data.
+
+Reset requires a healthy owned-BIOS session; synthetic bootstrap and previously
+faulted execution refuse. The hardware adapter requires pause, mutes audio and
+stays paused after success. Arena used/live counts and the backup pointer/dirty
+flag must remain unchanged across the operation. Any device/I/O/allocation fault
+parks frames and further resets while preserving the admitted span and backup
+copy/save/checked-close recovery. The frontend keeps the failure menu and never
+resumes a failed reset. The original close/discard paths still govern release.
+
+The reset capability extends the exact public LK table with a checked function
+pointer. Protocol/config version 1 stays unchanged; table size and capability
+mask must match exactly. Old table sizes refuse query, and old core/firmware
+pairs must be recovered together. The flat build CRC/descriptor binds each new
+pair; the image loader validates the reset pointer inside executable memory.
+The native probe export map explicitly adds `saturn_engine_reset` (89 exports);
+the production module still exports only the bootstrap query and imports no
+native runtime services.
+
+The real flat BIOS/CD fixture resets repeatedly in PAL/NTSC on fragmented
+FAT16/32 through direct session, actual guarded worker and the KPA hardware
+adapter. It asserts cleared high-WRAM counters, resumed execution from BIOS
+PC/SP, byte-exact dirty backup, no BIOS reload/save/cache/arena reacquire and
+continued exclusive ownership. A CD read failure during reset must park all
+frames/resets while exact backup remains recoverable. Public callback reentry,
+bootstrap refusal/old table size, hardware pause/failure guards and the actual
+frontend's Reset row are covered. These gates also re-execute on the packaged
+ARM module, alongside all original core, allocation, scanner and menu checks.
+
+Full manual states and automatic suspend/resume remain the next integration
+steps. Keep their storage/lifetimes separate; reset support does not imply a
+serializable whole-machine state. Hardware/performance remains untested.
 
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`06acdb83d78d96b26d322af6851f3ffe8e182bf6`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/06acdb83d78d96b26d322af6851f3ffe8e182bf6),
-with [Extended run 48993449729](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48993449729)
-and [Neo run 48993449704](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48993449704).
+[`3c99062665cda78b7f049dafe0fe24fa7d4a7b91`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/3c99062665cda78b7f049dafe0fe24fa7d4a7b91),
+with [Extended run 49000411304](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49000411304)
+and [Neo run 49000411295](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49000411295).
 Fresh job logs verify actual RGB565/44100-Hz hardware-service binding through
 the guarded worker on host/ARM QEMU, malformed AV parking, GPT4 wrap, pause and
 restore-before-release, scheduler faults, packaged-image execution and full
-firmware including the new host object, existing cores and both menu packs. Firmware artifact 16624922762 has 47,749,991 bytes and SHA256
-`5f8cc61c0f102bb43cebf2757c645d9763813fb4a73e93e03484252e026a556c`.
-GitHub reports ARM artifact 16624681638 at 8,146,709 bytes and SHA256
-`566f10ade5c8406653249607343663ade4016b7af0fe785d3eaf30af0ba798c7`;
+firmware including the new host object, existing cores and both menu packs. Firmware artifact 16628132931 has 48,032,160 bytes and SHA256
+`a279a1d8d58f21f4140b5b17af5caebfae0aad389bb4d79c1d07a7a2245b0f85`.
+The independently verified ARM artifact 16627274058 has 8,335,580 bytes and SHA256
+`7cd054a7f5388cdc2d1a35033873dbaf0f468785d35e6d7090c3c0cdcf00c6ca`;
 its production flat module has SHA256
 `d2135a9164cbe6842b4b87dee530ab41124f9c3ce1481d6b3dc29c76c01cdf4a`
-and build CRC `05f63ae8`. Preserve this fallback during fresh scanner/menu/frontend CI.
+and build CRC `05f63ae8`. Preserve this fallback during fresh retained-reset CI.
 
 Next: inspect the new frontend's host/ARM QEMU and complete firmware results,
 including the original input sanitizer and both generated menu packs. Then
-implement checked retained reset and full save/load; automatic suspend/resume
+implement full save/load; automatic suspend/resume
 must remain independent of manual slots. Hardware behavior/performance remains
 untested. Hardware tests, the consolidated download/recovery package and pausing
 follow all agreed software integration. No device flashing is added.

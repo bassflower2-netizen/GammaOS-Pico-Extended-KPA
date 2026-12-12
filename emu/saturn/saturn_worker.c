@@ -3,7 +3,7 @@
 #include "../gba/emu_stack.h"
 #include <kernel/event.h>
 #include <string.h>
-enum { BEGIN=1,FRAME,RETAINED,DIRTY,COPY,FLUSH,READ32,END,BEGIN_CARD };
+enum { BEGIN=1,FRAME,RETAINED,DIRTY,COPY,FLUSH,READ32,END,BEGIN_CARD,RESET };
 static int starting(int command) {return command==BEGIN||command==BEGIN_CARD;}
 static struct {
     thread_t *thread;
@@ -52,6 +52,7 @@ static int run(void *context)
         switch(worker.command) {
             case BEGIN:rc=saturn_session_begin(&worker.launch);break;
             case BEGIN_CARD:rc=saturn_session_begin_card(&worker.launch);break;
+            case RESET:rc=saturn_session_reset();break;
             case FRAME:rc=saturn_session_frame();break;
             case RETAINED:rc=saturn_session_retained();break;
             case DIRTY:rc=saturn_session_backup_dirty();break;
@@ -118,6 +119,7 @@ finish:
 int saturn_worker_begin(const struct saturn_session_request *q) {return call(BEGIN,q,0,0,0);}
 int saturn_worker_begin_card(const struct saturn_session_request *q) {return call(BEGIN_CARD,q,0,0,0);}
 int saturn_worker_retained(void) {return call(RETAINED,0,0,0,0);}
+int saturn_worker_reset(void) {return call(RESET,0,0,0,0);}
 int saturn_worker_frame(void) {return call(FRAME,0,0,0,0);}
 int saturn_worker_backup_dirty(void) {return call(DIRTY,0,0,0,0);}
 int saturn_worker_backup_copy(void *p,size_t n) {return call(COPY,0,0,p,n);}

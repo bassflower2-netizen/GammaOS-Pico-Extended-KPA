@@ -8,6 +8,7 @@
 #define saturn_session_begin saturn_worker_begin
 #define saturn_session_retained saturn_worker_retained
 #define saturn_session_frame saturn_worker_frame
+#define saturn_session_reset saturn_worker_reset
 #define saturn_session_backup_dirty saturn_worker_backup_dirty
 #define saturn_session_backup_copy saturn_worker_backup_copy
 #define saturn_session_backup_flush saturn_worker_backup_flush
@@ -19,6 +20,7 @@
 #undef saturn_session_begin
 #undef saturn_session_retained
 #undef saturn_session_frame
+#undef saturn_session_reset
 #undef saturn_session_backup_dirty
 #undef saturn_session_backup_copy
 #undef saturn_session_backup_flush
@@ -27,6 +29,7 @@
 #define saturn_session_begin saturn_lk_begin
 #define saturn_session_retained saturn_lk_retained
 #define saturn_session_frame host_frame
+#define saturn_session_reset saturn_lk_reset
 #define saturn_session_backup_dirty saturn_lk_backup_dirty
 #define saturn_session_backup_copy saturn_lk_backup_copy
 #define saturn_session_backup_flush saturn_lk_backup_flush
@@ -70,7 +73,7 @@ static void guarded(void)
     assert(saturn_lk_pause(1)==-2&&saturn_lk_frame(0,0)==-2&&saturn_lk_end(1)==-2);
 #endif
     assert(saturn_session_retained());
-    assert(saturn_session_begin((const void *)(uintptr_t)1)==-2&&saturn_session_frame()==-2&&saturn_session_end(0)==-2);
+    assert(saturn_session_begin((const void *)(uintptr_t)1)==-2&&saturn_session_frame()==-2&&saturn_session_reset()==-2&&saturn_session_end(0)==-2);
     assert(saturn_session_backup_dirty()==-2&&saturn_session_backup_copy(0,0)==-2&&saturn_session_backup_flush()==-2);
     assert(saturn_session_read32(0,0)==-2&&saturn_kpa_call(0,0)==-2);
 }
@@ -358,6 +361,42 @@ int main(int argc,char **argv)
             assert(!saturn_session_read32(0x06008000,&counter)&&counter&& !saturn_session_read32(0x06008004,&stack)&&stack==0x060ff000);
             expected[1]=0x5a;assert(saturn_session_backup_dirty()==1&&!saturn_session_backup_copy(copy,65536)&&!memcmp(copy,expected,65536));
             assert(disc||medium.disk.reads==reads);
+            /* Reset uses owned BIOS bytes after caller metadata/initial backup
+             * and (BIOS-only) volume have been withdrawn. Never clear dirty RAM. */
+            unsigned reset_bios=medium.bios_reads,reset_saves=sink.saves,reset_reserves=reserves,reset_syncs=syncs;
+#ifdef SATURN_HOST_TEST
+            assert(!saturn_lk_pause(1));
+#endif
+            for(unsigned reset=0;reset<3;reset++) {
+                assert(!saturn_session_reset()&&saturn_session_retained());excluded();
+                assert(!saturn_session_read32(0x06008000,&counter)&&!counter);
+                assert(saturn_session_backup_dirty()==1&&!saturn_session_backup_copy(copy,65536)&&!memcmp(copy,expected,65536));
+#ifdef SATURN_HOST_TEST
+                assert(!saturn_lk_pause(0));
+#endif
+                assert(!saturn_session_frame()&&!saturn_session_read32(0x06008000,&counter)&&counter);
+                assert(!saturn_session_read32(0x06008004,&stack)&&stack==0x060ff000);
+#ifdef SATURN_HOST_TEST
+                assert(!saturn_lk_pause(1));
+#endif
+            }
+#ifdef SATURN_HOST_TEST
+            assert(!saturn_lk_pause(0));
+#endif
+            assert(medium.bios_reads==reset_bios&&sink.saves==reset_saves&&reserves==reset_reserves&&syncs==reset_syncs);
+            if(pal&&disc==2) {
+#ifdef SATURN_HOST_TEST
+                assert(!saturn_lk_pause(1));
+#endif
+                unsigned cd_before=medium.cd_reads;medium.disk.fail_lba=lba(&medium.disk,medium.cd);
+                assert(saturn_session_reset()==-3&&medium.cd_reads>cd_before&&saturn_session_retained());
+                medium.disk.fail_lba=0;
+#ifdef SATURN_HOST_TEST
+                assert(!saturn_lk_pause(0));
+#endif
+                assert(saturn_session_frame()==-3&&saturn_session_reset()==-3);
+                assert(saturn_session_backup_dirty()==1&&!saturn_session_backup_copy(copy,65536)&&!memcmp(copy,expected,65536));
+            }
             unsigned closes_before=sink.closes;
             sink.fail_save=1;assert(saturn_session_end(0)==-5&&saturn_session_retained()&&sink.closes==closes_before);excluded();
             if(pal&&disc) {
@@ -367,7 +406,7 @@ int main(int argc,char **argv)
                 assert(!saturn_session_backup_flush()&&!saturn_session_backup_dirty()&&!memcmp(sink.saved,expected,65536));
                 if(pal) {
                     sink.fail_clock=1;assert(saturn_session_frame()==-3);unsigned ticks_before=sink.ticks;
-                    assert(saturn_session_frame()==-3&&sink.ticks==ticks_before);sink.fail_clock=0;
+                    assert(saturn_session_frame()==-3&&sink.ticks==ticks_before&&saturn_session_reset()==-3);sink.fail_clock=0;
                 }
                 assert(!saturn_session_end(0));
             }
@@ -392,5 +431,6 @@ int main(int argc,char **argv)
 #ifdef SATURN_CARD_TEST
     puts("Saturn packaged-card selected identity reached real owned BIOS/CD/SH-2/AV with source withdrawal and close recovery");
 #endif
+    puts("Saturn retained owned-BIOS reset passed: repeated PAL/NTSC BIOS/CD CPU restart, exact dirty backup, no BIOS reload/save/image-cache/arena reacquire, guarded worker, mid-reset CD I/O parking and failed-frame refusal");
     puts("Saturn owned flat BIOS/CD session passed: real fragmented FAT16/FAT32 BIOS reset PC/SP, ISO/CUE/CS2 admission, PAL/NTSC SH-2/AV, source withdrawal, guarded callbacks, pre-I/O caller spans/writer preparation, backup retry/discard and failed-frame parking");return 0;
 }

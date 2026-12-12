@@ -13,13 +13,16 @@
  * At most eight combined adapter/caller live spans fit; no implicit persistence.
  * This adapter retains no framebuffer pointer. The existing renderer's borrowed
  * picture is forgotten by resizer restore before the session releases memory.
- * Menu repaint/snapshots and full save/load/reset are not provided here. */
+ * Menu repaint/snapshots and full save/load are not provided here.
+ * Explicit reset is dispatched only while paused and keeps the lease. */
 int saturn_lk_begin(const struct saturn_session_request *);
 /* Menu-facing variant: packaged card descriptor selects CRC under admission.
  * image_identity must be zero; BIOS/CD/mode/cart/RTC stay explicitly selected. */
 int saturn_lk_begin_card(const struct saturn_session_request *);
 int saturn_lk_frame(uint16_t,uint16_t);
 int saturn_lk_pause(uint32_t);
+/* Paused owned session only. Reset keeps the memory lease and remains paused. */
+int saturn_lk_reset(void);
 int saturn_lk_retained(void);
 int saturn_lk_backup_dirty(void);
 int saturn_lk_backup_copy(void *,size_t);

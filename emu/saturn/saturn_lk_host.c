@@ -131,6 +131,16 @@ int saturn_lk_frame(uint16_t a,uint16_t b)
     if(rc||host.fault){host.fault=1;ayaneo_menu_audio_silence();if(!rc)rc=-3;}
     return unlock(rc);
 }
+int saturn_lk_reset(void)
+{
+    if(lock())return -2;
+    if(!host.prepared)return unlock(-1);
+    if(host.fault)return unlock(-3);
+    if(!host.paused)return unlock(-2);
+    ayaneo_menu_audio_silence();int rc=saturn_worker_reset();
+    if(rc== -3)host.fault=1;
+    return unlock(rc);
+}
 int saturn_lk_pause(uint32_t on)
 {
     if(lock())return -2;

@@ -133,6 +133,7 @@ static int operate(void *context,const struct saturn_lk_api *api,const struct sa
         case 1:return api->backup_copy(q->out,q->bytes);
         case 2:return api->backup_flush();
         case 3:return api->read32(q->address,q->out);
+        case 5:return api->reset();
         case 4: {
             int rc=api->retained()?(q->discard?api->end_discard_backup():api->end()):0;
             if(!rc&&session.finish)session.finish(session.context);
@@ -143,6 +144,8 @@ static int operate(void *context,const struct saturn_lk_api *api,const struct sa
 }
 static int run(struct operation *q)
 {session.busy=1;int rc=saturn_kpa_call(operate,q);session.busy=0;return rc;}
+int saturn_session_reset(void)
+{int rc=ready(1);if(rc)return rc;struct operation q={.kind=5};rc=run(&q);if(rc== -3)session.failed=1;return rc;}
 int saturn_session_backup_dirty(void)
 {int rc=ready(0);if(rc)return rc;struct operation q={0};return run(&q);}
 int saturn_session_backup_copy(void *out,size_t bytes)

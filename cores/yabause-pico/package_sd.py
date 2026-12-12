@@ -25,9 +25,10 @@ GUIDE = ("Saturn experimental software integration: select a game from both menu
          "No BIOS, ROM or disc images are included. Archives, CHD and exFAT are not enabled for Saturn.\n"
          "Per-game internal backup: /saves/saturn/<full media filename without extension>.bkr (64 KiB).\n"
          "Load saved refuses missing/short data; New blank overwrites that backup when changed data is saved or on exit.\n"
-         "Menu: pause/resume, controls, backup save, brightness/volume, checked exit or explicit discard.\n"
+         "Menu: pause/resume, retained BIOS reset, controls, backup save, brightness/volume, checked exit or explicit discard.\n"
          "A failed save/close stays in the game menu for retry or discard; memory is retained until successful close.\n"
-         "Manual/automatic savestates are still pending, as is reset. Backup is not a full game state.\n"
+         "Reset keeps dirty internal backup in RAM; failed reset parks frames for backup/exit recovery.\n"
+         "Manual/automatic savestates are still pending. Backup is not a full game state.\n"
          "Corresponding source and notices: /licences/yabause-pico. Hardware/performance untested.\n")
 
 

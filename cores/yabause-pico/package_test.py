@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as work:
                    check=True, capture_output=True, timeout=30)
     guide = (out/'saves/saturn/README.txt').read_text()
     assert 'both menu themes' in guide and 'BIOS selection' in guide and '512 KiB' in guide and 'No BIOS, ROM' in guide
-    assert 'ISO/BIN/CUE' in guide and 'savestates are still pending' in guide
+    assert 'ISO/BIN/CUE' in guide and 'savestates are still pending' in guide and 'retained BIOS reset' in guide
     if args.execute_arm:
         # Re-execute the exact packaged bytes using the actual owner/session,
         # FAT16/32 BIOS reset, mixed CUE and original SH-2 machine fixtures.

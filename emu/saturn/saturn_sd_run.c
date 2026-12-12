@@ -72,8 +72,8 @@ static void paint(unsigned cold)
             for(unsigned i=first;i<n&&i<first+8;i++)line(b,pitch,x,y+55+(int)(i-first)*36,
                 pico_input_row_title((int)i),pico_input_row_value((int)i),game.row==i);
         } else {
-            static const char *names[]={"Resume","Save internal backup","Controls","Brightness","Volume","Exit game","Discard backup and exit"};
-            for(unsigned i=0;i<7;i++) {
+            static const char *names[]={"Resume","Save internal backup","Controls","Brightness","Volume","Exit game","Discard backup and exit","Reset game (keeps backup)"};
+            for(unsigned i=0;i<8;i++) {
                 char value[24]="";if(i==1&&!game.backup)strcpy(value,"Off");if(i==3)snprintf(value,sizeof value,"%d%%",ayaneo_brightness_pct());
                 if(i==4)snprintf(value,sizeof value,"%d%%",ayaneo_gbc_audio_get_volume());
                 line(b,pitch,x,y+54+(int)i*42,names[i],value,game.row==i);
@@ -191,7 +191,7 @@ static void run(const gba_rom_entry *rom)
         if(g_dbg_force_close){g_dbg_force_close=0;open_menu();finish(0);}
         if(game.done)break;
         if(game.menu) {
-            unsigned n=game.controls?(unsigned)pico_input_rows():7u;
+            unsigned n=game.controls?(unsigned)pico_input_rows():8u;
             if(game.controls&&pico_input_busy())pico_input_listen();
             else {
                 if(edge&IGM_K_UP)game.row=(game.row+n-1)%n;
@@ -209,6 +209,10 @@ static void run(const gba_rom_entry *rom)
                         if(game.row==2){game.controls=1;game.row=0;pico_input_page_open();}
                         if(game.row==5)finish(0);
                         if(game.row==6)finish(1);
+                        if(game.row==7) {
+                            int reset=saturn_lk_reset();if(reset)game.fault=1;
+                            note(reset?"Reset failed; save backup and exit":"Reset complete; Resume to continue",reset);
+                        }
                     }
                     if(edge&IGM_K_B)resume();
                 }

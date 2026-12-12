@@ -12,7 +12,7 @@ static void guarded(void)
     uint32_t value;
     assert(api->retained()&&api->seed(7)==-1);
     assert(api->begin(0,0,(const void *)(uintptr_t)1)==-2);
-    assert(api->frame()==-2&&api->end()==-2&&api->end_discard_backup()==-2);
+    assert(api->frame()==-2&&api->reset()==-2&&api->end()==-2&&api->end_discard_backup()==-2);
     assert(api->backup_dirty()==-2&&api->backup_flush()==-2&&api->backup_copy(0,0)==-2);
     assert(api->read32(0,&value)==-2);
     assert(saturn_lk_get_api(1,sizeof *api)==api);
@@ -33,13 +33,14 @@ int main(void)
 {
     assert(!saturn_lk_get_api(0,sizeof *api)&&!saturn_lk_get_api(2,sizeof *api));
     assert(!saturn_lk_get_api(1,0)&&!saturn_lk_get_api(1,sizeof *api-1)&&!saturn_lk_get_api(1,sizeof *api+1));
+    assert(!saturn_lk_get_api(1,sizeof *api-sizeof api->reset));
     api=saturn_lk_get_api(1,sizeof *api);assert(api);
     assert(api->magic==SATURN_LK_MAGIC&&api->version==1&&api->size==sizeof *api);
     assert(api->pointer_bits==8*sizeof(void *)&&api->config_bytes==sizeof(struct saturn_lk_config));
     assert(api->capabilities==SATURN_LK_CAPABILITIES&&api->arena_min==64u*1024u*1024u&&api->arena_max==256u*1024u*1024u);
     assert(api->arena_alignment==32&&api->backup_bytes==65536);
     assert(api->fat_volume_bytes==sizeof(fat_vol)&&api->cd_selection_bytes==sizeof(struct saturn_fat_cd)&&api->bios_selection_bytes==sizeof(struct saturn_bios));
-    assert(api->seed&&api->begin&&api->frame&&api->end&&api->retained&&api->backup_dirty&&api->backup_copy&&api->backup_flush&&api->end_discard_backup&&api->cd_open&&api->bios_open&&api->bootstrap&&api->read32&&api->cd_read&&api->cd_audio);
+    assert(api->seed&&api->begin&&api->frame&&api->end&&api->retained&&api->backup_dirty&&api->backup_copy&&api->backup_flush&&api->end_discard_backup&&api->cd_open&&api->bios_open&&api->bootstrap&&api->read32&&api->cd_read&&api->cd_audio&&api->reset);
     void *allocation=0;size_t bytes=api->arena_min;
     assert(!posix_memalign(&allocation,32,bytes+64));uint8_t *memory=(uint8_t *)allocation+32;
     memset(allocation,0xa5,32);memset(memory+bytes,0xa5,32);
@@ -65,6 +66,7 @@ int main(void)
             .context=&s,.video=video,.audio=audio,.rtc_unix_seconds=951868799,.monotonic_us=ticks,.pad_ports=3,.digital_input=pads,
             .backup_ram=seed,.backup_bytes=api->backup_bytes,.save_backup=save,.cart_ram_mib=cart==2?4:cart,.noise_seed=0x55667788};
         assert(!api->begin(memory,bytes,&cfg)&&api->retained());
+        assert(api->reset()==-1); /* Synthetic bootstrap cannot promise BIOS reset. */
         memset(&cfg,0,sizeof cfg);memset(seed,0,api->backup_bytes);
         assert(!api->backup_copy(copy,api->backup_bytes)&&!memcmp(copy,saved,api->backup_bytes)&&!api->backup_dirty());
         assert(!api->bootstrap(0,loop,sizeof loop,0x06001000,0x06001000));

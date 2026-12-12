@@ -172,6 +172,24 @@ int saturn_engine_frame(void)
     if(!failed){saturn_rtc_frame(yabsys.IsPal!=0);saturn_ticks_frame(yabsys.IsPal!=0);}
     saturn_diagnostic_flush();busy=0;return failed?SATURN_ENGINE:0;
 }
+/* Hardware reset from the already owned BIOS. No rebind, arena recycling,
+ * quickload, stack re-seed or implicit backup publication is authorized. */
+int saturn_engine_reset(void)
+{
+    if(busy)return SATURN_BUSY;
+    if(ready())return SATURN_ENGINE;
+    if(host.bootstrap||!saturn_bios_present())return SATURN_ARGUMENT;
+    busy=1;
+    struct saturn_arena_stats before,after;saturn_arena_stats(&before);
+    uint8_t *backup=BupRam;int dirty=BupRamWritten;
+    YabauseResetNoLoad();DisableAutoFrameSkip();SpeedThrottleDisable();
+    saturn_arena_stats(&after);
+    if(after.failed||after.used!=before.used||after.live!=before.live||BupRam!=backup||BupRamWritten!=dirty||
+       saturn_bios_fault()||saturn_fat_cd_fault()||saturn_ticks_fault()||saturn_pad_fault()||saturn_backup_fault()) {
+        failed=1;SaturnOwnedDiagnostic("Saturn retained reset failed");
+    }
+    saturn_diagnostic_flush();busy=0;return failed?SATURN_ENGINE:0;
+}
 static int backup_ready(void)
 {
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);

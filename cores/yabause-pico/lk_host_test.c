@@ -9,7 +9,7 @@
 static struct saturn_session_request captured;
 static unsigned held,critical,frames,shows,sounds,flushes,pending,prepares,finishes,mode,fail_close;
 static unsigned vfp,restores,clock_samples;static uint32_t raw_tick;static uint64_t previous_time;
-static int user;
+static int user;static unsigned reset_failure;
 static uint16_t pixels[704*576];static int16_t samples[32];static uint8_t backup[65536];
 static const void *borrowed;
 volatile int g_genesis_aspect=7,g_genesis_filter=9;
@@ -18,7 +18,7 @@ void enter_critical_section(void) {assert(!critical);critical=1;}
 void exit_critical_section(void) {assert(critical);critical=0;}
 static void guarded(void)
 {
-    assert(saturn_lk_begin(0)==-2&&saturn_lk_frame(0,0)==-2&&saturn_lk_pause(1)==-2);
+    assert(saturn_lk_begin(0)==-2&&saturn_lk_frame(0,0)==-2&&saturn_lk_pause(1)==-2&&saturn_lk_reset()==-2);
     assert(saturn_lk_retained()==-2&&saturn_lk_end(1)==-2&&saturn_lk_backup_flush()==-2);
     assert(saturn_lk_backup_copy(0,0)==-2&&saturn_lk_backup_dirty()==-2&&saturn_lk_read32(0,0)==-2);
 }
@@ -53,6 +53,7 @@ int saturn_worker_begin(const struct saturn_session_request *q)
     assert(q->config.context!=&user&&q->finish&&q->live_count==6);return 0;
 }
 int saturn_worker_begin_card(const struct saturn_session_request *q) {assert(!q->image_identity);return saturn_worker_begin(q);}
+int saturn_worker_reset(void) {assert(held);guarded();return reset_failure?-3:0;}
 int saturn_worker_frame(void)
 {
     assert(held);++frames;uint16_t pads[2]={0};
@@ -94,7 +95,7 @@ int main(void)
         assert(!saturn_lk_begin(&q)&&vfp==((mode&1)?50000u:60000u));
         assert(saturn_lk_backup_copy(captured.config.context,65536)==-1&&saturn_lk_read32(0,captured.config.context)==-1);
         assert(saturn_lk_frame(0x8000,0)==-1&&!saturn_lk_pause(1));unsigned before=frames;
-        assert(saturn_lk_frame(SATURN_PAD_A,SATURN_PAD_C)==-2&&frames==before&&!saturn_lk_pause(0));
+        assert(saturn_lk_frame(SATURN_PAD_A,SATURN_PAD_C)==-2&&frames==before&&!saturn_lk_reset()&&saturn_lk_retained()&&!saturn_lk_pause(0));
         int rc=saturn_lk_frame(SATURN_PAD_A,SATURN_PAD_C);
         assert(rc==(mode>=1&&mode<=5?-3:0));
         if(rc){before=frames;assert(saturn_lk_frame(SATURN_PAD_A,SATURN_PAD_C)==-3&&frames==before);}
@@ -104,6 +105,10 @@ int main(void)
         assert(!saturn_lk_end(1)&&!saturn_lk_retained());fail_close=0;
         assert(g_genesis_aspect==7&&g_genesis_filter==9&&g_genesis_aspect_x1000==1777&&vfp==777&&!borrowed);
     }
-    assert(shows&&sounds&&restores==7&&finishes==7&&!critical);
+    mode=0;assert(!saturn_lk_begin(&q)&&saturn_lk_reset()==-2&&!saturn_lk_pause(1));
+    reset_failure=1;assert(saturn_lk_reset()==-3&&saturn_lk_retained()&&!saturn_lk_pause(0));
+    unsigned before_failed_reset=frames;assert(saturn_lk_frame(SATURN_PAD_A,SATURN_PAD_C)==-3&&frames==before_failed_reset);
+    assert(!saturn_lk_backup_flush()&&!saturn_lk_end(1)&&!saturn_lk_retained());
+    assert(shows&&sounds&&restores==8&&finishes==8&&!critical);
     puts("Saturn KPA service contract passed: RGB565/44100 Hz, bad geometry/audio parking, cached pads, GPT4 wrap, guarded callbacks, writer refusal, pause and restore-before-release");return 0;
 }

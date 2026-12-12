@@ -9,11 +9,13 @@
  * Synchronous reentry or another caller while a command runs returns -2.
  * A failed resume poisons the allocated thread/stack until a fresh boot.
  * Only this worker may call session/owner APIs once the frontend adopts it.
- * Backup operations are not full manual/automatic savestates or reset. */
+ * Backup operations are not full manual/automatic savestates. Reset is a
+ * separate owned-BIOS command and never releases common admission. */
 int saturn_worker_begin(const struct saturn_session_request *);
 int saturn_worker_begin_card(const struct saturn_session_request *);
 int saturn_worker_retained(void);
 int saturn_worker_frame(void);
+int saturn_worker_reset(void);
 int saturn_worker_backup_dirty(void);
 int saturn_worker_backup_copy(void *,size_t);
 int saturn_worker_backup_flush(void);

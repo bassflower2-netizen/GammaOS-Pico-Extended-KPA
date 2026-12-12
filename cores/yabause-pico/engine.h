@@ -86,6 +86,11 @@ int saturn_engine_cd_read(uint32_t,void *,size_t);
  * through real CS2/SCSP. Reject data tracks and lead-out before I/O. */
 int saturn_engine_cd_audio(uint32_t);
 int saturn_engine_frame(void);
+/* Owned-BIOS hardware reset: retain allocation, BIOS/CD, backup (including dirty
+ * data), RAM-cart selection and clocks. Bootstrap/faulted sessions refuse.
+ * Device/CPU work RAM resets through upstream YabauseResetNoLoad; failed reset
+ * parks frames while retaining backup/close recovery. No implicit file save. */
+int saturn_engine_reset(void);
 int saturn_engine_end(void);
 int saturn_engine_backup_dirty(void);
 int saturn_engine_backup_copy(void *,size_t);
