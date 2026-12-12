@@ -4,15 +4,15 @@
 static uint32_t word(const unsigned char *p)
 {return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static int span(const void *p,size_t n)
-{return p && n<=UINTPTR_MAX-(uintptr_t)p;}
+{return p && n<=((uintptr_t)-1)-(uintptr_t)p;}
 static int overlap(const void *p,size_t n,const void *q,size_t m)
 {return (uintptr_t)p<(uintptr_t)q+m && (uintptr_t)q<(uintptr_t)p+n;}
 static uint32_t checksum(const unsigned char *p,size_t n)
 {
-    uint32_t crc=UINT32_MAX;
+    uint32_t crc=((uint32_t)-1);
     for(size_t i=0;i<n;i++) {
         crc^=(i>=48&&i<52)?0:p[i];
-        for(unsigned j=0;j<8;j++)crc=(crc>>1)^(UINT32_C(0xedb88320)&(0u-(crc&1u)));
+        for(unsigned j=0;j<8;j++)crc=(crc>>1)^(0xedb88320u&(0u-(crc&1u)));
     }
     return ~crc;
 }

@@ -102,6 +102,14 @@ timeout 120 "${runner[@]}" "$out/saturn-flat-test" "$out/saturn-flat-NOT-FOR-FLA
 timeout 120 "${runner[@]}" "$out/saturn-fat-image-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
 # Compile the actual KPA owner, shared arbiter and LK cache helper. Only the
 # platform reservation/critical-section primitives are supplied by the fixture.
+# LK provides typedefs but no ISO limit/literal macros in its own stdint.h.
+# Isolate that exact header so host libc headers can still serve the probe.
+mkdir -p "$out/lk-limits-include"
+cp include/stdint.h "$out/lk-limits-include/stdint.h"
+"$compiler" -std=gnu99 -Wall -Wextra -Werror -fsyntax-only -DKONKR_KPA -DCORE_FILE_USER_TEST \
+  -I"$out/lk-limits-include" -Iplatform/mt6785/include \
+  cores/yabause-pico/image.c cores/yabause-pico/image_fat.c emu/saturn/saturn_kpa_owner.c emu/gba/core_file.c
+printf '%s\n' 'Saturn integrated loaders/owner/cache compile with the actual minimal LK stdint header'
 mkdir -p "$out/owner-include/kernel"
 cat > "$out/owner-include/kernel/thread.h" <<'THREAD'
 #ifndef SATURN_OWNER_TEST_THREAD_H

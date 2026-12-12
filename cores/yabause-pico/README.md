@@ -899,6 +899,17 @@ backup writes in the owned 220 MiB machine arena. Failed backup save retains
 admission and retry/end releases it. Pool-edge guards remain intact. Existing
 FAT and owner tests share original synthetic FAT helpers, without media assets.
 
+The integrated files also compile against the actual LK `include/stdint.h`,
+which supplies fixed-width typedefs but no ISO limit/literal macros. Pointer
+bounds and CRC constants use explicitly typed equivalents, preserving every
+check. A mandatory host/ARM syntax probe isolates that exact header before the
+owner fixture; a negative probe of the earlier form failed at `UINTPTR_MAX`.
+The header and all owner/platform dependencies are in corresponding source.
+The first ARM owner run also caught the legacy hand-written `memset` length
+prototype (`unsigned long` versus ARM libc `size_t`). The cache source now
+uses the platform string header instead of redeclaring it; strict warnings
+and all cache/range checks remain enabled.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is

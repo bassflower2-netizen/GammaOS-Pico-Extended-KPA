@@ -4,7 +4,7 @@
  */
 #include "core_file.h"
 
-extern void *memset(void *d, int c, unsigned long n);
+#include <string.h>
 
 /* clean the D-cache and invalidate the I-cache over the freshly written code, so the CPU fetches
  * what was just copied (single core, PL1: local maintenance to the point of unification) */
@@ -32,8 +32,8 @@ static void core_sync_code(unsigned long start, unsigned long len)
 int core_file_sync_code(void *base, uint32_t bytes)
 {
     uintptr_t start=(uintptr_t)base;
-    if (!start || !bytes || start>UINTPTR_MAX-CORE_CACHE_LINE ||
-        bytes>UINTPTR_MAX-CORE_CACHE_LINE-start) return -1;
+    if (!start || !bytes || start>((uintptr_t)-1)-CORE_CACHE_LINE ||
+        bytes>((uintptr_t)-1)-CORE_CACHE_LINE-start) return -1;
     core_sync_code((unsigned long)start,bytes);
     return 0;
 }

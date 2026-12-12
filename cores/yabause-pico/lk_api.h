@@ -6,7 +6,7 @@
 #include "fat_cd.h"
 #include "bios.h"
 #include "diagnostic.h"
-#define SATURN_LK_MAGIC UINT32_C(0x53415431)
+#define SATURN_LK_MAGIC 0x53415431u
 #define SATURN_LK_VERSION 1u
 #define SATURN_LK_PAL 1u
 #define SATURN_LK_BOOTSTRAP 2u
@@ -19,7 +19,7 @@
 #define SATURN_LK_CAP_RAM_CART (1u<<6)
 #define SATURN_LK_CAP_DIAGNOSTIC (1u<<7)
 #define SATURN_LK_CAP_BOOTSTRAP (1u<<8)
-#define SATURN_LK_CAPABILITIES UINT32_C(0x1ff)
+#define SATURN_LK_CAPABILITIES 0x1ffu
 /* Capabilities: owned BIOS, FAT CD/CDDA, digital pads, backup RAM, UTC RTC,
  * monotonic time, RAM cartridge, diagnostics and original-code bring-up.
  * No full savestate/reset or KPA worker/menu support is advertised yet. */

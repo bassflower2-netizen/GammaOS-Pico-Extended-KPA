@@ -12,7 +12,7 @@ static struct {
     struct saturn_image_fat module;
 } owned;
 static int span(const void *p,size_t n)
-{return p && n<=UINTPTR_MAX-(uintptr_t)p;}
+{return p && n<=((uintptr_t)-1)-(uintptr_t)p;}
 static int apart(const void *p,size_t n,const void *q,size_t m)
 {return (uintptr_t)p>=(uintptr_t)q+m || (uintptr_t)q>=(uintptr_t)p+n;}
 int saturn_kpa_partition(void *base,uint32_t bytes,struct saturn_kpa_memory *out)

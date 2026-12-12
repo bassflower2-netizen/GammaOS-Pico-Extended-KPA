@@ -2,7 +2,7 @@
 #include "image_fat.h"
 #include <string.h>
 static int span(const void *p,size_t n)
-{return p && n<=UINTPTR_MAX-(uintptr_t)p;}
+{return p && n<=((uintptr_t)-1)-(uintptr_t)p;}
 static int apart(const void *p,size_t n,const void *q,size_t m)
 {return (uintptr_t)p>=(uintptr_t)q+m || (uintptr_t)q>=(uintptr_t)p+n;}
 static int path_copy(char out[256],const char *p)
