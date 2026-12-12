@@ -23,6 +23,10 @@ int saturn_lk_frame(uint16_t,uint16_t);
 int saturn_lk_pause(uint32_t);
 /* Paused owned session only. Reset keeps the memory lease and remains paused. */
 int saturn_lk_reset(void);
+/* Capture-only bring-up, never a full save slot or an import. Requires a
+ * healthy paused session; remains paused and retains common admission. */
+int saturn_lk_capture_size(void);
+int saturn_lk_capture(void *,size_t);
 int saturn_lk_retained(void);
 int saturn_lk_backup_dirty(void);
 int saturn_lk_backup_copy(void *,size_t);

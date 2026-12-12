@@ -1301,8 +1301,9 @@ state or portable interchange format. The upstream CART writer records type
 without RAM-cart contents; owned RTC/ticks/pads/noise, renderer/timing details,
 media/build identity and a fully preflighted import still require integration.
 The frontend therefore offers no state-slot Save/Load or automatic snapshots.
-Capture is not yet routed through session/worker/hardware APIs. Native layouts
-and pointers must not be persisted as an allegedly reusable save file.
+Capture now runs through the serialized session/worker/paused hardware route
+below. Native layouts and pointers must not be persisted as an allegedly
+reusable save file.
 
 Host and ARM/QEMU gates exercise real native and closed production modules, plus
 the relocated flat image: repeated exports must be byte-identical; all ten
@@ -1314,32 +1315,70 @@ truncated headers/data, negative offsets, overlap, count limits and fault
 retirement. All existing allocation, reset, owner, worker, FAT and packaging
 gates remain enabled.
 
+## Serialized capture through the permanent worker
+
+`capture_size` and `capture` now pass through session -> owner -> exact core
+API. New worker commands dispatch both operations on the reused, guarded
+256-KiB Saturn thread with the existing Kick/Done protocol. No caller-thread or
+heap-stack fallback is added. Only one outstanding command is admitted;
+callbacks and concurrent callers receive busy status before dispatch. The
+worker clears its output borrow on return, including errors and short buffers.
+The shared public `SATURN_LK_CAPTURE_MAX` keeps every layer at the core's 16-MiB
+limit without changing the existing table size, config or capability mask.
+
+Session output validation excludes the whole 256-MiB owner pool (image,
+staging and machine), session BSS, live context/volume and copied extra caller
+ranges. Worker admission additionally excludes its private BSS and complete
+stack, including spans that begin outside but overlap it. Hardware admission
+also excludes its own state and requires a prepared, healthy **paused** session
+for measurement and writing alike. Capture leaves it paused and keeps common
+emulator ownership. A core capture failure parks later captures/frames while
+backup copy/flush and checked close/discard remain available. Argument errors
+such as short output leave a healthy session usable.
+
+The original generated BIOS/CD fixture now captures the actual admitted flat
+machine repeatedly in PAL/NTSC on fragmented FAT16/32, with BIOS-only, ISO and
+mixed CUE/BIN selections. It runs through direct session, real worker, hardware
+adapter and packaged-card-selected routes, including scheduler failure cases.
+Identical exports, exact dirty backup, unchanged CPU counters, input/clock/AV
+callbacks, no media reads/BIOS reload/cache sync/arena reacquire, rejected
+pool/stack/live aliases, unchanged short buffers, retained all-core exclusion
+and continued frame/reset/close behavior are mandatory. The hardware boundary
+fixture separately checks running/idle refusal, paused measurement/writing,
+reentrant exclusion and capture-failure parking with backup/close recovery.
+All fixtures retain the existing checks and timeouts on host and ARM QEMU.
+
+This completes command/lifetime routing for the capture-only bring-up format;
+it still supplies no verified import, full-state completeness, user file slots
+or automatic suspend. No new menu entry advertises Save/Load.
+
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`28710d433aa03ed05337642927bf7977d6959f55`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/28710d433aa03ed05337642927bf7977d6959f55),
-with [Extended run 49005345161](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49005345161)
-and [Neo run 49005345119](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49005345119).
-Fresh job logs verify the retained BIOS reset on host/ARM QEMU, repeated
-PAL/NTSC BIOS/CD CPU restart, exact dirty backup, no BIOS reload/save/image-cache
-or arena reacquire, guarded worker, mid-reset CD I/O parking, delivered-image
-execution and full firmware including existing cores and both menu packs.
-Firmware artifact 16631026253 has 48,039,782 bytes and SHA256
-`aed9ac8a5466ff051ee05a46122fe42b586e08350b557b91a7a4eb1483f7dcc7`.
-The independently verified ARM artifact 16629629976 has 8,356,085 bytes and SHA256
-`9573026edc5a683e7b7c0ebc48ded9b46cfb58d63e9a12e63b3e9d920af79856`;
-its production flat module has SHA256
-`7175bc69621629e83d0677a6f74197a721c70c6e6f66973443fd40cccc3cfeb8`.
-Preserve this fallback while the new capture ABI is built and packaged together.
+[`8b44b6a113c770faf241a91fa09c04562d11f9ab`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/8b44b6a113c770faf241a91fa09c04562d11f9ab),
+with [Extended run 49012138493](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49012138493)
+and [Neo run 49012138390](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/49012138390).
+Fresh job logs verify bounded native capture on host/ARM QEMU, closed production
+and relocated flat modules, all original reset/owner/worker/FAT checks,
+delivered-image execution and complete firmware including all previous cores
+and both menu themes. Firmware artifact 16632943486 was independently downloaded:
+48,050,080 bytes, SHA256
+`c9594509bf2585ab2b6b78fb24e3db9aa8a16fc1a7b3c2116f696f87e2990320`.
+Its nine Saturn files exactly match tested ARM artifact 16632184427 (8,399,810
+bytes, SHA256 `dc07d936ea29f3c87598d01157276f4163955060dc6716ec12c3b3b313fa83a8`).
+The production flat module SHA256 is
+`b8f1541f2ba7fe44c5f428bc5f575b624a3bd4e2232512f5c69932b2968ea880`.
+The 1,368 corresponding-source files and pinned vendor modes match the commit;
+the signed firmware retains all twelve prior blob cores and both menu packs.
+Preserve this fallback while the new worker/paused capture route is checked.
 
-Next: inspect capture's host/ARM QEMU and complete firmware results, then route
-capture through the serialized worker with module/stack/caller exclusions and
-paused hardware admission. Add missing owned-service/timing/RAM-cart state,
-identity-bound structural validation before mutation, and verified import.
-Only then add checked file slots; automatic suspend/resume must remain
-independent of manual slots. Hardware behavior/performance remains untested.
-Hardware tests, the consolidated download/recovery package and pausing follow
-all agreed software integration. No device flashing is added.
+Next: inspect the new capture-route host/ARM QEMU and full firmware results.
+Then add missing owned-service/timing/RAM-cart state, identity-bound structural
+validation before mutation, and verified import. Only then add checked file
+slots; automatic suspend/resume must remain independent of manual slots.
+Hardware behavior/performance remains untested. Hardware tests, the consolidated
+download/recovery package and pausing follow all agreed software integration.
+No device flashing is added.
 
 Reproduce with a complete checkout/archive of the pinned upstream tree. The host
 frontend scanner also needs zlib development headers/library (`zlib1g-dev`); the

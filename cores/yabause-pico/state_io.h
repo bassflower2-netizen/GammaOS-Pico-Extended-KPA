@@ -2,7 +2,8 @@
 #ifndef SATURN_STATE_IO_H
 #define SATURN_STATE_IO_H
 #include <stddef.h>
-#define SATURN_STATE_MAX (16u*1024u*1024u)
+#include "lk_api.h"
+#define SATURN_STATE_MAX SATURN_LK_CAPTURE_MAX
 enum { SATURN_STATE_COUNT=1,SATURN_STATE_WRITE=2,SATURN_STATE_READ=3 };
 /* One bounded, synchronous caller-owned stream. No allocation, native files
  * or fallback. Count mode requires NULL/zero; data modes require a valid span.

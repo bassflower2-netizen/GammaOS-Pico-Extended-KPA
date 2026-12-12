@@ -21,6 +21,7 @@
 #define SATURN_LK_CAP_BOOTSTRAP (1u<<8)
 #define SATURN_LK_CAP_RESET (1u<<9)
 #define SATURN_LK_CAP_CAPTURE (1u<<10)
+#define SATURN_LK_CAPTURE_MAX (16u*1024u*1024u)
 #define SATURN_LK_CAPABILITIES 0x7ffu
 /* Capabilities: owned BIOS, FAT CD/CDDA, digital pads, backup RAM, UTC RTC,
  * monotonic time, RAM cartridge, diagnostics and original-code bring-up.

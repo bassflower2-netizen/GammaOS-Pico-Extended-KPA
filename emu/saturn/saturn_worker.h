@@ -16,6 +16,10 @@ int saturn_worker_begin_card(const struct saturn_session_request *);
 int saturn_worker_retained(void);
 int saturn_worker_frame(void);
 int saturn_worker_reset(void);
+/* Same capture-only contract as session, executed on the permanent stack.
+ * Output additionally excludes worker BSS and its complete 256-KiB stack. */
+int saturn_worker_capture_size(void);
+int saturn_worker_capture(void *,size_t);
 int saturn_worker_backup_dirty(void);
 int saturn_worker_backup_copy(void *,size_t);
 int saturn_worker_backup_flush(void);

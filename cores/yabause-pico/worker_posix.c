@@ -60,7 +60,8 @@ static void *concurrent(void *context)
     (void)context;assert(!on_worker);
     assert(saturn_worker_begin((const void *)(uintptr_t)1)==-2&&saturn_worker_frame()==-2&&saturn_worker_end(1)==-2);
     assert(saturn_worker_retained()==-2&&saturn_worker_backup_dirty()==-2&&saturn_worker_backup_flush()==-2);
-    assert(saturn_worker_backup_copy(0,0)==-2&&saturn_worker_read32(0,0)==-2);return 0;
+    assert(saturn_worker_backup_copy(0,0)==-2&&saturn_worker_read32(0,0)==-2);
+    assert(saturn_worker_reset()==-2&&saturn_worker_capture_size()==-2&&saturn_worker_capture(0,0)==-2);return 0;
 }
 void saturn_test_worker_require_current(void)
 {

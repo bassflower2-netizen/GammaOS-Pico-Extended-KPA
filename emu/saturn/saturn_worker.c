@@ -3,7 +3,7 @@
 #include "../gba/emu_stack.h"
 #include <kernel/event.h>
 #include <string.h>
-enum { BEGIN=1,FRAME,RETAINED,DIRTY,COPY,FLUSH,READ32,END,BEGIN_CARD,RESET };
+enum { BEGIN=1,FRAME,RETAINED,DIRTY,COPY,FLUSH,READ32,END,BEGIN_CARD,RESET,CAPTURE_SIZE,CAPTURE };
 static int starting(int command) {return command==BEGIN||command==BEGIN_CARD;}
 static struct {
     thread_t *thread;
@@ -53,6 +53,8 @@ static int run(void *context)
             case BEGIN:rc=saturn_session_begin(&worker.launch);break;
             case BEGIN_CARD:rc=saturn_session_begin_card(&worker.launch);break;
             case RESET:rc=saturn_session_reset();break;
+            case CAPTURE_SIZE:rc=saturn_session_capture_size();break;
+            case CAPTURE:rc=saturn_session_capture(worker.out,worker.bytes);break;
             case FRAME:rc=saturn_session_frame();break;
             case RETAINED:rc=saturn_session_retained();break;
             case DIRTY:rc=saturn_session_backup_dirty();break;
@@ -80,9 +82,10 @@ static int call(int command,const struct saturn_session_request *launch,uint32_t
     int rc=-3;
     if(worker.unavailable)goto finish;
     if(command==END && argument>1){rc=-1;goto finish;}
-    if(command==COPY || command==READ32) {
+    if(command==COPY || command==READ32 || command==CAPTURE) {
         if(!outside(out,bytes) ||
-           (command==COPY&&bytes!=65536) || (command==READ32&&((uintptr_t)out&3u))) {rc=-1;goto finish;}
+           (command==COPY&&bytes!=65536) || (command==CAPTURE&&(!bytes||bytes>SATURN_LK_CAPTURE_MAX)) ||
+           (command==READ32&&((uintptr_t)out&3u))) {rc=-1;goto finish;}
     }
     if(starting(command)) {
         if(!span(launch,sizeof *launch) || (uintptr_t)launch%__alignof__(*launch) ||
@@ -120,6 +123,8 @@ int saturn_worker_begin(const struct saturn_session_request *q) {return call(BEG
 int saturn_worker_begin_card(const struct saturn_session_request *q) {return call(BEGIN_CARD,q,0,0,0);}
 int saturn_worker_retained(void) {return call(RETAINED,0,0,0,0);}
 int saturn_worker_reset(void) {return call(RESET,0,0,0,0);}
+int saturn_worker_capture_size(void) {return call(CAPTURE_SIZE,0,0,0,0);}
+int saturn_worker_capture(void *p,size_t n) {return call(CAPTURE,0,0,p,n);}
 int saturn_worker_frame(void) {return call(FRAME,0,0,0,0);}
 int saturn_worker_backup_dirty(void) {return call(DIRTY,0,0,0,0);}
 int saturn_worker_backup_copy(void *p,size_t n) {return call(COPY,0,0,p,n);}

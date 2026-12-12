@@ -34,6 +34,13 @@ int saturn_session_begin_card(const struct saturn_session_request *);
 int saturn_session_retained(void);
 int saturn_session_frame(void);
 int saturn_session_reset(void);
+/* Native component capture only; not a restorable whole-machine state. Returns
+ * byte count or negative status. Valid output allocation (at most capture max)
+ * stays outside the whole owner pool and all live caller/session metadata.
+ * Borrow ends synchronously on return. A core failure parks future capture and
+ * frames; backup copy/flush and checked close remain available. */
+int saturn_session_capture_size(void);
+int saturn_session_capture(void *,size_t);
 int saturn_session_backup_dirty(void);
 int saturn_session_backup_copy(void *,size_t);
 int saturn_session_backup_flush(void);

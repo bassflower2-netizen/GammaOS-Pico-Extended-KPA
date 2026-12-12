@@ -141,6 +141,19 @@ int saturn_lk_reset(void)
     if(rc== -3)host.fault=1;
     return unlock(rc);
 }
+static int capture(void *out,size_t bytes,unsigned measure)
+{
+    if(lock())return -2;
+    if(!host.prepared)return unlock(-1);
+    if(host.fault)return unlock(-3);
+    if(!host.paused)return unlock(-2);
+    if(!measure&&(!bytes||bytes>SATURN_LK_CAPTURE_MAX||!outside(out,bytes)))return unlock(-1);
+    int rc=measure?saturn_worker_capture_size():saturn_worker_capture(out,bytes);
+    if(rc== -3)host.fault=1;
+    return unlock(rc);
+}
+int saturn_lk_capture_size(void) {return capture(0,0,1);}
+int saturn_lk_capture(void *out,size_t bytes) {return capture(out,bytes,0);}
 int saturn_lk_pause(uint32_t on)
 {
     if(lock())return -2;
