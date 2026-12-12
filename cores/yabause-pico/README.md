@@ -1138,7 +1138,7 @@ thread-create retry and poisoned-resume scenarios. The original direct session,
 worker, owner, mapper, 760 partial-init-failure and package gates remain required.
 ARM packaging re-executes the hardware adapter on the image extracted from the
 SD template. Full firmware must compile the new hardware adapter object as well
-as the worker. Corresponding source now includes 1,333 files: all 1,226 pinned
+as the worker. At that stage corresponding source included 1,333 files: all 1,226 pinned
 upstream files, the adapters/tests and actual KPA declarations/build sources.
 
 ## Descriptor-selected SD launch over the owned worker
@@ -1174,40 +1174,86 @@ cases assert no executable/cache writes and unchanged complete disk contents.
 ARM package verification executes the card-selected hardware path with the
 exact `saturn.json` and `saturn.img` extracted from the delivered SD template.
 
-This completes the descriptor-to-machine launch boundary, not the Saturn menu.
-Next wire scanner/both themes and an explicit BIOS/mode/media selection to
-`saturn_lk_begin_card`; then add paced input/frame/menu handling, backup
-publication, reset and separate manual/automatic states. No Saturn game entry
-or implicit BIOS choice is exposed yet. Hardware remains untested.
+## Saturn scanner, both menu themes and selected SD session
+
+`GBA_CONSOLE_SATURN` is appended without changing any prior system ID. Only KPA
+lists direct unarchived ISO/BIN/CUE children of `/roms/saturn`; aliases, nested
+folders, archives, oversized CUE files and exFAT are excluded. The selected file
+is recovered by unique cluster/size/extent identity and reopened before use, so
+the menu's shortened display name cannot pick a different long file. Both
+Current and Classic arrays, order, names, logos and generated resources include
+Saturn, and both cold/return launch sites dispatch to `saturn_sd_session`.
+Procedural original Saturn artwork accompanies both generated menu packs.
+
+The explicit prelaunch page lists up to sixteen owned, exactly 512-KiB `.bin`
+BIOS files from `/bios`; Start requires a selection. The player chooses PAL/NTSC,
+no/1/4-MiB RAM cartridge and backup Off/Load saved/New blank. Missing/short saved
+backup refuses startup; formatting is never an implicit read-error fallback.
+The current configured UTC clock and a nonzero stack seed accompany those
+choices to `saturn_lk_begin_card`. Frames and all core calls stay on the owned
+worker; the frontend never executes a core frame inline or obtains extra pool
+memory. Rational GPT4 deadlines cap frame rate at 50/60 Hz and handle wrap/slow
+frames without a catch-up burst, alongside the matching display VFP.
+
+The Saturn input namespace supplies the six face buttons, Start, D-pad and L/R
+without unsupported rewind/save/reset jobs. Default physical A/B/Y/X are Saturn
+A/B/X/Y; R2/L2 are C/Z. Controls can rebind these through the existing map system.
+The in-game menu pauses before drawing; it offers resume, controls, backup save,
+brightness/volume, normal exit and explicit discard. Failed frames park resume;
+failed save/close retains the lease and menu for retry or discard. Power-off is
+requested only after successful close, with the same failure behavior.
+
+Internal backup is independent of future manual/automatic savestates. Its path
+uses the full selected media stem, not the shortened list label:
+`/saves/saturn/<stem>.bkr`. Publication flushes the card writer, writes exactly
+64 KiB and reads it back before the core can clear its dirty flag. New blank is
+an explicit overwrite choice; Off does not authorize an implicit discard. The
+owner also excludes a pool-aliased FAT writer callback before any I/O. No BIOS
+or game file is written. FAT writes are not a transactional/power-loss-proof
+filesystem operation; retained dirty RAM supports write/close retry while on.
+
+Mandatory host tests execute the real scanner and FAT16/32 selected-path logic
+on both KPA and non-KPA profiles. The actual frontend state machine runs with
+real FAT readers/writers on host and ARM QEMU, with deterministic hardware
+services checking explicit options, pad conversion, timer wrap, pause/controls,
+backup readback, dirty-close/discard, failed start, power cleanup and unchanged
+media. Existing actual core/worker/descriptor tests and all prior core/input/menu
+gates remain. The full LK build must compile the new runner/path objects and
+verify Saturn assets in both packs. Corresponding source contains 1,365
+files including all 1,226 pinned engine files and the new UI/build/test sources.
+
+This is an experimental software-connected Saturn frontend, not a hardware
+performance or compatibility result. Reset and full manual/automatic savestates
+remain pending. Next verify native/ARM/frontend/firmware CI, then implement a
+checked retained reset before full states and separate suspend/resume storage.
 
 ## Checked fallback and next executable integration
 
 The fully green fallback is
-[`dfe25fe3beb0a97da830197ab393cd51336ddfe8`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/dfe25fe3beb0a97da830197ab393cd51336ddfe8),
-with [Extended run 48976615389](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48976615389)
-and [Neo run 48976615396](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48976615396).
+[`06acdb83d78d96b26d322af6851f3ffe8e182bf6`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/06acdb83d78d96b26d322af6851f3ffe8e182bf6),
+with [Extended run 48993449729](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48993449729)
+and [Neo run 48993449704](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/48993449704).
 Fresh job logs verify actual RGB565/44100-Hz hardware-service binding through
 the guarded worker on host/ARM QEMU, malformed AV parking, GPT4 wrap, pause and
 restore-before-release, scheduler faults, packaged-image execution and full
-firmware including the new host object, existing cores and both menu packs. Firmware artifact 16617844597 has 47,738,174 bytes and SHA256
-`f6513d5a6f43c44808c0acd117999b1a0da286a34a82e4cd51fde51436885e50`.
-The independently verified ARM artifact 16617329876 has 7,578,419 bytes and SHA256
-`8d73a21bd40c90dbfbe21ed837dd10eafb5b2775e80e680b4342e4fbdf5cbb6d`;
+firmware including the new host object, existing cores and both menu packs. Firmware artifact 16624922762 has 47,749,991 bytes and SHA256
+`5f8cc61c0f102bb43cebf2757c645d9763813fb4a73e93e03484252e026a556c`.
+GitHub reports ARM artifact 16624681638 at 8,146,709 bytes and SHA256
+`566f10ade5c8406653249607343663ade4016b7af0fe785d3eaf30af0ba798c7`;
 its production flat module has SHA256
 `d2135a9164cbe6842b4b87dee530ab41124f9c3ce1481d6b3dc29c76c01cdf4a`
-and build CRC `05f63ae8`. Preserve this fallback during fresh descriptor-selected-launch CI.
+and build CRC `05f63ae8`. Preserve this fallback during fresh scanner/menu/frontend CI.
 
-Next: inspect descriptor-selected ARM/QEMU and full firmware results, then connect
-the scanner and both menu themes to an explicit Saturn prelaunch selection
-(image identity, owned BIOS, ISO/BIN/CUE, PAL/NTSC and optional RAM cartridge).
-Route paced frames and mapped buttons through `saturn_lk_*`, add menu repaint
-and dirty-backup publication, then implement reset and separate manual/automatic
-states. These are separate remaining integration steps. Saturn is not yet a
-playable KPA menu system. Hardware behavior/performance remains untested.
-Hardware tests, the consolidated download/recovery package and pausing follow
-all agreed software integration. No device flashing is added.
+Next: inspect the new frontend's host/ARM QEMU and complete firmware results,
+including the original input sanitizer and both generated menu packs. Then
+implement checked retained reset and full save/load; automatic suspend/resume
+must remain independent of manual slots. Hardware behavior/performance remains
+untested. Hardware tests, the consolidated download/recovery package and pausing
+follow all agreed software integration. No device flashing is added.
 
-Reproduce with a complete checkout/archive of the pinned upstream tree:
+Reproduce with a complete checkout/archive of the pinned upstream tree. The host
+frontend scanner also needs zlib development headers/library (`zlib1g-dev`); the
+ARM lifecycle uses the existing cross GCC/libubsan/libatomic and QEMU toolchain:
 
 ```sh
 # Includes production/flat/FAT, mapper/boot, direct session and guarded worker:

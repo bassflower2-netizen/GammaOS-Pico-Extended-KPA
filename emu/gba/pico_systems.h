@@ -18,6 +18,7 @@ enum {
 	GBA_CONSOLE_PCECD   = 11,  /* /roms/pcecd *.cue - streamed CD */
 	GBA_CONSOLE_NEO     = 12,  /* KPA: /roms/neo *.neo - Geolith, MVS/AES */
 	GBA_CONSOLE_PS1     = 13,  /* KPA: /roms/ps1 unarchived EXE/ISO/CUE - PCSX */
+	GBA_CONSOLE_SATURN  = 14,  /* KPA: /roms/saturn direct ISO/BIN/CUE */
 	GBA_CONSOLE_COUNT
 };
 

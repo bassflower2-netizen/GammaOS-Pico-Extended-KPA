@@ -245,6 +245,15 @@ static const struct pi_job k_neo[] = {
     { "restart", "Reset Game", J_HOT, PH_RESTART, NB }, { "menu", "Open the menu", J_HOT, PH_MENU, NB },
 };
 /* Digital PS1 controller. Every shoulder is a game button, no FF/RW. */
+/* Saturn six-button pad: C/Z use R2/L2; all shoulders are game buttons. */
+static const struct pi_job k_saturn[] = {
+    { "a", "A", J_IN, PJ_B, PB_A }, { "b", "B", J_IN, PJ_A, PB_B },
+    { "c", "C", J_IN, PJ_R2, PB_R2 }, { "x", "X", J_IN, PJ_Y, PB_Y },
+    { "y", "Y", J_IN, PJ_X, PB_X }, { "z", "Z", J_IN, PJ_L2, PB_L2 },
+    { "l", "L", J_IN, PJ_L, PB_L }, { "r", "R", J_IN, PJ_R, PB_R },
+    { "start", "Start", J_IN, PJ_START, PB_START }, DPAD,
+    { "menu", "Open the menu", J_HOT, PH_MENU, NB },
+};
 static const struct pi_job k_ps1[] = {
     { "circle", "Circle", J_IN, PJ_A, PB_A }, { "cross", "Cross", J_IN, PJ_B, PB_B },
     { "triangle", "Triangle", J_IN, PJ_X, PB_X }, { "square", "Square", J_IN, PJ_Y, PB_Y },
@@ -329,6 +338,7 @@ static const char *sys_tok(int system)
 	case GBA_CONSOLE_PCECD: return "pcecd";
 	case GBA_CONSOLE_NEO: return "neo";
 	case GBA_CONSOLE_PS1: return "ps1";
+	case GBA_CONSOLE_SATURN: return "saturn";
 	default: return 0;
 	}
 }
@@ -344,6 +354,7 @@ static void jobs_of(int system, const struct pi_job **job, int *nj)
 	case GBA_CONSOLE_LYNX: USE(k_lynx); break;
 	case GBA_CONSOLE_NEO: USE(k_neo); break;
 	case GBA_CONSOLE_PS1: USE(k_ps1); break;
+	case GBA_CONSOLE_SATURN: USE(k_saturn); break;
 	case GBA_CONSOLE_PCECD:
 	case GBA_CONSOLE_PCE: USE(k_pce); break;
 	default: USE(k_gba); break;

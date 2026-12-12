@@ -315,6 +315,9 @@ int main(int argc,char **argv)
         fat_read_fn reader=volume.rd;volume.rd=(fat_read_fn)pool;
         assert(saturn_session_begin(&q)==-1&&medium.disk.reads==reads&&sink.prepares==prepared);
         volume.rd=reader;released();
+        fat_write_fn writer=volume.wr;volume.wr=(fat_write_fn)pool;
+        assert(saturn_session_begin(&q)==-1&&medium.disk.reads==reads&&sink.prepares==prepared);
+        volume.wr=writer;released();
         sink.fail_prepare=1;assert(saturn_session_begin(&q)==-5&&medium.disk.reads==reads);sink.fail_prepare=0;released();
         unsigned videos=sink.videos;bad=q;bad.bios_path="/bios/short.bin";assert(saturn_session_begin(&bad)==-3&&sink.videos==videos);released();
         bad=q;bad.media_path="/roms/saturn/missing.iso";assert(saturn_session_begin(&bad)==-5&&sink.videos==videos);released();

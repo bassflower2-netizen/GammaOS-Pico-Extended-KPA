@@ -17,15 +17,18 @@ ELF = 'saturn-production-NOT-FOR-FLASHING.so'
 SOURCE = 'corresponding-source-NOT-FOR-FLASHING.tar.gz'
 MAX_IMAGE = 16 * 1024 * 1024
 MAX_SOURCE = 64 * 1024 * 1024
-GUIDE = ("Saturn software integration in progress; no menu launch is enabled yet.\n"
-         "The ARM module is /cores/saturn.img; /cores/saturn.json identifies this exact build.\n"
-         "The selected launch checks saturn.json before executing its matching saturn.img.\n"
-         "Supply your own exactly 512 KiB BIOS as an explicitly selected /bios/*.bin.\n"
+GUIDE = ("Saturn experimental software integration: select a game from both menu themes.\n"
+         "The ARM module is /cores/saturn.img; /cores/saturn.json selects this exact build.\n"
+         "Launch options require explicit BIOS selection: your own exactly 512 KiB /bios/*.bin (up to 16).\n"
+         "Choose PAL/NTSC, optional 1/4 MiB RAM cartridge and internal backup Off/Load saved/New blank.\n"
          "Unarchived ISO/BIN/CUE files belong directly in /roms/saturn; CUE tracks stay beside the CUE.\n"
-         "No BIOS, ROM or disc images are included. Archives and CHD are not enabled.\n"
-         "The owned worker and KPA video/audio/input services pass host and ARM QEMU tests. Menu, reset and\n"
-         "manual/automatic savestates are still pending; this package does not enable them.\n"
-         "Corresponding source and notices: /licences/yabause-pico. Hardware untested.\n")
+         "No BIOS, ROM or disc images are included. Archives, CHD and exFAT are not enabled for Saturn.\n"
+         "Per-game internal backup: /saves/saturn/<full media filename without extension>.bkr (64 KiB).\n"
+         "Load saved refuses missing/short data; New blank overwrites that backup when changed data is saved or on exit.\n"
+         "Menu: pause/resume, controls, backup save, brightness/volume, checked exit or explicit discard.\n"
+         "A failed save/close stays in the game menu for retry or discard; memory is retained until successful close.\n"
+         "Manual/automatic savestates are still pending, as is reset. Backup is not a full game state.\n"
+         "Corresponding source and notices: /licences/yabause-pico. Hardware/performance untested.\n")
 
 
 def require(ok, message):

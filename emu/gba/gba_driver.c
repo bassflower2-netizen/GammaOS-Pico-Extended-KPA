@@ -2480,6 +2480,7 @@ const char *gba_state_dir_of(int system)
 	/* Native Neo state files are hashed and mode-separated below this root.
 	 * Never offer a same-named Genesis state as a Neo suspend point. */
 	case GBA_CONSOLE_NEO: return "/states/neo";
+	case GBA_CONSOLE_SATURN: return "/states/saturn"; /* full states not enabled */
 	case GBA_CONSOLE_PS1: return "/states/ps1"; /* external PS1 states not enabled */
 	default: return "/states/genesis";   /* Mega Drive, Master System, Game Gear, SG-1000 */
 	}
@@ -3744,6 +3745,12 @@ static int emu_thread(void *arg)
 						continue;
 					}
 #ifdef KONKR_KPA
+					if (s_roms[sel].type == GBA_CONSOLE_SATURN) {
+						extern void saturn_sd_session(fat_vol *,const gba_rom_entry *);
+						saturn_sd_session(&s_sd_vol, &s_roms[sel]);
+						s_gpsp_dirty = 1;
+						continue;
+					}
 					if (s_roms[sel].type == GBA_CONSOLE_PS1) {
 						ps1_sd_session(&s_sd_vol, &s_roms[sel]);
 						s_gpsp_dirty = 1;
@@ -4240,7 +4247,13 @@ static int emu_thread(void *arg)
 							continue;
 						}
 #ifdef KONKR_KPA
-						if (s_roms[sel].type == GBA_CONSOLE_PS1) {
+						if (s_roms[sel].type == GBA_CONSOLE_SATURN) {
+						extern void saturn_sd_session(fat_vol *,const gba_rom_entry *);
+						saturn_sd_session(&s_sd_vol, &s_roms[sel]);
+						s_gpsp_dirty = 1;
+						continue;
+					}
+					if (s_roms[sel].type == GBA_CONSOLE_PS1) {
 							ps1_sd_session(&s_sd_vol, &s_roms[sel]);
 							s_gpsp_dirty = 1;
 							continue;

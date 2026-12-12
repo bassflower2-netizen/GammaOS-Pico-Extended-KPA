@@ -336,6 +336,14 @@ int main(int argc, char **argv)
 	CHECK(pico_input_pad() == ((1u << PJ_UP) | (1u << PJ_LEFT)), "Neo Geo diagonal");
 	s_lines = B(PB_L2) | B(PB_R2);
 	CHECK(!pico_input_pad() && !pico_input_hot_down(PH_FF) && !pico_input_hot_down(PH_RW), "Neo Geo unsupported FF/RW");
+    pico_input_game(&vol, GBA_CONSOLE_SATURN, "Saturn test.cue", &s_igm, -1);
+    s_lines=0;pico_input_pad();
+    s_lines=B(PB_A)|B(PB_B)|B(PB_X)|B(PB_Y)|B(PB_L2)|B(PB_R2);
+    CHECK(pico_input_pad()==(J(PJ_B)|J(PJ_A)|J(PJ_X)|J(PJ_Y)|J(PJ_L2)|J(PJ_R2)), "Saturn six face buttons");
+    s_lines=B(PB_L)|B(PB_R)|B(PB_START)|B(PB_UP)|B(PB_LEFT);
+    CHECK(pico_input_pad()==(J(PJ_L)|J(PJ_R)|J(PJ_START)|J(PJ_UP)|J(PJ_LEFT)), "Saturn shoulders/start/directions");
+    CHECK(!pico_input_hot_down(PH_FF)&&!pico_input_hot_down(PH_RW), "Saturn unsupported hotkeys");
+    CHECK(row_of("C")>=0&&row_of("Z")>=0&&row_of("Save state")<0&&row_of("Reset Game")<0, "Saturn controls rows");
     pico_input_game(&vol, GBA_CONSOLE_PS1, "Input test.cue", &s_igm, -1);
     s_lines = 0; pico_input_pad();
     s_lines = B(PB_A) | B(PB_B) | B(PB_X) | B(PB_Y);

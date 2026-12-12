@@ -484,6 +484,7 @@ def main():
                     help="PNG registered as resource 'logo_gg' (Game Gear card badge)")
     ap.add_argument("--logo-sg", dest="logo_sg", default=None,
                     help="PNG registered as resource 'logo_sg' (SG-1000 card badge)")
+    ap.add_argument("--logo-saturn", help="Saturn logo")
     ap.add_argument("--logo-ps1", help="PS1 logo")
     ap.add_argument("--logo-neo", default=None, help="PNG registered as logo_neo")
     ap.add_argument("--logo-pce", default=None, help="PNG registered as logo_pce")
@@ -947,7 +948,7 @@ def main():
                       ("logo_gba", args.logo_gba), ("logo_snes", args.logo_snes),
                       ("logo_genesis", args.logo_genesis), ("logo_sms", args.logo_sms),
                       ("logo_gg", args.logo_gg), ("logo_sg", args.logo_sg),
-                      ("logo_nes", args.logo_nes), ("logo_lynx", args.logo_lynx), ("logo_pce", args.logo_pce), ("logo_pcecd", args.logo_pce), ("logo_neo", args.logo_neo), ("logo_ps1", args.logo_ps1)):
+                      ("logo_nes", args.logo_nes), ("logo_lynx", args.logo_lynx), ("logo_pce", args.logo_pce), ("logo_pcecd", args.logo_pce), ("logo_neo", args.logo_neo), ("logo_ps1", args.logo_ps1), ("logo_saturn", args.logo_saturn)):
         if path:
             lidx = add_image(path, tile=False)
             if lidx is not None:

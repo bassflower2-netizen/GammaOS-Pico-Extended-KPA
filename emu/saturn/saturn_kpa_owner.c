@@ -130,7 +130,8 @@ static int load(fat_vol *volume,uint32_t identity,unsigned from_card,const struc
     if(saturn_kpa_partition(base,capacity,&owned.memory) ||
        !apart(base,capacity,&owned,sizeof owned) || !apart(base,capacity,volume,sizeof *volume) ||
        (volume->ctx && (!span(volume->ctx,1) || !apart(base,capacity,volume->ctx,1))) ||
-       (volume->rd && !apart(base,capacity,(const void *)(uintptr_t)volume->rd,1)))goto fail;
+       (volume->rd && !apart(base,capacity,(const void *)(uintptr_t)volume->rd,1)) ||
+       (volume->wr && !apart(base,capacity,(const void *)(uintptr_t)volume->wr,1)))goto fail;
     if(count && !apart(base,capacity,live,count*sizeof *live))goto fail;
     for(uint32_t i=0;i<count;i++)
         if(!live[i].bytes || !span(live[i].base,live[i].bytes) || !apart(base,capacity,live[i].base,live[i].bytes))goto fail;

@@ -18,7 +18,7 @@ for i in range(count):
     assert offset + size <= len(raw)
     entries[name] = (kind, width, height, size)
 for name in ("hw_neo", "logo_neo", "slogo_neo", "llogo_neo", "alogo_neo",
-             "hw_ps1", "logo_ps1", "slogo_ps1", "llogo_ps1", "alogo_ps1", "ic_system"):
+             "hw_ps1", "logo_ps1", "slogo_ps1", "llogo_ps1", "alogo_ps1", "hw_saturn", "logo_saturn", "slogo_saturn", "llogo_saturn", "alogo_saturn", "ic_system"):
     kind, width, height, size = entries[name]
     assert kind in (1, 2) and width and height and size
 
@@ -32,10 +32,10 @@ for i in range(resource_count):
     if not hash_value:
         continue
     name = classic[name_offset:classic.index(0, name_offset)].decode()
-    if name in ("logo_neo", "logo_ps1"):
+    if name in ("logo_neo", "logo_ps1", "logo_saturn"):
         assert kind == 2 and index < image_count
         width, height = struct.unpack_from("<HH", classic, image_offset + 12 * index)
         assert width and height
         found.add(name)
-assert found == {"logo_neo", "logo_ps1"}
-print("Neo Geo and PS1 resources present in both generated menu packs")
+assert found == {"logo_neo", "logo_ps1", "logo_saturn"}
+print("Neo Geo, PS1 and Saturn resources present in both generated menu packs")

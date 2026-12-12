@@ -689,7 +689,7 @@ static struct {
 
 static void art_load(void)
 {
-	static const char *sys[NSYS] = { "gb", "gbc", "gba", "snes", "genesis", "sms", "gg", "sg", "nes", "lynx", "pce", "pcecd", "neo", "ps1" };
+	static const char *sys[NSYS] = { "gb", "gbc", "gba", "snes", "genesis", "sms", "gg", "sg", "nes", "lynx", "pce", "pcecd", "neo", "ps1", "saturn" };
 	static const char *rail[3] = { "games", "resume", "settings" };
 	static const char *setic[SET_N] = { "sun", "sound", "bfi", "display", "colour", "bios", "rsm", "power",
 					    "bios", "display", "mute", "rsm", "rsm", "rsm", "language", "clock",
@@ -742,7 +742,7 @@ static void art_load(void)
 enum { TAB_GAMES, TAB_RESUME, TAB_SETTINGS, TAB_LINK, TAB_NET };
 #define NTABS (PICO_LINK ? 5 : 3)        /* the Link and Network tabs only where there is Bluetooth and Wi-Fi */
 static const char *s_sysname[NSYS] = { "Game Boy", "Game Boy Color", "Game Boy Advance", "Super Nintendo",
-					"Mega Drive / Genesis", "Master System", "Game Gear", "SG-1000", "NES", "Atari Lynx", "PC Engine", "PC Engine CD", "Neo Geo", "PlayStation" };
+					"Mega Drive / Genesis", "Master System", "Game Gear", "SG-1000", "NES", "Atari Lynx", "PC Engine", "PC Engine CD", "Neo Geo", "PlayStation", "Sega Saturn" };
 
 static struct {
 	int ready;                        /* the state below survives from one menu run to the next */
@@ -807,7 +807,7 @@ static int roster_build(void)
 		/* the systems in the carousel's order: Nintendo's by age, then Sega's (the NES's type number
 		 * came last, so the order is a table rather than the numbers) */
 		static const unsigned char k_order[NSYS] = { GBA_CONSOLE_GB, GBA_CONSOLE_GBC, GBA_CONSOLE_GBA,
-			GBA_CONSOLE_NES, GBA_CONSOLE_SNES, GBA_CONSOLE_GENESIS, GBA_CONSOLE_SMS, GBA_CONSOLE_GG, GBA_CONSOLE_SG, GBA_CONSOLE_LYNX, GBA_CONSOLE_PCE, GBA_CONSOLE_PCECD, GBA_CONSOLE_NEO, GBA_CONSOLE_PS1 };
+			GBA_CONSOLE_NES, GBA_CONSOLE_SNES, GBA_CONSOLE_GENESIS, GBA_CONSOLE_SMS, GBA_CONSOLE_GG, GBA_CONSOLE_SG, GBA_CONSOLE_LYNX, GBA_CONSOLE_PCE, GBA_CONSOLE_PCECD, GBA_CONSOLE_NEO, GBA_CONSOLE_PS1, GBA_CONSOLE_SATURN };
 		int n = 0;
 		t = k_order[o];
 		for (i = 0; i < s_nrom; i++)
@@ -1634,7 +1634,7 @@ static const char *const k_kb[4] = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ'&-.", "
 #define KB_ROWS 5                      /* four of keys, and Space / Delete / Clear */
 enum { KB_SPACE, KB_DEL, KB_CLEAR };
 static int kb_special(int c) { return c < 4 ? KB_SPACE : c < 7 ? KB_DEL : KB_CLEAR; }
-static const char *const k_short[NSYS] = { "GB", "GBC", "GBA", "SNES", "MD", "SMS", "GG", "SG", "NES", "LYNX", "PCE", "PCE CD", "NEO", "PS1" };
+static const char *const k_short[NSYS] = { "GB", "GBC", "GBA", "SNES", "MD", "SMS", "GG", "SG", "NES", "LYNX", "PCE", "PCE CD", "NEO", "PS1", "SATURN" };
 
 static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 /* where word w (n letters, lower case) is in name s, without case: -1 none, else 0 at the start,

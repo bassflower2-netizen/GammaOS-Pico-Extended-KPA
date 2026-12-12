@@ -60,7 +60,7 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(['sha256sum', '-c', 'licences/yabause-pico/SHA256SUMS'], cwd=out,
                    check=True, capture_output=True, timeout=30)
     guide = (out/'saves/saturn/README.txt').read_text()
-    assert 'no menu launch' in guide and '512 KiB' in guide and 'No BIOS, ROM' in guide
+    assert 'both menu themes' in guide and 'BIOS selection' in guide and '512 KiB' in guide and 'No BIOS, ROM' in guide
     assert 'ISO/BIN/CUE' in guide and 'savestates are still pending' in guide
     if args.execute_arm:
         # Re-execute the exact packaged bytes using the actual owner/session,
