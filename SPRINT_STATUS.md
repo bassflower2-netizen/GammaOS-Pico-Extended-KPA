@@ -2,9 +2,9 @@
 
 | Paket | Status | Nachweis / Bemerkung |
 |---|---|---|
-| P0 Vorprüfung/Checkout | IN ARBEIT | Clone/Branch verifiziert; Workflow-Filter uncommittet; Fortschrittsdateien angelegt. Baseline-CI ausstehend. |
-| P1 Saturn-Zustand auditieren | IN ARBEIT | `engine.c` gelesen; Rest-Audit + STATE_COVERAGE.md offen. |
-| P2 Geprüftes Restore / Replay | OPEN | Kein Import/Restore vorhanden. |
+| P0 Vorprüfung/Checkout | PASS | Clone `C:\GB\GammaOSPicoWork`, Branch `work/glimmer-completion`; Workflow-Filter erweitert (Commit `36e2d36`); Baseline-CI grün: Runs 52314089786 + 52314089930. |
+| P1 Saturn-Zustand auditieren | PASS (Audit) | `STATE_COVERAGE.md` aus echtem Code abgeleitet; offene Detail-Punkte für P2 dort festgehalten. Keine Implementierung in P1. |
+| P2 Geprüftes Restore / Replay | IN ARBEIT | Kein Import/Restore vorhanden; Design aus Audit abzuleiten, dann Implementierung + Replay-/Reopen-Tests (Host + ARM/QEMU). |
 | P3 Worker-/ABI-/Dateiintegration | OPEN | |
 | P4 Manuelle Speicherplätze 0..9 | OPEN | |
 | P5 Automatisches Suspend/Resume | OPEN | |
