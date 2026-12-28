@@ -1,0 +1,18 @@
+{
+  "template_only": true,
+  "source_sha": null,
+  "target_device": "KONKR Pocket Advance (KPA)",
+  "status": "NOT_DELIVERED",
+  "packages": [],
+  "runs": [],
+  "criteria_A_to_H": {
+    "A": "PENDING",
+    "B": "PENDING",
+    "C": "PENDING",
+    "D": "PENDING",
+    "E": "PENDING",
+    "F": "PENDING",
+    "G": "PENDING",
+    "H": "PENDING"
+  }
+}

@@ -2,7 +2,7 @@ name: Extended KPA integration build
 on:
   workflow_dispatch:
   push:
-    branches: [extended/lynx]
+    branches: [extended/lynx, work/glimmer-completion]
     paths:
       - '.github/workflows/extended-kpa.yml'
       - '.github/workflows/geolith-pico.yml'

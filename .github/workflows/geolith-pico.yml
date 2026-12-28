@@ -8,7 +8,7 @@ on:
         type: boolean
         required: true
   push:
-    branches: [extended/lynx]
+    branches: [extended/lynx, work/glimmer-completion]
     paths:
       - 'cores/geolith-pico/**'
       - 'cores/yabause-pico/**'
