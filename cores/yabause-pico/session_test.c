@@ -119,7 +119,7 @@ static void capture_session(void *pool,uint8_t *copy,const uint8_t *expected,uin
 #endif
     assert(saturn_session_capture(out+1,(size_t)count)==count);
     assert(saturn_session_capture_size()==count&&saturn_session_capture(again,(size_t)count)==count);
-    assert(!memcmp(out+1,again,(size_t)count)&&!memcmp(out+1,"SATCAP03",8));
+    assert(!memcmp(out+1,again,(size_t)count)&&!memcmp(out+1,"SATCAP04",8));
     cart_capture(out+1,(size_t)count,mib);
     /* Four frames (one before reset and one after each retained reset) have
      * elapsed. Reset retains the owned clock; capture itself must not tick. */

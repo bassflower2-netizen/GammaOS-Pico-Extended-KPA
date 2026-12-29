@@ -16,7 +16,7 @@ static const uint8_t *service_chunk(const uint8_t *p,size_t bytes,const char *id
 static void service_capture(const uint8_t *p,size_t bytes,uint64_t rtc,uint32_t fraction,
                             uint64_t ticks,uint32_t tick_fraction,unsigned external,unsigned ports,unsigned native_pads)
 {
-    assert(!memcmp(p,"SATCAP03",8)&&capture_word(p+8)==3);
+    assert(!memcmp(p,"SATCAP04",8)&&capture_word(p+8)==4);
     const uint8_t *d=service_chunk(p,bytes,"ORTC",12);assert(capture_wide(d)==rtc&&capture_word(d+8)==fraction);
     d=service_chunk(p,bytes,"OTIM",20);assert(capture_wide(d)==ticks&&capture_word(d+8)==tick_fraction);
     assert(capture_word(d+12)==external&&capture_word(d+16)==external);

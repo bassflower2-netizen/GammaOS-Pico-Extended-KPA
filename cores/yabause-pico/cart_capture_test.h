@@ -26,7 +26,7 @@ static uint32_t capture_word(const uint8_t *p) {uint32_t n;memcpy(&n,p,4);return
  * memory is capture-only; this is not a loader or a portable save format. */
 static void cart_capture(const uint8_t *p,size_t bytes,unsigned mib)
 {
-    assert(bytes>=16&&!memcmp(p,"SATCAP03",8)&&capture_word(p+8)==3);
+    assert(bytes>=16&&!memcmp(p,"SATCAP04",8)&&capture_word(p+8)==4);
     assert(capture_word(p+12)==sizeof(void *)*8u&&(mib==0||mib==1||mib==4));
     size_t cursor=16;unsigned found=0;
     while(cursor<bytes) {
