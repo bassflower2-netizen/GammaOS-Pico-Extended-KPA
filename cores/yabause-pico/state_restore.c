@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include <string.h>
+
 #include "state_restore.h"
 #include "rtc.h"
 #include "ticks.h"
@@ -17,6 +19,18 @@ static uint64_t rd64(const uint8_t *p)
     return (uint64_t)rd32(p) | ((uint64_t)rd32(p + 4) << 32);
 }
 
+/* Identity binding shared by every restore entry point: the capture's
+ * IDNT fields must match the running build/media exactly. */
+static int identity_matches(const struct saturn_state_envelope *env,
+                            const struct saturn_state_restore_identity *expected)
+{
+    return env->build_id==expected->build_id && env->pal==expected->pal &&
+           env->idnt_cart_mib==expected->cart_ram_mib &&
+           env->media_present==(uint32_t)expected->media_present &&
+           env->bios_present==(uint32_t)expected->bios_present &&
+           env->media_fingerprint==expected->media_fingerprint;
+}
+
 int saturn_state_restore(const uint8_t *data, size_t size,
                          const struct saturn_state_restore_identity *expected)
 {
@@ -33,12 +47,7 @@ int saturn_state_restore(const uint8_t *data, size_t size,
     /* Phase 2: identity binding against the running build/media. The
      * envelope already guarantees media_present==0 implies fingerprint==0,
      * so an exact comparison also covers the absent-media case. */
-    if(env.build_id!=expected->build_id || env.pal!=expected->pal ||
-       env.idnt_cart_mib!=expected->cart_ram_mib ||
-       env.media_present!=(uint32_t)expected->media_present ||
-       env.bios_present!=(uint32_t)expected->bios_present ||
-       env.media_fingerprint!=expected->media_fingerprint)
-        return SATURN_RESTORE_IDENTITY;
+    if(!identity_matches(&env, expected))return SATURN_RESTORE_IDENTITY;
     /* Phase 3: stage and preflight every component before applying any.
      * Payload sizes were validated by the envelope; decode into locals
      * only, so a bad later component cannot leave earlier ones applied. */
@@ -103,5 +112,33 @@ int saturn_state_restore(const uint8_t *data, size_t size,
         if((opad_ports&(1u<<i)) && saturn_pad_restore_pressed(i, pad_pressed[i])!=0)
             return SATURN_RESTORE_SERVICE;
     }
+    return SATURN_RESTORE_OK;
+}
+
+int saturn_state_restore_ram(const uint8_t *data, size_t size,
+                             const struct saturn_state_restore_identity *expected,
+                             void *cram_out, size_t cram_cap,
+                             void *wram_out, size_t wram_cap)
+{
+    struct saturn_state_envelope env;
+    size_t cram_bytes, wram_bytes = SATURN_STATE_WRAM_BYTES;
+
+    if(!data || !expected)return SATURN_RESTORE_ARGUMENT;
+    /* Same validation gates as saturn_state_restore: structure first,
+     * identity second. Offsets are trusted only after both pass. */
+    if(saturn_state_envelope_validate(data, size, &env)!=SATURN_ENVELOPE_OK)
+        return SATURN_RESTORE_ENVELOPE;
+    if(!identity_matches(&env, expected))return SATURN_RESTORE_IDENTITY;
+    /* Capacity preflight for both destinations before any byte is copied,
+     * so a rejection leaves the staging buffers untouched. Envelope
+     * validation already proved CRAM size == 8 + cram_mib MiB and WRAM
+     * size == SATURN_STATE_WRAM_BYTES, hence the copies stay in bounds. */
+    cram_bytes=(size_t)env.cram_mib * (size_t)SATURN_STATE_MIB;
+    if(cram_bytes>0 && (!cram_out || cram_cap<cram_bytes))
+        return SATURN_RESTORE_ARGUMENT;
+    if(!wram_out || wram_cap<wram_bytes)return SATURN_RESTORE_ARGUMENT;
+    /* CRAM payload starts after its 8-byte {mib, ram_bytes} header. */
+    if(cram_bytes>0)memcpy(cram_out, data + env.cram_offset + 8u, cram_bytes);
+    memcpy(wram_out, data + env.wram_offset, wram_bytes);
     return SATURN_RESTORE_OK;
 }

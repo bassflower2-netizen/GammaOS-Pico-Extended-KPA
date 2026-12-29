@@ -4,8 +4,6 @@
 
 #define SATURN_STATE_HEADER_BYTES 16u
 #define SATURN_STATE_CHUNK_HEADER_BYTES 12u
-#define SATURN_STATE_MIB (UINT64_C(1) << 20)
-#define SATURN_STATE_WRAM_BYTES (0x10000u + 0x100000u * 2u)
 
 /* Capture writes native u32/u64 fields (little-endian on ARM32 and the
  * host); read them back explicitly so a foreign byte order is rejected
@@ -176,7 +174,10 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
             if(name_is(data + pos, "IDNT")) {
                 tmp.idnt_offset = (size_t)(payload - data);
                 rc = validate_idnt(payload, chunk_size, &tmp);
-            } else if(name_is(data + pos, "CRAM")) rc = validate_cram(payload, chunk_size, &tmp);
+            } else if(name_is(data + pos, "CRAM")) {
+                tmp.cram_offset = (size_t)(payload - data);
+                rc = validate_cram(payload, chunk_size, &tmp);
+            }
             else if(name_is(data + pos, "ORTC")) {
                 tmp.ortc_offset = (size_t)(payload - data);
                 rc = validate_ortc(payload, chunk_size);

@@ -19,6 +19,11 @@
  * validator only requires it to be nonzero; import-time comparison against
  * the running build is a later restore phase. */
 #define SATURN_STATE_BUILD_ID 1u
+/* Payload sizes of the owned RAM chunks, exactly as saturn_engine_capture
+ * writes them: CRAM holds cram_mib MiB of cartridge DRAM after an 8-byte
+ * {mib, ram_bytes} header; WRAM is BupRam + HighWram + LowWram. */
+#define SATURN_STATE_MIB (UINT64_C(1) << 20)
+#define SATURN_STATE_WRAM_BYTES (0x10000u + 0x100000u * 2u)
 struct saturn_state_envelope {
     uint32_t version;
     uint32_t pointer_bits;
@@ -28,7 +33,7 @@ struct saturn_state_envelope {
     uint32_t cram_mib;
     unsigned media_present, bios_present;
     uint64_t noise_seed, media_fingerprint;
-    size_t idnt_offset, ortc_offset, otim_offset, onoi_offset, opad_offset, wram_offset;
+    size_t idnt_offset, cram_offset, ortc_offset, otim_offset, onoi_offset, opad_offset, wram_offset;
 };
 
 enum saturn_state_envelope_result {

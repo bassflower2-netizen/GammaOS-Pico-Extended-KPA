@@ -50,4 +50,23 @@ enum saturn_state_restore_result {
  * services are left unchanged. */
 int saturn_state_restore(const uint8_t *data, size_t size,
                          const struct saturn_state_restore_identity *expected);
+
+/* Staged CRAM/WRAM import (P2 building block 5).
+ *
+ * Validates the envelope and identity exactly like saturn_state_restore,
+ * then copies the CRAM payload data (past its 8-byte {mib, ram_bytes}
+ * header) and the full WRAM payload into caller-owned staging buffers.
+ * Nothing is written to live guest memory: CartridgeArea->dram, BupRam,
+ * HighWram and LowWram are only reachable through engine-side apply
+ * hooks (P3), so this entry point never claims a machine restore.
+ * Both capacity checks run before any byte is copied; a rejection leaves
+ * the staging buffers untouched. cram_out may be NULL with cram_cap 0
+ * when the capture carries no cartridge RAM (cram_mib == 0).
+ * Returns SATURN_RESTORE_OK, SATURN_RESTORE_ARGUMENT,
+ * SATURN_RESTORE_ENVELOPE or SATURN_RESTORE_IDENTITY.
+ * The caller must free nothing: buffers stay owned by the caller. */
+int saturn_state_restore_ram(const uint8_t *data, size_t size,
+                             const struct saturn_state_restore_identity *expected,
+                             void *cram_out, size_t cram_cap,
+                             void *wram_out, size_t wram_cap);
 #endif

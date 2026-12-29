@@ -83,9 +83,22 @@ static uint16_t opad_wire(uint16_t pressed)
     return wire;
 }
 
-/* Build a SATCAP04 capture with CRAM mib=0. Tick fields and ONOI seed are
- * caller-chosen so binding-mismatch and corrupt-seed cases can be expressed.
- * The OPAD chunk comes from g_opad. Returns total length. */
+/* Cart RAM size (MiB) for build_capture: drives both the CRAM chunk and
+ * the IDNT cart flag, and identity() below mirrors it. Default 0 keeps
+ * every pre-existing test byte-identical; the restore_ram tests set it
+ * to 1 and 4 for the non-empty CRAM paths. */
+static uint32_t g_cart_mib = 0;
+
+/* Deterministic position-dependent RAM fill, so staging buffers can be
+ * verified byte-exactly instead of by uniform-fill spot checks. */
+static uint8_t ram_pattern(size_t i)
+{
+    return (uint8_t)(i ^ (i >> 9) ^ (i >> 18));
+}
+
+/* Build a SATCAP04 capture with CRAM mib=g_cart_mib. Tick fields and ONOI
+ * seed are caller-chosen so binding-mismatch and corrupt-seed cases can
+ * be expressed. The OPAD chunk comes from g_opad. Returns total length. */
 static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
 {
     static const struct { const char name[4]; uint32_t version; } up[] = {
@@ -98,19 +111,27 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
     memcpy(g_buf, "SATCAP04", 8); le32(g_buf + 8, 4u);
     le32(g_buf + 12, (uint32_t)(sizeof(void *) * 8u));
     g_len = 16u; /* chunks start after the 16-byte header */
-    /* IDNT: build_id=1, pal=1, cart_mib=0, media=1, bios=1,
+    /* IDNT: build_id=1, pal=1, cart_mib=g_cart_mib, media=1, bios=1,
      * noise_seed=0x1122334455667788, fingerprint=MEDIA_FP. */
     { uint8_t p[24];
       le32(p, SATURN_STATE_BUILD_ID);
-      p[4] = 1u; p[5] = 0u; p[6] = 1u; p[7] = 1u;
+      p[4] = 1u; p[5] = g_cart_mib; p[6] = 1u; p[7] = 1u;
       le64(p + 8, UINT64_C(0x1122334455667788));
       le64(p + 16, MEDIA_FP);
       emit_chunk("IDNT", 1, p, sizeof(p)); }
     for(i = 0; i < sizeof(up) / sizeof(up[0]); ++i)
         emit_chunk(up[i].name, up[i].version, dummy, sizeof(dummy));
-    /* CRAM: mib=0, ram_bytes=0. */
-    { uint8_t cram[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-      emit_chunk("CRAM", 1, cram, sizeof(cram)); }
+    /* CRAM: mib=g_cart_mib, ram_bytes=mib*MiB, pattern-filled data. */
+    { size_t bytes = (size_t)g_cart_mib * SATURN_STATE_MIB;
+      uint32_t plen = (uint32_t)(8u + bytes);
+      assert(g_len + 12u + plen <= g_cap);
+      memcpy(g_buf + g_len, "CRAM", 4); le32(g_buf + g_len + 4, 1u);
+      le32(g_buf + g_len + 8, plen);
+      le32(g_buf + g_len + 12, g_cart_mib);
+      le32(g_buf + g_len + 16, (uint32_t)bytes);
+      for(size_t i = 0; i < bytes; ++i)
+          g_buf[g_len + 20u + i] = ram_pattern(i);
+      g_len += 12u + plen; }
     /* ORTC: seconds=951868799, fraction=12000. */
     { uint8_t p[12]; le64(p, 951868799u); le32(p + 8, 12000u);
       emit_chunk("ORTC", 1, p, sizeof(p)); }
@@ -158,11 +179,12 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
           le32(rec + 4, span);
       }
       g_len = at + 12u + len; }
-    /* WRAM: exact length, dummy fill (envelope-valid, not restored here). */
+    /* WRAM: exact length, position-dependent pattern fill. */
     { size_t at = g_len;
       assert(g_len + 12u + WRAM_LEN <= g_cap);
       memcpy(g_buf + at, "WRAM", 4); le32(g_buf + at + 4, 1u); le32(g_buf + at + 8, WRAM_LEN);
-      memset(g_buf + at + 12, 0x5A, WRAM_LEN);
+      for(size_t i = 0; i < WRAM_LEN; ++i)
+          g_buf[at + 12u + i] = ram_pattern(i);
       g_len = at + 12u + WRAM_LEN; }
     return g_len;
 }
@@ -172,7 +194,7 @@ static struct saturn_state_restore_identity identity(void)
     struct saturn_state_restore_identity id;
     id.build_id = SATURN_STATE_BUILD_ID;
     id.pal = 1u;
-    id.cart_ram_mib = 0u;
+    id.cart_ram_mib = g_cart_mib;
     id.media_present = 1;
     id.media_fingerprint = MEDIA_FP;
     id.bios_present = 1;
@@ -272,7 +294,7 @@ int main(void)
     uint32_t virtual_fields[3] = {1u, 0u, 0u};
     uint32_t external_fields[3] = {1u, 1u, 1u};
 
-    g_cap = (size_t)1 << 22; /* 4 MiB: WRAM alone is ~2.11 MB */
+    g_cap = (size_t)8 << 20; /* 8 MiB: mib=4 CRAM + WRAM (~6.16 MB total) */
     g_buf = malloc(g_cap);
     assert(g_buf);
 
@@ -446,6 +468,116 @@ int main(void)
         assert(after.rtc_value == 951868799u);
         assert(after.noise == 0x53435350u);
     }
+
+    /* --- saturn_state_restore_ram: staged CRAM/WRAM import (no live
+     * state touched; staging buffers are sentinel-prefilled so every
+     * rejection proves the preflight left them untouched). --- */
+    {
+        uint8_t *cram_stg = malloc(SATURN_STATE_MIB * 4u);
+        uint8_t *wram_stg = malloc(SATURN_STATE_WRAM_BYTES);
+        size_t i;
+        assert(cram_stg && wram_stg);
+
+        /* Happy path, mib=0: CRAM destination may be NULL/cap 0. */
+        g_cart_mib = 0u;
+        len = build_capture(virtual_fields, 0x53435350u);
+        memset(wram_stg, 0xe7u, SATURN_STATE_WRAM_BYTES);
+        id = identity();
+        assert(saturn_state_restore_ram(g_buf, len, &id, 0, 0,
+                                        wram_stg, SATURN_STATE_WRAM_BYTES) ==
+               SATURN_RESTORE_OK);
+        for(i = 0; i < SATURN_STATE_WRAM_BYTES; ++i)
+            assert(wram_stg[i] == ram_pattern(i));
+
+        /* Happy paths mib=1 and mib=4: both regions byte-exact. */
+        {
+            const uint32_t mibs[2] = {1u, 4u};
+            unsigned m;
+            for(m = 0; m < 2u; ++m) {
+                g_cart_mib = mibs[m];
+                len = build_capture(virtual_fields, 0x53435350u);
+                memset(cram_stg, 0xc3u, SATURN_STATE_MIB * 4u);
+                memset(wram_stg, 0xe7u, SATURN_STATE_WRAM_BYTES);
+                id = identity();
+                assert(saturn_state_restore_ram(
+                           g_buf, len, &id, cram_stg,
+                           (size_t)mibs[m] * SATURN_STATE_MIB,
+                           wram_stg, SATURN_STATE_WRAM_BYTES) ==
+                       SATURN_RESTORE_OK);
+                for(i = 0; i < (size_t)mibs[m] * SATURN_STATE_MIB; ++i)
+                    assert(cram_stg[i] == ram_pattern(i));
+                for(i = 0; i < SATURN_STATE_WRAM_BYTES; ++i)
+                    assert(wram_stg[i] == ram_pattern(i));
+            }
+        }
+
+        /* Identity mismatch (capture mib=1, caller claims 0): IDENTITY,
+         * staging untouched. */
+        g_cart_mib = 1u;
+        len = build_capture(virtual_fields, 0x53435350u);
+        memset(cram_stg, 0xc3u, SATURN_STATE_MIB);
+        memset(wram_stg, 0xe7u, SATURN_STATE_WRAM_BYTES);
+        id = identity();
+        id.cart_ram_mib = 0u;
+        assert(saturn_state_restore_ram(g_buf, len, &id, cram_stg,
+                                        SATURN_STATE_MIB, wram_stg,
+                                        SATURN_STATE_WRAM_BYTES) ==
+               SATURN_RESTORE_IDENTITY);
+        for(i = 0; i < SATURN_STATE_MIB; ++i)
+            assert(cram_stg[i] == 0xc3u);
+        for(i = 0; i < SATURN_STATE_WRAM_BYTES; ++i)
+            assert(wram_stg[i] == 0xe7u);
+
+        /* Truncated WRAM (last byte missing): ENVELOPE, staging untouched. */
+        g_cart_mib = 0u;
+        len = build_capture(virtual_fields, 0x53435350u);
+        memset(wram_stg, 0xe7u, SATURN_STATE_WRAM_BYTES);
+        id = identity();
+        assert(saturn_state_restore_ram(g_buf, len - 1u, &id, 0, 0,
+                                        wram_stg, SATURN_STATE_WRAM_BYTES) ==
+               SATURN_RESTORE_ENVELOPE);
+        for(i = 0; i < SATURN_STATE_WRAM_BYTES; ++i)
+            assert(wram_stg[i] == 0xe7u);
+
+        /* IDNT cart flag patched to 1 while CRAM still says mib=0:
+         * envelope cross-check fails -> ENVELOPE, staging untouched. */
+        len = build_capture(virtual_fields, 0x53435350u);
+        g_buf[16u + 12u + 5u] = 1u; /* first chunk payload, flag index 1 */
+        memset(wram_stg, 0xe7u, SATURN_STATE_WRAM_BYTES);
+        id = identity();
+        assert(saturn_state_restore_ram(g_buf, len, &id, 0, 0,
+                                        wram_stg, SATURN_STATE_WRAM_BYTES) ==
+               SATURN_RESTORE_ENVELOPE);
+        for(i = 0; i < SATURN_STATE_WRAM_BYTES; ++i)
+            assert(wram_stg[i] == 0xe7u);
+
+        /* Undersized destinations: ARGUMENT, staging untouched. */
+        g_cart_mib = 1u;
+        len = build_capture(virtual_fields, 0x53435350u);
+        memset(cram_stg, 0xc3u, SATURN_STATE_MIB);
+        memset(wram_stg, 0xe7u, SATURN_STATE_WRAM_BYTES);
+        id = identity();
+        assert(saturn_state_restore_ram(g_buf, len, &id, cram_stg,
+                                        SATURN_STATE_MIB - 1u, wram_stg,
+                                        SATURN_STATE_WRAM_BYTES) ==
+               SATURN_RESTORE_ARGUMENT);
+        assert(saturn_state_restore_ram(g_buf, len, &id, cram_stg,
+                                        SATURN_STATE_MIB, wram_stg,
+                                        SATURN_STATE_WRAM_BYTES - 1u) ==
+               SATURN_RESTORE_ARGUMENT);
+        assert(saturn_state_restore_ram(0, len, &id, cram_stg,
+                                        SATURN_STATE_MIB, wram_stg,
+                                        SATURN_STATE_WRAM_BYTES) ==
+               SATURN_RESTORE_ARGUMENT);
+        for(i = 0; i < SATURN_STATE_MIB; ++i)
+            assert(cram_stg[i] == 0xc3u);
+        for(i = 0; i < SATURN_STATE_WRAM_BYTES; ++i)
+            assert(wram_stg[i] == 0xe7u);
+
+        free(cram_stg);
+        free(wram_stg);
+    }
+    g_cart_mib = 0u;
 
     free(g_buf);
     return 0;
