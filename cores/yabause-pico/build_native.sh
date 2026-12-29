@@ -100,7 +100,7 @@ done
 "$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/arena.c cores/yabause-pico/arena_test.c "${supportlibs[@]}" -o "$out/arena-test"
 timeout 30 "${runner[@]}" "$out/arena-test"
 shared='-shared -Wl,--no-undefined,-soname,yabause-native-NOT-FOR-FLASHING.so,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free,--wrap=memalign,--wrap=aligned_alloc,--wrap=posix_memalign,--wrap=strdup,--wrap=strndup'
-for name in memcpy memmove memset memcmp strlen strcmp strcpy strncpy strcat abs __memcpy_chk __strcpy_chk __stack_chk_fail raise; do
+for name in memcpy memmove memset memcmp strlen strcmp strcpy strncpy strcat abs __memcpy_chk __strcpy_chk __memset_chk __memmove_chk __strcat_chk __strncpy_chk __strncat_chk __stack_chk_fail raise; do
   shared+=",--wrap=$name"
 done
 shared+=" -Wl,--gc-sections,--version-script=$root/cores/yabause-pico/native_exports.map"

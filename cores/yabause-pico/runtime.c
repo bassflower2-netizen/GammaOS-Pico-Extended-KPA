@@ -77,6 +77,21 @@ char *__wrap___strcpy_chk(char *out,const char *input,size_t capacity)
     return __wrap_memcpy(out,input,count+1u);
 }
 
+void *__wrap___memset_chk(void *out,int value,size_t count,size_t capacity)
+{if(count>capacity)__builtin_trap();return __wrap_memset(out,value,count);}
+void *__wrap___memmove_chk(void *out,const void *input,size_t count,size_t capacity)
+{if(count>capacity)__builtin_trap();return __wrap_memmove(out,input,count);}
+char *__wrap___strcat_chk(char *out,const char *input,size_t capacity)
+{size_t used=__wrap_strlen(out),count=0;while(input[count])++count;
+ if(used+count+1u>capacity)__builtin_trap();
+ return __wrap_strcpy(out+used,input);}
+char *__wrap___strncpy_chk(char *out,const char *input,size_t count,size_t capacity)
+{if(count>capacity)__builtin_trap();return __wrap_strncpy(out,input,count);}
+char *__wrap___strncat_chk(char *out,const char *input,size_t count,size_t capacity)
+{size_t used=__wrap_strlen(out),copied=0;
+ while(copied<count&&input[copied])++copied;
+ if(used+copied+1u>capacity)__builtin_trap();
+ __wrap_memcpy(out+used,input,copied);out[used+copied]=0;return out;}
 char *__wrap_strcat(char *out,const char *input)
 {__wrap_strcpy(out+__wrap_strlen(out),input);return out;}
 int __wrap_abs(int value)

@@ -44,7 +44,7 @@ done
 libgcc=$("$compiler" -print-libgcc-file-name)
 test -f "$libgcc"
 shared="-nostdlib -shared -Wl,--no-undefined,-Bsymbolic,--gc-sections,-soname,saturn-production-NOT-FOR-FLASHING.so,--version-script=$root/cores/yabause-pico/production_exports.map,-Map=$out/production.map"
-for name in malloc calloc realloc free memalign aligned_alloc posix_memalign strdup strndup memcpy memmove memset memcmp strlen strcmp strcpy strncpy strcat abs __memcpy_chk __strcpy_chk __stack_chk_fail raise;do
+for name in malloc calloc realloc free memalign aligned_alloc posix_memalign strdup strndup memcpy memmove memset memcmp strlen strcmp strcpy strncpy strcat abs __memcpy_chk __strcpy_chk __memset_chk __memmove_chk __strcat_chk __strncpy_chk __strncat_chk __stack_chk_fail raise;do
   shared+=",--wrap=$name"
 done
 CFLAGS="${flags[*]}" CXXFLAGS="${flags[*]}" \
