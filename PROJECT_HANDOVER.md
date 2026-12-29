@@ -3,12 +3,15 @@
 - Clone (kanonisch): `C:\GB\GammaOSPicoWork` (Origin: https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA)
   WSL-Pfad für Projektänderungen: `/mnt/c/GB/GammaOSPicoWork`. Keine weiteren
   Projektkopien verwenden.
-- Branch: `work/glimmer-completion`, HEAD (vor diesem Commit): `9dc4aa0`
-  (= Stand-Sync, gepusht; origin/extended/lynx bleibt bei `bedc004…`).
+- Branch: `work/glimmer-completion`, HEAD: `b7123cc` (gepusht).
+  origin/extended/lynx bleibt bei `bedc004…`.
 - BASELINE_VALIDATED_SHA: `36e2d36` (CI-Runs 52314089786 geolith-pico +
   52314089930 extended-kpa, beide success). Diese Runs gehören zu 36e2d36;
   `9dc4aa0` ist reiner Dokumentationscommit.
-- LAST_FULLY_GREEN_SHA / VALIDATED_SOURCE_SHA: NICHT_ERMITTELT
+- LETZT GRÜN: `b7123cc` (CI-Runs 52419424976 geolith-pico +
+  52419424606 extended-kpa, beide completed/success). Enthält P2-Baustein 1
+  inkl. Testfix (`fail=0` vor Ticks-Rebind in `service_capture_test.c`).
+- LAST_FULLY_GREEN_SHA / VALIDATED_SOURCE_SHA (RC): noch NICHT_ERMITTELT
   (erst nach grüner Vollkette auf dem RC-SHA).
 - Zielgerät: KONKR Pocket Advance (KPA) ausschließlich. Status-Ziel:
   SOFTWARE_RC / HARDWARE_PENDING.
@@ -57,8 +60,9 @@ SPRINT_STATUS.md.
 
 ## Letzter ursächlicher Fehler
 
-Keiner offen. (Im vorherigen Segment: Test-Baustein scheiterte erst an
-uninitialisiertem `env`/Validator-NULL-Handling; beide behoben, danach grün.)
+Keiner offen. (CI auf `6974f30` scheiterte am `service-capture-test`:
+Test setzte globales `fail=1` für Fault-Injection und setzte es nie zurück;
+Fix in `b7123cc` — 1 Zeile, nur Test. Danach beide Runs grün.)
 
 ## Uncommittete Änderungen
 
@@ -75,8 +79,7 @@ Nach diesem Commit nur noch: fremde, vorbestehende Dirty-Datei
 
 ## Nächste konkrete Aktion
 
-1. Diesen Commit pushen, CI beobachten (beide Workflows).
-2. P2 Baustein 2: SATCAP04-Envelope mit IDNT-Chunk (Build-/Medien-/BIOS-
-   Bindung aus vorhandenen Mechanismen ableiten — `bios.h`/`fat_cd.h`
-   bieten nur present/fault/bind; keine Hash-Accessoren) + Staging-Import
-   und Replay-Test am gepinnten Core.
+P2 Baustein 2: SATCAP04-Envelope mit IDNT-Chunk (Build-/Medien-/BIOS-
+Bindung aus vorhandenen Mechanismen ableiten — `bios.h`/`fat_cd.h`
+bieten nur present/fault/bind; keine Hash-Accessoren) + Staging-Import
+und Replay-Test am gepinnten Core. Erst dann P3–P8.
