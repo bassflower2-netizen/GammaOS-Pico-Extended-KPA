@@ -100,7 +100,9 @@ jobs:
   ps1:
     name: PS1 CPU, GPU, SPU, HLE, SIO, MDEC, CD and ISO (${{ matrix.mode }})
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    # Was 15; the native toolchain install hit the cap (run 52535138098,
+    # job 162538370481). 25 leaves room for slow apt mirrors.
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -115,6 +117,7 @@ jobs:
           persist-credentials: false
       - name: Install CPU probe toolchains
         env:
+          DEBIAN_FRONTEND: noninteractive
           PROBE_MODE: ${{ matrix.mode }}
         run: |
           set -eu

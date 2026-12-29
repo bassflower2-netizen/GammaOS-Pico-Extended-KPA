@@ -71,16 +71,23 @@ int saturn_state_restore(const uint8_t *data, size_t size,
             uint32_t off=rd32(rec), span=rd32(rec+4u);
             const uint8_t *d=rec+8u;
             if(off!=0u)return SATURN_RESTORE_ENVELOPE;
+            /* publish() memsets the whole PortData_struct before filling
+             * the live bytes, so the data tail past span is always zero
+             * in a genuine capture (saturn_pad_capture enforces the same
+             * invariant). Validate the full 256-byte tail, not just
+             * [0,span): a span-relative loop never runs when span==1. */
             if(live_mask&(1u<<i)) {
                 uint16_t wire;
+                unsigned j;
                 if(span!=4u||d[0]!=0xf1u||d[1]!=0x02u)return SATURN_RESTORE_ENVELOPE;
                 wire=(uint16_t)(d[2]|((unsigned)d[3]<<8));
                 if((wire&0x0700u)!=0x0700u)return SATURN_RESTORE_ENVELOPE;
+                for(j=4u;j<256u;j++)if(d[j]!=0)return SATURN_RESTORE_ENVELOPE;
                 pad_pressed[i]=saturn_pad_wire_decode(wire);
             } else {
                 unsigned j;
                 if(span!=1u||d[0]!=0xf0u)return SATURN_RESTORE_ENVELOPE;
-                for(j=1u;j<span;j++)if(d[j]!=0)return SATURN_RESTORE_ENVELOPE;
+                for(j=1u;j<256u;j++)if(d[j]!=0)return SATURN_RESTORE_ENVELOPE;
             }
         }
     }

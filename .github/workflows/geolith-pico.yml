@@ -138,7 +138,9 @@ jobs:
     # The Extended workflow owns the native build on push and consumes its artifact.
     if: ${{ inputs.package_core || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    # Was 20; the toolchain install hit the cap (run 52535138098, job
+    # 162538371164). 30 leaves room for slow apt mirrors.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -154,6 +156,8 @@ jobs:
           path: zlib-upstream
           persist-credentials: false
       - name: Install bare-metal toolchain
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           set -eu
           # The native engine and probes are C. Keep newlib/ARM Linux headers

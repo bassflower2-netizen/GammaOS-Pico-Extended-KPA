@@ -51,7 +51,8 @@ static size_t emit_chunk(const char *name, uint32_t version, const uint8_t *payl
  * ports is the plug mask; pressed[i] is encoded on the wire exactly like
  * pad.c publish(); corrupt selects one deliberate defect (0=valid,
  * 1=reserved wire bit cleared on port 0, 2=data[0] wrong on port 1,
- * 3=span short on port 0). The default carries nonzero pressed bits on
+ * 3=span short on port 0, 4=nonzero tail byte on an unplugged port,
+ * 5=nonzero tail byte past the live wire bytes on a plugged port). The default carries nonzero pressed bits on
  * both ports so the happy path proves pads actually change. */
 struct opad_spec {
     uint32_t ports;
@@ -146,9 +147,13 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
                   rec[8] = 0xf2u; /* wrong first byte */
               if(g_opad.corrupt == 3 && port == 0u)
                   span = 3u; /* short span, wire bytes still present */
+              if(g_opad.corrupt == 5 && port == 0u)
+                  rec[12] = 0xa5u; /* nonzero byte past the live wire bytes */
           } else {
               span = 1u;
               rec[8] = 0xf0u;
+              if(g_opad.corrupt == 4)
+                  rec[9] = 0xffu; /* nonzero byte in the zero tail (span==1) */
           }
           le32(rec + 4, span);
       }
@@ -226,6 +231,18 @@ static void setup_live(void)
     saturn_ticks_frame(0u);
     saturn_noise_begin(7u);
     saturn_pad_bind(0, 0, 3u);
+    assert(saturn_pad_sample() == 0);
+}
+
+/* Same as setup_live but with a caller-chosen plug mask. */
+static void setup_live_ports(unsigned mask)
+{
+    saturn_rtc_begin(1000u);
+    saturn_rtc_frame(1u); /* fraction 1200 */
+    saturn_ticks_bind(0, 0);
+    saturn_ticks_frame(0u);
+    saturn_noise_begin(7u);
+    saturn_pad_bind(0, 0, mask);
     assert(saturn_pad_sample() == 0);
 }
 
@@ -358,6 +375,45 @@ int main(void)
             expect_unchanged(before);
         }
     }
+
+    /* Unplugged-port happy path: only port 0 plugged in capture and live.
+     * The restore updates port 0 and leaves the unplugged port untouched. */
+    setup_live_ports(1u);
+    before = snapshot();
+    assert(before.pad_mask == 1u && before.pad_pressed[1] == 0u);
+    opad_reset();
+    g_opad.ports = 1u;
+    len = build_capture(virtual_fields, 0x53435350u);
+    id = identity();
+    assert(saturn_state_restore(g_buf, len, &id) == SATURN_RESTORE_OK);
+    {
+        struct live_snapshot after = snapshot();
+        assert(after.pad_pressed[0] == (SATURN_PAD_UP | SATURN_PAD_A));
+        assert(after.pad_mask == 1u && after.pad_pressed[1] == 0u);
+    }
+
+    /* Nonzero data tail on an unplugged port (span==1): the old
+     * span-relative loop never ran, so this defect slipped through.
+     * Must now fail preflight with every service intact. */
+    setup_live_ports(1u);
+    before = snapshot();
+    opad_reset();
+    g_opad.ports = 1u;
+    g_opad.corrupt = 4;
+    len = build_capture(virtual_fields, 0x53435350u);
+    id = identity();
+    assert(saturn_state_restore(g_buf, len, &id) == SATURN_RESTORE_ENVELOPE);
+    expect_unchanged(before);
+
+    /* Nonzero data tail past the live wire bytes on a plugged port. */
+    setup_live();
+    before = snapshot();
+    opad_reset();
+    g_opad.corrupt = 5;
+    len = build_capture(virtual_fields, 0x53435350u);
+    id = identity();
+    assert(saturn_state_restore(g_buf, len, &id) == SATURN_RESTORE_ENVELOPE);
+    expect_unchanged(before);
 
     /* Faulted live pad: preflight must reject before RTC/Ticks/Noise are
      * applied, so the three services stay exactly as they were. */
