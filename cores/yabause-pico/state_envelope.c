@@ -26,6 +26,16 @@ static int name_is(const uint8_t *p, const char *want)
         if(p[i] != (uint8_t)want[i]) return 0;
     return 1;
 }
+/* Header magic is 8 bytes: a SATCAP03 capture must not pass merely
+ * because it shares the first four bytes. */
+static int magic_is(const uint8_t *p)
+{
+    static const char want[8] = { 'S', 'A', 'T', 'C', 'A', 'P', '0', '4' };
+    unsigned i;
+    for(i = 0; i < 8u; ++i)
+        if(p[i] != (uint8_t)want[i]) return 0;
+    return 1;
+}
 
 /* Chunk sequence exactly as saturn_engine_capture writes it, with the
  * header version pinned from MemStateWriteHeader in the prepared upstream
@@ -137,7 +147,7 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
 
     if(!data) return SATURN_ENVELOPE_ARGUMENT;
     if(size < SATURN_STATE_HEADER_BYTES) return SATURN_ENVELOPE_TRUNCATED;
-    if(!name_is(data, "SATCAP04")) return SATURN_ENVELOPE_HEADER;
+    if(!magic_is(data)) return SATURN_ENVELOPE_HEADER;
     if(rd32(data + 8) != 4u) return SATURN_ENVELOPE_HEADER;
     if(rd32(data + 12) != sizeof(void *) * 8u) return SATURN_ENVELOPE_HEADER;
     tmp.version = rd32(data + 8);

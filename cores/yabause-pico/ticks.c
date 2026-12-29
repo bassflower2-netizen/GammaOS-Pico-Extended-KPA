@@ -31,8 +31,9 @@ void saturn_ticks_release(void)
 
 void saturn_ticks_capture(uint64_t *value,uint32_t fields[3])
 {*value=ticks;fields[0]=fraction;fields[1]=sampled;fields[2]=read_us!=0;}
-int saturn_ticks_restore(uint64_t value,uint32_t fields[3])
+int saturn_ticks_restore_check(uint32_t fields[3])
 {
+    if(!fields)return -1;
     if(fields[0]>=3u || fields[1]>1u || fields[2]>1u)return -1;
     /* The virtual clock never samples; a sampled claim without an external
      * source is not producible by saturn_ticks_sample/saturn_ticks_frame. */
@@ -40,5 +41,10 @@ int saturn_ticks_restore(uint64_t value,uint32_t fields[3])
     /* Never rebind: the captured flag must describe the live binding, else
      * the restored value could be silently accepted after a host change. */
     if((read_us!=0)!=(fields[2]!=0))return -1;
+    return 0;
+}
+int saturn_ticks_restore(uint64_t value,uint32_t fields[3])
+{
+    if(saturn_ticks_restore_check(fields)!=0)return -1;
     ticks=value;fraction=fields[0];sampled=fields[1];return 0;
 }

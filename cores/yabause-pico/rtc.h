@@ -15,5 +15,9 @@ void SaturnOwnedRtc(unsigned char *);
 void saturn_rtc_capture(uint64_t *,uint32_t *);
 /* Restore a captured pair only if it is encodable and fraction < 60000.
  * Rejection preserves the current state. Engine busy guard only. */
+/* Validate a captured RTC pair without mutating state (value within
+ * SATURN_RTC_MAX, subsecond below one second). Staged imports preflight
+ * with this before applying any component. */
+int saturn_rtc_restore_check(uint64_t,uint32_t);
 int saturn_rtc_restore(uint64_t,uint32_t);
 #endif
