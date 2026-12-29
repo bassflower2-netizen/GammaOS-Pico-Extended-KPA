@@ -3,14 +3,17 @@
 - Clone (kanonisch): `C:\GB\GammaOSPicoWork` (Origin: https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA)
   WSL-Pfad für Projektänderungen: `/mnt/c/GB/GammaOSPicoWork`. Keine weiteren
   Projektkopien verwenden.
-- Branch: `work/glimmer-completion`, HEAD: `b7123cc` (gepusht).
-  origin/extended/lynx bleibt bei `bedc004…`.
+- Branch: `work/glimmer-completion`, HEAD: `17b556e` (gepusht, CI grün:
+  Runs 52470270458 extended-kpa + 52470270288 geolith-pico, beide
+  completed/success). origin/extended/lynx bleibt bei `bedc004…`.
 - BASELINE_VALIDATED_SHA: `36e2d36` (CI-Runs 52314089786 geolith-pico +
   52314089930 extended-kpa, beide success). Diese Runs gehören zu 36e2d36;
   `9dc4aa0` ist reiner Dokumentationscommit.
-- LETZT GRÜN: `b7123cc` (CI-Runs 52419424976 geolith-pico +
-  52419424606 extended-kpa, beide completed/success). Enthält P2-Baustein 1
-  inkl. Testfix (`fail=0` vor Ticks-Rebind in `service_capture_test.c`).
+- LETZT GRÜN: `17b556e455c61f1837e54fcfbd909d7e3a689076`
+  (CI-Runs 52470270458 extended-kpa + 52470270288 geolith-pico, beide
+  completed/success). Enthält P2-Baustein 3 (staged Owned-Service-Restore).
+  Vorher grün: `b278924` (Baustein 2, SATCAP04/IDNT) und `b7123cc`
+  (Baustein 1).
 - LAST_FULLY_GREEN_SHA / VALIDATED_SOURCE_SHA (RC): noch NICHT_ERMITTELT
   (erst nach grüner Vollkette auf dem RC-SHA).
 - Zielgerät: KONKR Pocket Advance (KPA) ausschließlich. Status-Ziel:
@@ -43,30 +46,41 @@
 - P1: Saturn-Audit abgeschlossen → `docs/autonomous-completion/STATE_COVERAGE.md`.
   SCSP-Frage geklärt (s. Bestätigte Fakten); Restore-Ziel SATCAP04 mit
   IDNT-Chunk + Zweiphasen-Import (Design, noch nicht implementiert).
-- P2 (Baustein 1, in diesem Commit): Owned-Restore-Setter
-  `saturn_rtc_restore`, `saturn_ticks_restore`, `saturn_noise_restore`
-  (Validierung, Ablehnung erhält Zustand) + reiner, nicht-mutierender
-  SATCAP03-Hüllen-Vorprüfer `state_envelope.c/.h` (Reihenfolge/Versionen,
-  Wertkonsistenz aller Owned-Chunks, Offset-Meldung für künftigen Import).
-  Executable Test `state_envelope_test.c` in `build_native.sh` verdrahtet;
-  lokaler WSL-Lauf mit UBSan grün (RUN_EXIT=0). **Dies ist KEIN vollständiger
-  Maschinen-Restore** — nur Hüllen-Vorprüfung + Owned-Setter.
+- P2 Baustein 1 (`6974f30`+Fix `b7123cc`): Owned-Restore-Setter
+  (rtc/ticks/noise) + reiner SATCAP03-Hüllen-Vorprüfer. Test grün.
+- P2 Baustein 2 (`1f2340b`, Tests `b278924`): SATCAP04 mit IDNT-Chunk
+  (build_id, PAL, cart_mib, media_present+fingerprint FNV-1a über Skalar-
+  Geometrie via `saturn_fat_cd_identity()`, bios_present, noise_seed);
+  Envelope validiert IDNT + CRAM-Kreuzcheck. Alle Capture-Tests auf v4.
+- P2 Baustein 3 (`17b556e`): staged Restore der Owned-Services
+  `saturn_state_restore()` — Phase 1 Hüllen-Validierung, Phase 2
+  Identitätsbindung, Phase 3 Staging/Preflight (inkl. `*_restore_check`-
+  Trennungen in rtc/ticks), Phase 4 Apply; Ablehnung erhält alle Dienste.
+  Neuer Test `state_restore_test.c` (Happy, 6 Identitätsvarianten, ONOI-0,
+  Magic, Clock-Bindung, externer Pfad) in `build_native.sh`. Zusätzlich
+  Envelope-Magic jetzt voll 8 Bytes (`magic_is`) — SATCAP03 mit falscher
+  Version-Feld-Tarnung wird abgelehnt. Lokal UBSan grün (alle 3 Tests).
+  **KEIN vollständiger Maschinen-Restore**: noch keine OPAD/CRAM/WRAM-
+  und keine Upstream-Chunk-Restores.
 
 ## Offene Pflichtpunkte
 
-P2 weiter: SATCAP04-IDNT, Staging-Import über LK-API/Loader/Owner/Session/
-Worker, Replay-/Reopen-Tests am gepinnten Core. Danach P3–P8. Details:
+P2 weiter: Baustein 4 (OPAD-Restore über `saturn_pad_restore` mit
+Preflight-Validierung gegen die Publish-Invarianten, in
+`saturn_state_restore` verdrahtet), danach CRAM/WRAM und Upstream-
+LoadState-Staging, LK-API/Loader/Owner/Session/Worker-Verdrahtung,
+Replay-/Reopen-Tests am gepinnten Core. Danach P3–P8. Details:
 SPRINT_STATUS.md.
 
 ## Letzter ursächlicher Fehler
 
-Keiner offen. (CI auf `6974f30` scheiterte am `service-capture-test`:
-Test setzte globales `fail=1` für Fault-Injection und setzte es nie zurück;
-Fix in `b7123cc` — 1 Zeile, nur Test. Danach beide Runs grün.)
+Keiner offen. (Restore-Test scheiterte anfangs an Clock-Bindung und
+Envelope-Magic: `name_is` verglich nur 4 Bytes, SATCAP03 passierte;
+behoben durch volles 8-Byte-`magic_is` in state_envelope.c.)
 
 ## Uncommittete Änderungen
 
-Nach diesem Commit nur noch: fremde, vorbestehende Dirty-Datei
+Nur noch die fremde, vorbestehende Dirty-Datei
 `dev/lcm/H070D_18DM/h070d_18dm.c` — NICHT anfassen/committen.
 
 ## Entscheidungen
@@ -79,7 +93,9 @@ Nach diesem Commit nur noch: fremde, vorbestehende Dirty-Datei
 
 ## Nächste konkrete Aktion
 
-P2 Baustein 2: SATCAP04-Envelope mit IDNT-Chunk (Build-/Medien-/BIOS-
-Bindung aus vorhandenen Mechanismen ableiten — `bios.h`/`fat_cd.h`
-bieten nur present/fault/bind; keine Hash-Accessoren) + Staging-Import
-und Replay-Test am gepinnten Core. Erst dann P3–P8.
+P2 Baustein 4: OPAD-Restore in `pad.c/.h` (`saturn_pad_restore_check`
++ `saturn_pad_restore`, Wire-Konsistenz gegen `publish()` prüfen,
+pressed-Bits dekodieren, erst dann `PORTDATA1/2` neu publizieren),
+Verdrahtung in `state_restore.c`, Test-Erweiterung in
+`state_restore_test.c`, lokaler UBSan-Lauf, Commit + Push, CI abwarten.
+Erst dann P3–P8.
