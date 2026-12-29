@@ -32,6 +32,7 @@ static int name_is(const uint8_t *p, const char *want)
  * tree at pin 8926b0c6c347f8c5c755911ddb0ac695420ffbf8. */
 struct expected_chunk { const char name[4]; uint32_t version; int owned; };
 static const struct expected_chunk sequence[] = {
+    {{"IDNT"}, 1u, 1},
     {{"CART"}, 1u, 0},
     {{"CS2 "}, 2u, 0},
     {{"MSH2"}, 1u, 0},
@@ -49,6 +50,27 @@ static const struct expected_chunk sequence[] = {
     {{"WRAM"}, 1u, 1},
 };
 
+/* IDNT payload: u32 build_id, u8 pal, u8 cart_ram_mib, u8 media_present,
+ * u8 bios_present, u64 noise_seed (offset 8), u64 media_fingerprint
+ * (offset 16); exactly 24 bytes. */
+static int validate_idnt(const uint8_t *p, uint32_t size,
+                         struct saturn_state_envelope *tmp)
+{
+    if(size != 24u) return SATURN_ENVELOPE_OWNED;
+    if(rd32(p) == 0u || p[4] > 1u ||
+       (p[5] != 0u && p[5] != 1u && p[5] != 4u) ||
+       p[6] > 1u || p[7] > 1u)
+        return SATURN_ENVELOPE_OWNED;
+    if(!p[6] && rd64(p + 16) != 0u) return SATURN_ENVELOPE_OWNED;
+    tmp->build_id = rd32(p);
+    tmp->pal = p[4];
+    tmp->idnt_cart_mib = p[5];
+    tmp->media_present = p[6];
+    tmp->bios_present = p[7];
+    tmp->noise_seed = rd64(p + 8);
+    tmp->media_fingerprint = rd64(p + 16);
+    return SATURN_ENVELOPE_OK;
+}
 static int validate_cram(const uint8_t *p, uint32_t size,
                          struct saturn_state_envelope *tmp)
 {
@@ -56,6 +78,8 @@ static int validate_cram(const uint8_t *p, uint32_t size,
     if(size < 8) return SATURN_ENVELOPE_OWNED;
     mib = rd32(p); ram_bytes = rd32(p + 4);
     if(mib != 0u && mib != 1u && mib != 4u) return SATURN_ENVELOPE_OWNED;
+    /* IDNT precedes CRAM in the sequence, so its cart size is known. */
+    if(mib != tmp->idnt_cart_mib) return SATURN_ENVELOPE_OWNED;
     if((uint64_t)ram_bytes != (uint64_t)mib * SATURN_STATE_MIB)
         return SATURN_ENVELOPE_OWNED;
     if((uint64_t)size != 8u + (uint64_t)ram_bytes) return SATURN_ENVELOPE_OWNED;
@@ -113,8 +137,8 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
 
     if(!data) return SATURN_ENVELOPE_ARGUMENT;
     if(size < SATURN_STATE_HEADER_BYTES) return SATURN_ENVELOPE_TRUNCATED;
-    if(!name_is(data, "SATCAP03")) return SATURN_ENVELOPE_HEADER;
-    if(rd32(data + 8) != 3u) return SATURN_ENVELOPE_HEADER;
+    if(!name_is(data, "SATCAP04")) return SATURN_ENVELOPE_HEADER;
+    if(rd32(data + 8) != 4u) return SATURN_ENVELOPE_HEADER;
     if(rd32(data + 12) != sizeof(void *) * 8u) return SATURN_ENVELOPE_HEADER;
     tmp.version = rd32(data + 8);
     tmp.pointer_bits = rd32(data + 12);
@@ -139,7 +163,10 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
         payload = data + pos + SATURN_STATE_CHUNK_HEADER_BYTES;
         rc = SATURN_ENVELOPE_OK;
         if(want->owned) {
-            if(name_is(data + pos, "CRAM")) rc = validate_cram(payload, chunk_size, &tmp);
+            if(name_is(data + pos, "IDNT")) {
+                tmp.idnt_offset = (size_t)(payload - data);
+                rc = validate_idnt(payload, chunk_size, &tmp);
+            } else if(name_is(data + pos, "CRAM")) rc = validate_cram(payload, chunk_size, &tmp);
             else if(name_is(data + pos, "ORTC")) {
                 tmp.ortc_offset = (size_t)(payload - data);
                 rc = validate_ortc(payload, chunk_size);

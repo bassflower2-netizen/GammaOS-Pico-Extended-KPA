@@ -4,20 +4,31 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Pure pre-validation of the SATCAP03 capture envelope written by
+/* Pure pre-validation of the SATCAP04 capture envelope written by
  * saturn_engine_capture (engine.c). This module never touches guest,
  * worker or service state; a later import phase uses the reported offsets
  * to stage data and only then calls the owning restore entry points.
  *
  * Upstream component payloads are opaque here: their header versions are
  * checked, but payload contents stay with the pinned core's LoadState.
- * Owned chunks (CRAM/ORTC/OTIM/ONOI/OPAD/WRAM) are fully validated,
- * including cross-field consistency and encodable value ranges. */
+ * Owned chunks (IDNT/CRAM/ORTC/OTIM/ONOI/OPAD/WRAM) are fully validated,
+ * including cross-field consistency and encodable value ranges. SATCAP03
+ * captures are rejected: they predate the identity binding.
+ *
+ * Build-identity constant written by the capture's IDNT chunk. The
+ * validator only requires it to be nonzero; import-time comparison against
+ * the running build is a later restore phase. */
+#define SATURN_STATE_BUILD_ID 1u
 struct saturn_state_envelope {
     uint32_t version;
     uint32_t pointer_bits;
+    uint32_t build_id;
+    uint32_t pal;
+    uint32_t idnt_cart_mib;
     uint32_t cram_mib;
-    size_t ortc_offset, otim_offset, onoi_offset, opad_offset, wram_offset;
+    unsigned media_present, bios_present;
+    uint64_t noise_seed, media_fingerprint;
+    size_t idnt_offset, ortc_offset, otim_offset, onoi_offset, opad_offset, wram_offset;
 };
 
 enum saturn_state_envelope_result {

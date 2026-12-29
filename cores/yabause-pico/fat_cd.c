@@ -109,6 +109,33 @@ int saturn_fat_cd_bind(const struct saturn_fat_cd *cd)
 void saturn_fat_cd_release(void)
 {memset(&selected,0,sizeof selected);bound=present=opened=faulted=drive_status=0;}
 int saturn_fat_cd_present(void) {return (int)present;}
+static uint64_t id_feed_u32(uint64_t h,uint32_t v)
+{for(unsigned i=0;i<4u;i++){h^=(uint8_t)(v>>(8u*i));h*=1099511628211ull;}return h;}
+static uint64_t id_feed_u8(uint64_t h,uint8_t v){h^=v;h*=1099511628211ull;return h;}
+int saturn_fat_cd_identity(uint64_t *out)
+{
+    if(!out || !bound || !present || !valid(&selected))return -1;
+    const struct ps1_media *m=&selected.media;
+    uint64_t h=14695981039346656037ull;
+    h=id_feed_u32(h,m->track_count);h=id_feed_u32(h,m->sectors);h=id_feed_u32(h,m->file_count);
+    h=id_feed_u32(h,m->data.sectors);h=id_feed_u32(h,m->data.first_sector);
+    h=id_feed_u32(h,m->data.mode);h=id_feed_u32(h,m->data.source_bytes);
+    h=id_feed_u32(h,m->data.file.size);h=id_feed_u32(h,m->data.file.first_clus);
+    h=id_feed_u8(h,m->data.file.ex_nofat);
+    for(unsigned i=0;i<m->file_count;i++){
+        h=id_feed_u32(h,m->source[i].source_bytes);
+        h=id_feed_u32(h,m->source[i].file.size);
+        h=id_feed_u32(h,m->source[i].file.first_clus);
+        h=id_feed_u8(h,m->source[i].file.ex_nofat);
+    }
+    for(unsigned i=0;i<m->track_count;i++){
+        h=id_feed_u32(h,m->track[i].start);h=id_feed_u32(h,m->track[i].sectors);
+        h=id_feed_u32(h,m->track[i].mode);h=id_feed_u32(h,m->track[i].file_index);
+        h=id_feed_u32(h,m->track[i].first_sector);h=id_feed_u32(h,m->track[i].pregap);
+        h=id_feed_u32(h,m->track[i].stored_pregap);
+    }
+    *out=h;return 0;
+}
 int saturn_fat_cd_fault(void) {return (int)faulted;}
 int saturn_fat_cd_lba(uint32_t lba)
 {return present && lba<selected.media.data.sectors;}

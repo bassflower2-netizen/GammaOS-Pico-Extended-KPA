@@ -14,6 +14,7 @@
 #include "smpc.h"
 #include "vdp1.h"
 #include "state_io.h"
+#include "state_envelope.h"
 #include "peripheral.h"
 #include "libretro.h"
 #include <string.h>
@@ -195,19 +196,36 @@ int saturn_engine_reset(void)
     }
     saturn_diagnostic_flush();busy=0;return failed?SATURN_ENGINE:0;
 }
-/* Native component capture only; not a restorable whole-machine format.
- * Missing owned-service/timing fields and safe import remain explicit work. */
+/* SATCAP04 component capture with IDNT build/media binding. Restore is
+ * still staged: the envelope pre-validator (state_envelope.c) checks the
+ * bytes before any import phase may apply owned-service restore setters. */
 static int capture(void *out,size_t cap)
 {
     uint32_t mib=host.cart_ram_mib,ram_bytes=mib*1024u*1024u;
     int type=mib==1?CART_DRAM8MBIT:mib==4?CART_DRAM32MBIT:CART_NONE;
     if(!inside(CartridgeArea,sizeof *CartridgeArea)||CartridgeArea->carttype!=type||
        (ram_bytes?!inside(CartridgeArea->dram,ram_bytes):CartridgeArea->dram!=0))return SATURN_ENGINE;
+    /* Identity binding is read before any state output so a present-but-
+     * unidentifiable medium aborts cleanly instead of emitting half a
+     * capture. Fingerprint covers scalar geometry only (fat_cd.c). */
+    unsigned media_present=(unsigned)saturn_fat_cd_present();
+    uint64_t fingerprint=0;
+    if(media_present && saturn_fat_cd_identity(&fingerprint))return SATURN_ENGINE;
+    if(!media_present)fingerprint=0;
+    unsigned bios_present=(unsigned)saturn_bios_present();
     unsigned mode=out?SATURN_STATE_WRITE:SATURN_STATE_COUNT;
     if(saturn_state_begin(mode,out,cap))return SATURN_ARGUMENT;
     void *stream=out;void **target=out?&stream:0;
-    static const char magic[8]="SATCAP03";uint32_t version=3,bits=sizeof(void *)*8u;
+    static const char magic[8]="SATCAP04";uint32_t version=4,bits=sizeof(void *)*8u;
     MemStateWrite((void *)magic,1,8,target);MemStateWrite(&version,4,1,target);MemStateWrite(&bits,4,1,target);
+    /* IDNT v1 payload: u32 build_id, u8 pal, u8 cart_ram_mib, u8 media_present,
+     * u8 bios_present, u64 noise_seed @8, u64 fingerprint @16. No pointers. */
+    int idnt_offset=MemStateWriteHeader(target,"IDNT",1);
+    uint32_t build_id=SATURN_STATE_BUILD_ID,pal=host.pal;
+    uint8_t flags[4]={(uint8_t)pal,(uint8_t)mib,(uint8_t)media_present,(uint8_t)bios_present};
+    MemStateWrite(&build_id,4,1,target);MemStateWrite(flags,1,4,target);
+    MemStateWrite(&host.noise_seed,8,1,target);MemStateWrite(&fingerprint,8,1,target);
+    MemStateFinishHeader(target,idnt_offset);
     CartSaveState(target);Cs2SaveState(target);SH2SaveState(MSH2,target);SH2SaveState(SSH2,target);
     SoundSaveState(target);ScuSaveState(target);SmpcSaveState(target);Vdp1SaveState(target);Vdp2SaveState(target);
     /* Upstream CART stores type alone. Preserve the actual admitted native

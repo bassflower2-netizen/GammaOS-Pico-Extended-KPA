@@ -21,6 +21,11 @@ int saturn_fat_cd_open(fat_vol *,const char *,struct saturn_fat_cd *);
 int saturn_fat_cd_bind(const struct saturn_fat_cd *);
 void saturn_fat_cd_release(void);
 int saturn_fat_cd_present(void);
+/* Pure identity fingerprint of the currently bound selection: FNV-1a 64
+ * over scalar geometry fields only (track/source metadata and data-track
+ * extents), never FAT pointers or volume handles. Returns 0 and stores the
+ * fingerprint in *out when a valid media is bound, -1 otherwise. */
+int saturn_fat_cd_identity(uint64_t *out);
 int saturn_fat_cd_fault(void);
 int saturn_fat_cd_disjoint(const void *,size_t);
 int saturn_fat_cd_lba(uint32_t);

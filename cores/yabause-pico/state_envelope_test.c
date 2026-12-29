@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Pure envelope validation test for state_envelope.c. Builds a synthetic
- * SATCAP03 capture in memory (upstream payloads are opaque dummy bytes,
+ * SATCAP04 capture in memory (upstream payloads are opaque dummy bytes,
  * owned chunks carry real values) and checks acceptance, reported offsets,
- * and rejection of every structural/value corruption without touching any
- * guest or service state. */
+ * identity binding, and rejection of every structural/value corruption
+ * without touching any guest or service state. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -46,9 +46,21 @@ static size_t build_capture(uint8_t *cram_ram)
     const uint32_t opad_len = 4u + 2u * (4u + 4u + 256u);
     unsigned i;
     g_len = 0;
-    memcpy(g_buf, "SATCAP03", 8); put32(8, 3u);
+    memcpy(g_buf, "SATCAP04", 8); put32(8, 4u);
     put32(12, (uint32_t)(sizeof(void *) * 8u));
     g_len = 16; /* header consumed; first chunk follows */
+    /* IDNT v1: build_id=1, pal=1, cart=1MiB, media+bios present,
+     * noise_seed=0x1122334455667788, fingerprint=0xAABBCCDDEEFF0011.
+     * All fields little-endian, matching state_envelope.c. */
+    { size_t at = g_len;
+      uint32_t bid = SATURN_STATE_BUILD_ID;
+      uint8_t fl[4] = {1u, 1u, 1u, 1u}; /* pal, cart_mib, media, bios */
+      memcpy(g_buf + at, "IDNT", 4); put32(at + 4, 1u); put32(at + 8, 24u);
+      put32(at + 12, bid); memcpy(g_buf + at + 16, fl, 4);
+      put32(at + 20, 0x55667788u); put32(at + 24, 0x11223344u); /* noise_seed */
+      put32(at + 28, 0xEEFF0011u); put32(at + 32, 0xAABBCCDDu); /* fingerprint */
+      g_len = at + 12 + 24;
+    }
     for(i = 0; i < sizeof(up) / sizeof(up[0]); ++i)
         emit_chunk(up[i].name, up[i].version, dummy, sizeof(dummy));
     /* CRAM: mib=1, ram_bytes=1MiB, then DRAM payload. */
@@ -89,10 +101,54 @@ static void expect_ok(void)
 {
     struct saturn_state_envelope env;
     assert(saturn_state_envelope_validate(g_buf, g_len, &env) == SATURN_ENVELOPE_OK);
-    assert(env.version == 3u && env.pointer_bits == (uint32_t)(sizeof(void *) * 8u));
-    assert(env.cram_mib == 1u);
-    assert(env.ortc_offset < env.otim_offset && env.otim_offset < env.onoi_offset &&
-           env.onoi_offset < env.opad_offset && env.opad_offset < env.wram_offset);
+    assert(env.version == 4u && env.pointer_bits == (uint32_t)(sizeof(void *) * 8u));
+    assert(env.build_id == SATURN_STATE_BUILD_ID && env.pal == 1u);
+    assert(env.idnt_cart_mib == 1u && env.cram_mib == 1u);
+    assert(env.media_present == 1u && env.bios_present == 1u);
+    assert(env.noise_seed == 0x1122334455667788ull &&
+           env.media_fingerprint == 0xAABBCCDDEEFF0011ull);
+    assert(env.idnt_offset == 28u);
+    assert(env.idnt_offset < env.ortc_offset && env.ortc_offset < env.otim_offset &&
+           env.otim_offset < env.onoi_offset && env.onoi_offset < env.opad_offset &&
+           env.opad_offset < env.wram_offset);
+}
+
+/* IDNT rejection probes; restore the good bytes after each. */
+static void probe_idnt(void)
+{
+    struct saturn_state_envelope env;
+    size_t off;
+    assert(saturn_state_envelope_validate(g_buf, g_len, &env) == SATURN_ENVELOPE_OK);
+    off = env.idnt_offset;
+    /* Bad pal. */
+    g_buf[off + 4] = 2u;
+    assert(saturn_state_envelope_validate(g_buf, g_len, &env) == SATURN_ENVELOPE_OWNED);
+    g_buf[off + 4] = 1u;
+    /* Bad cart size (not 0/1/4 MiB). */
+    g_buf[off + 5] = 2u;
+    assert(saturn_state_envelope_validate(g_buf, g_len, &env) == SATURN_ENVELOPE_OWNED);
+    g_buf[off + 5] = 1u;
+    /* Zero build id. */
+    put32(off, 0u);
+    assert(saturn_state_envelope_validate(g_buf, g_len, &env) == SATURN_ENVELOPE_OWNED);
+    put32(off, SATURN_STATE_BUILD_ID);
+    /* media_present=0 with a nonzero fingerprint. */
+    g_buf[off + 6] = 0u;
+    assert(saturn_state_envelope_validate(g_buf, g_len, &env) == SATURN_ENVELOPE_OWNED);
+    g_buf[off + 6] = 1u;
+    /* IDNT cart size disagrees with the CRAM chunk. */
+    g_buf[off + 5] = 4u;
+    assert(saturn_state_envelope_validate(g_buf, g_len, &env) == SATURN_ENVELOPE_OWNED);
+    g_buf[off + 5] = 1u;
+    /* Corrupt IDNT name (dropped identity chunk). */
+    g_buf[16] = 'X';
+    assert(saturn_state_envelope_validate(g_buf, g_len, &env) == SATURN_ENVELOPE_CHUNK);
+    g_buf[16] = 'I';
+    /* Wrong IDNT version. */
+    put32(16 + 4, 2u);
+    assert(saturn_state_envelope_validate(g_buf, g_len, &env) == SATURN_ENVELOPE_CHUNK);
+    put32(16 + 4, 1u);
+    expect_ok();
 }
 
 int main(void)
@@ -115,9 +171,12 @@ int main(void)
     g_buf[0] ^= 1;
     assert(saturn_state_envelope_validate(g_buf, good_len, &env) == SATURN_ENVELOPE_HEADER);
     g_buf[0] ^= 1;
-    put32(8, 2u);
+    /* SATCAP03 predates the identity binding and must be rejected. */
+    memcpy(g_buf, "SATCAP03", 8); put32(8, 3u);
     assert(saturn_state_envelope_validate(g_buf, good_len, &env) == SATURN_ENVELOPE_HEADER);
-    put32(8, 3u);
+    memcpy(g_buf, "SATCAP04", 8); put32(8, 4u);
+    expect_ok();
+    probe_idnt();
     put32(12, (uint32_t)(sizeof(void *) * 8u) ^ 1u);
     assert(saturn_state_envelope_validate(g_buf, good_len, &env) == SATURN_ENVELOPE_HEADER);
     put32(12, (uint32_t)(sizeof(void *) * 8u));
@@ -130,13 +189,13 @@ int main(void)
     g_buf[good_len] = 0;
     assert(saturn_state_envelope_validate(g_buf, good_len + 1, &env) == SATURN_ENVELOPE_TRUNCATED);
 
-    /* First upstream chunk: wrong version and wrong name. */
-    put32(16 + 4, 2u);
+    /* First upstream chunk is now at offset 16 + 12 + 24 (after IDNT). */
+    put32(52 + 4, 2u);
     assert(saturn_state_envelope_validate(g_buf, good_len, &env) == SATURN_ENVELOPE_CHUNK);
-    put32(16 + 4, 1u);
-    g_buf[16] = 'X';
+    put32(52 + 4, 1u);
+    g_buf[52] = 'X';
     assert(saturn_state_envelope_validate(g_buf, good_len, &env) == SATURN_ENVELOPE_CHUNK);
-    g_buf[16] = 'C';
+    g_buf[52] = 'C';
 
     /* Owned-chunk value corruptions via reported offsets. Capture a
      * successful envelope into main's env first; failed probes above left
@@ -164,6 +223,6 @@ int main(void)
 
     free(cram_ram);
     free(g_buf);
-    puts("SATCAP03 envelope pre-validation: order/versions, owned-value consistency, offsets and rejection paths passed");
+    puts("SATCAP04 envelope pre-validation: order/versions, IDNT identity binding, owned-value consistency, offsets and rejection paths passed");
     return 0;
 }
