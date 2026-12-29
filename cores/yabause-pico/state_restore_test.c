@@ -36,6 +36,11 @@ static void le32(uint8_t *p, uint32_t v)
     p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
 }
 static void le64(uint8_t *p, uint64_t v) { le32(p, (uint32_t)v); le32(p + 4, (uint32_t)(v >> 32)); }
+static uint32_t rd32l(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
 
 static size_t emit_chunk(const char *name, uint32_t version, const uint8_t *payload, uint32_t plen)
 {
@@ -89,6 +94,11 @@ static uint16_t opad_wire(uint16_t pressed)
  * to 1 and 4 for the non-empty CRAM paths. */
 static uint32_t g_cart_mib = 0;
 
+/* CART chunk payload length for build_capture. Default 8 (dummy bytes);
+ * the upstream stage tests set it to 4, the only genuine size: pinned
+ * CartSaveState writes exactly one u32 carttype. */
+static uint32_t g_cart_payload_len = 8u;
+
 /* Deterministic position-dependent RAM fill, so staging buffers can be
  * verified byte-exactly instead of by uniform-fill spot checks. */
 static uint8_t ram_pattern(size_t i)
@@ -120,7 +130,8 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
       le64(p + 16, MEDIA_FP);
       emit_chunk("IDNT", 1, p, sizeof(p)); }
     for(i = 0; i < sizeof(up) / sizeof(up[0]); ++i)
-        emit_chunk(up[i].name, up[i].version, dummy, sizeof(dummy));
+        emit_chunk(up[i].name, up[i].version, dummy,
+                   i == 0u ? g_cart_payload_len : sizeof(dummy));
     /* CRAM: mib=g_cart_mib, ram_bytes=mib*MiB, pattern-filled data. */
     { size_t bytes = (size_t)g_cart_mib * SATURN_STATE_MIB;
       uint32_t plen = (uint32_t)(8u + bytes);
@@ -578,6 +589,108 @@ int main(void)
         free(wram_stg);
     }
     g_cart_mib = 0u;
+
+    /* ---- Block 6: saturn_state_stage_upstream ----
+     * Chunk offsets with CART payload 4 (the genuine upstream size):
+     * header 16, IDNT hdr@16 +24 -> CART hdr@52 +4 -> CS2 hdr@68. */
+    {
+        struct saturn_state_restore_identity id;
+        uint8_t *stage = malloc(256u);
+        size_t len, staged_len, src, dst;
+        unsigned i;
+        assert(stage);
+        g_cart_payload_len = 4u;
+        len = build_capture(virtual_fields, 0x53435350u);
+        assert(memcmp(g_buf + 52u, "CART", 4) == 0);
+        assert(rd32l(g_buf + 52u + 8u) == 4u);
+        assert(memcmp(g_buf + 68u, "CS2 ", 4) == 0);
+
+        /* Size query: NULL buffer with capacity 0 reports the exact
+         * total (CART 12+4 plus eight chunks of 12+8). */
+        id = identity();
+        staged_len = 0;
+        assert(saturn_state_stage_upstream(g_buf, len, &id, 0, 0,
+                                           &staged_len) == SATURN_RESTORE_OK);
+        assert(staged_len == 16u + 8u * 20u);
+
+        /* Happy path: all nine upstream chunks copied verbatim and in
+         * capture order; the sentinel tail past staged_len untouched. */
+        memset(stage, 0x5au, 256u);
+        assert(saturn_state_stage_upstream(g_buf, len, &id, stage,
+                                           256u, &staged_len) ==
+               SATURN_RESTORE_OK);
+        assert(staged_len == 176u);
+        src = 52u; dst = 0;
+        for(i = 0; i < 9u; ++i) {
+            uint32_t plen = rd32l(g_buf + src + 8u);
+            assert(memcmp(stage + dst, g_buf + src, 12u + plen) == 0);
+            src += 12u + (size_t)plen;
+            dst += 12u + (size_t)plen;
+        }
+        assert(dst == staged_len);
+        for(i = staged_len; i < 256u; ++i)
+            assert(stage[i] == 0x5au);
+
+        /* Undersized destination: ARGUMENT, buffer untouched. */
+        memset(stage, 0x5au, 256u);
+        assert(saturn_state_stage_upstream(g_buf, len, &id, stage,
+                                           staged_len - 1u, &staged_len) ==
+               SATURN_RESTORE_ARGUMENT);
+        for(i = 0; i < 256u; ++i)
+            assert(stage[i] == 0x5au);
+
+        /* NULL buffer with nonzero capacity is not a query. */
+        assert(saturn_state_stage_upstream(g_buf, len, &id, 0, 16u,
+                                           &staged_len) ==
+               SATURN_RESTORE_ARGUMENT);
+        /* NULL arguments rejected. */
+        assert(saturn_state_stage_upstream(0, len, &id, stage, 256u,
+                                           &staged_len) ==
+               SATURN_RESTORE_ARGUMENT);
+        assert(saturn_state_stage_upstream(g_buf, len, &id, stage, 256u,
+                                           0) == SATURN_RESTORE_ARGUMENT);
+
+        /* Identity mismatch (media flag): IDENTITY, buffer untouched. */
+        memset(stage, 0x5au, 256u);
+        id = identity();
+        id.media_present = 0u;
+        assert(saturn_state_stage_upstream(g_buf, len, &id, stage,
+                                           256u, &staged_len) ==
+               SATURN_RESTORE_IDENTITY);
+        for(i = 0; i < 256u; ++i)
+            assert(stage[i] == 0x5au);
+
+        /* Non-genuine CART payload (8 bytes, dummy fixture default):
+         * the envelope accepts it, the upstream preflight must not. */
+        g_cart_payload_len = 8u;
+        len = build_capture(virtual_fields, 0x53435350u);
+        memset(stage, 0x5au, 256u);
+        id = identity();
+        assert(saturn_state_stage_upstream(g_buf, len, &id, stage,
+                                           256u, &staged_len) ==
+               SATURN_RESTORE_ENVELOPE);
+        for(i = 0; i < 256u; ++i)
+            assert(stage[i] == 0x5au);
+
+        /* Non-empty floor: shrink CS2 payload to 2 bytes by shifting the
+         * rest of the capture left. Envelope walk stays structurally
+         * valid, so rejection must come from the upstream preflight. */
+        g_cart_payload_len = 4u;
+        len = build_capture(virtual_fields, 0x53435350u);
+        assert(memcmp(g_buf + 68u, "CS2 ", 4) == 0);
+        le32(g_buf + 68u + 8u, 2u);
+        memmove(g_buf + 82u, g_buf + 88u, len - 88u);
+        len -= 6u;
+        memset(stage, 0x5au, 256u);
+        assert(saturn_state_stage_upstream(g_buf, len, &id, stage,
+                                           256u, &staged_len) ==
+               SATURN_RESTORE_ENVELOPE);
+        for(i = 0; i < 256u; ++i)
+            assert(stage[i] == 0x5au);
+
+        free(stage);
+    }
+    g_cart_payload_len = 8u;
 
     free(g_buf);
     return 0;

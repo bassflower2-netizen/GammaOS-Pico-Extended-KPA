@@ -69,4 +69,37 @@ int saturn_state_restore_ram(const uint8_t *data, size_t size,
                              const struct saturn_state_restore_identity *expected,
                              void *cram_out, size_t cram_cap,
                              void *wram_out, size_t wram_cap);
+
+/* Staged upstream-core payload import (P2 building block 6).
+ *
+ * Validates the envelope and identity exactly like the other entry
+ * points, then re-walks the chunk sequence and copies all nine upstream
+ * component chunks (CART, CS2 , MSH2, SSH2, SCSP, SCU , SMPC, VDP1,
+ * VDP2) verbatim -- 12-byte header plus payload -- into a caller-owned
+ * staging buffer in canonical capture order. No live core state is
+ * touched: the pinned upstream LoadState routines read directly into
+ * globals via MemStateRead without length or value checks, so a P3
+ * apply step must feed only this preflighted staged copy through
+ * saturn_state_begin(READ) on the paused serialised worker.
+ *
+ * Preflight runs before any byte is copied: each upstream header name
+ * and version must match the pinned writer's table (including the
+ * trailing-space names "CS2 " and "SCU "), the CART payload must be
+ * exactly 4 bytes (CartSaveState writes only carttype), every other
+ * upstream payload must be non-empty (header-only chunks are never
+ * produced), and the summed staged size must fit staging_cap. A
+ * rejection leaves the staging buffer untouched.
+ *
+ * staging_out may be NULL with staging_cap 0 to query the required
+ * size; on success *staged_len then receives the exact byte count.
+ * Returns SATURN_RESTORE_OK, SATURN_RESTORE_ARGUMENT (NULL
+ * data/identity/staged_len, or insufficient capacity),
+ * SATURN_RESTORE_ENVELOPE or SATURN_RESTORE_IDENTITY. This entry point
+ * never claims a machine restore: WRAM/CRAM go through
+ * saturn_state_restore_ram and the owned services through
+ * saturn_state_restore; upstream payloads are staged only. */
+int saturn_state_stage_upstream(const uint8_t *data, size_t size,
+                                const struct saturn_state_restore_identity *expected,
+                                void *staging_out, size_t staging_cap,
+                                size_t *staged_len);
 #endif
