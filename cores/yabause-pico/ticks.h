@@ -14,4 +14,9 @@ uint64_t SaturnOwnedTicks(void);
 /* Read-only internal capture: fraction, sampled flag, external-source flag.
  * Callback/context are process bindings and are never serialized. */
 void saturn_ticks_capture(uint64_t *,uint32_t [3]);
+/* Restore a captured triple without touching the callback/context binding.
+ * Rejects out-of-range fields, sampled-without-external, and any external
+ * flag that disagrees with the live binding; rejection preserves state.
+ * A latched fault is not cleared by restore. Engine busy guard only. */
+int saturn_ticks_restore(uint64_t,uint32_t [3]);
 #endif

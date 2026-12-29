@@ -39,5 +39,37 @@ int main(void)
         }
     }
     saturn_noise_release();assert(!saturn_noise_capture());
+    /* Restore setters: capture -> perturb -> restore reproduces the exact
+     * captured state; invalid values are rejected and preserve the live one. */
+    saturn_rtc_begin(951868799);for(unsigned i=0;i<10;i++)saturn_rtc_frame(1);
+    uint64_t rtc_value;uint32_t rtc_fraction;saturn_rtc_capture(&rtc_value,&rtc_fraction);
+    saturn_rtc_frame(0);assert(saturn_rtc_restore(SATURN_RTC_MAX + 1u,0)==-1);
+    assert(saturn_rtc_restore(rtc_value,60000u)==-1);saturn_rtc_capture(&value,&fraction);
+    assert(value!=rtc_value||fraction!=rtc_fraction);
+    assert(!saturn_rtc_restore(rtc_value,rtc_fraction));
+    saturn_rtc_capture(&value,&fraction);assert(value==rtc_value&&fraction==rtc_fraction);
+    saturn_ticks_bind(0,0);for(unsigned i=0;i<7;i++)saturn_ticks_frame(1);
+    uint64_t tick_value;uint32_t tick_fields[3];saturn_ticks_capture(&tick_value,tick_fields);
+    saturn_ticks_frame(0);assert(saturn_ticks_restore(tick_value,(uint32_t[]){3,0,0})==-1);
+    assert(saturn_ticks_restore(tick_value,(uint32_t[]){0,1,0})==-1);
+    assert(saturn_ticks_restore(tick_value,(uint32_t[]){0,0,1})==-1); /* no live binding */
+    saturn_ticks_capture(&value,fields);assert(value!=tick_value||fields[0]!=tick_fields[0]);
+    assert(!saturn_ticks_restore(tick_value,tick_fields));
+    saturn_ticks_capture(&value,fields);
+    assert(value==tick_value&&fields[0]==tick_fields[0]&&!fields[1]&&!fields[2]);
+    supplied=424242;calls=0;saturn_ticks_bind(&calls,clock_us);assert(!saturn_ticks_sample());
+    saturn_ticks_capture(&tick_value,tick_fields);
+    assert(!saturn_ticks_restore(tick_value,(uint32_t[]){0,1,1}));
+    saturn_ticks_capture(&value,fields);
+    assert(value==tick_value&&fields[0]==0&&fields[1]==1&&fields[2]==1&&calls==1);
+    /* A latched fault survives restore; only release rebinds. */
+    fail=1;assert(saturn_ticks_sample()==-1&&saturn_ticks_fault());fail=0;
+    assert(!saturn_ticks_restore(tick_value,(uint32_t[]){0,1,1}));
+    assert(saturn_ticks_fault()&&calls==2);
+    saturn_ticks_release();saturn_rtc_release();
+    saturn_noise_begin(7);uint32_t noise_state=saturn_noise_capture();SaturnOwnedNoise();
+    assert(saturn_noise_restore(noise_state)==0&&saturn_noise_capture()==noise_state);
+    assert(saturn_noise_restore(0)==-1&&saturn_noise_capture()==noise_state);
+    saturn_noise_release();assert(!saturn_noise_capture());
     puts("Saturn read-only service capture: RTC fractions/saturation, virtual/external ticks, no callback sampling, exact non-consuming PRNG and release state passed");return 0;
 }

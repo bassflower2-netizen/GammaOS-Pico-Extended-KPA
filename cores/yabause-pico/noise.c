@@ -10,3 +10,8 @@ uint32_t SaturnOwnedNoise(void)
 void saturn_noise_release(void) {state=0;}
 
 uint32_t saturn_noise_capture(void) {return state;}
+int saturn_noise_restore(uint32_t value)
+{
+    if(value==0)return -1;
+    state=value;return 0;
+}

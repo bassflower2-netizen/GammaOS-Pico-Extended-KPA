@@ -13,4 +13,7 @@ void saturn_rtc_release(void);
 void SaturnOwnedRtc(unsigned char *);
 /* Internal read-only capture under the engine busy guard; valid outputs. */
 void saturn_rtc_capture(uint64_t *,uint32_t *);
+/* Restore a captured pair only if it is encodable and fraction < 60000.
+ * Rejection preserves the current state. Engine busy guard only. */
+int saturn_rtc_restore(uint64_t,uint32_t);
 #endif

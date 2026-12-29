@@ -12,4 +12,7 @@ uint32_t SaturnOwnedNoise(void);
 uint32_t SaturnOwnedNoiseDigest(void);
 /* Current PRNG state without consuming its next value; engine guard only. */
 uint32_t saturn_noise_capture(void);
+/* Restore a captured PRNG state. Zero is rejected: it would freeze xorshift32
+ * and is never produced by saturn_noise_begin. Engine busy guard only. */
+int saturn_noise_restore(uint32_t);
 #endif

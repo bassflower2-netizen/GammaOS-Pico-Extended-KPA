@@ -38,3 +38,8 @@ void SaturnOwnedRtc(unsigned char *out) {(void)saturn_rtc_encode(seconds,out);}
 
 void saturn_rtc_capture(uint64_t *value,uint32_t *subsecond)
 {*value=seconds;*subsecond=fraction;}
+int saturn_rtc_restore(uint64_t value,uint32_t subsecond)
+{
+    if(value>SATURN_RTC_MAX || subsecond>=60000u)return -1;
+    seconds=value;fraction=subsecond;return 0;
+}
