@@ -57,7 +57,7 @@ int main(void)
     assert(!saturn_ticks_restore(tick_value,tick_fields));
     saturn_ticks_capture(&value,fields);
     assert(value==tick_value&&fields[0]==tick_fields[0]&&!fields[1]&&!fields[2]);
-    supplied=424242;calls=0;saturn_ticks_bind(&calls,clock_us);assert(!saturn_ticks_sample());
+    fail=0;supplied=424242;calls=0;saturn_ticks_bind(&calls,clock_us);assert(!saturn_ticks_sample());
     saturn_ticks_capture(&tick_value,tick_fields);
     assert(!saturn_ticks_restore(tick_value,(uint32_t[]){0,1,1}));
     saturn_ticks_capture(&value,fields);
