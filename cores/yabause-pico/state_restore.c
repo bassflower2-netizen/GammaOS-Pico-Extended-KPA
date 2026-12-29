@@ -3,6 +3,7 @@
 #include "rtc.h"
 #include "ticks.h"
 #include "noise.h"
+#include "pad.h"
 #include "state_envelope.h"
 
 static uint32_t rd32(const uint8_t *p)
@@ -21,7 +22,8 @@ int saturn_state_restore(const uint8_t *data, size_t size,
 {
     struct saturn_state_envelope env;
     uint64_t rtc_value, tick_value;
-    uint32_t rtc_fraction, tick_fields[3], noise_seed;
+    uint32_t rtc_fraction, tick_fields[3], noise_seed, opad_ports;
+    uint16_t pad_pressed[2]={0,0};
 
     if(!data || !expected)return SATURN_RESTORE_ARGUMENT;
     /* Phase 1: full structural + owned-chunk validation. Envelope offsets
@@ -50,6 +52,38 @@ int saturn_state_restore(const uint8_t *data, size_t size,
         return SATURN_RESTORE_ENVELOPE;
     noise_seed=rd32(data + env.onoi_offset);
     if(noise_seed==0)return SATURN_RESTORE_ENVELOPE;
+    /* OPAD preflight: captured plug mask must equal the live one (a pad
+     * plugged at capture but unplugged now has nowhere to go), and every
+     * record must carry the wire invariants publish() guarantees. Decode
+     * pressed masks into locals; only connected ports get a value. */
+    opad_ports=rd32(data + env.opad_offset);
+    /* A faulted live pad is a service-state rejection, knowable before any
+     * setter runs; catch it here so earlier components stay untouched. */
+    if(saturn_pad_fault())return SATURN_RESTORE_ENVELOPE;
+    {
+        int c0=saturn_pad_connected(0), c1=saturn_pad_connected(1);
+        unsigned live_mask;
+        if(c0<0||c1<0)return SATURN_RESTORE_ENVELOPE;
+        live_mask=(unsigned)(c0|(c1<<1));
+        if(opad_ports!=live_mask)return SATURN_RESTORE_ENVELOPE;
+        for(unsigned i=0;i<2u;i++) {
+            const uint8_t *rec=data + env.opad_offset + 4u + i*264u;
+            uint32_t off=rd32(rec), span=rd32(rec+4u);
+            const uint8_t *d=rec+8u;
+            if(off!=0u)return SATURN_RESTORE_ENVELOPE;
+            if(live_mask&(1u<<i)) {
+                uint16_t wire;
+                if(span!=4u||d[0]!=0xf1u||d[1]!=0x02u)return SATURN_RESTORE_ENVELOPE;
+                wire=(uint16_t)(d[2]|((unsigned)d[3]<<8));
+                if((wire&0x0700u)!=0x0700u)return SATURN_RESTORE_ENVELOPE;
+                pad_pressed[i]=saturn_pad_wire_decode(wire);
+            } else {
+                unsigned j;
+                if(span!=1u||d[0]!=0xf0u)return SATURN_RESTORE_ENVELOPE;
+                for(j=1u;j<span;j++)if(d[j]!=0)return SATURN_RESTORE_ENVELOPE;
+            }
+        }
+    }
     /* Phase 4: apply. Preflight used the same checks as these setters and
      * no binding can change between phases on the paused worker, so a
      * rejection here indicates a contract break; report it distinctly
@@ -58,5 +92,9 @@ int saturn_state_restore(const uint8_t *data, size_t size,
        saturn_ticks_restore(tick_value, tick_fields)!=0 ||
        saturn_noise_restore(noise_seed)!=0)
         return SATURN_RESTORE_SERVICE;
+    for(unsigned i=0;i<2u;i++) {
+        if((opad_ports&(1u<<i)) && saturn_pad_restore_pressed(i, pad_pressed[i])!=0)
+            return SATURN_RESTORE_SERVICE;
+    }
     return SATURN_RESTORE_OK;
 }

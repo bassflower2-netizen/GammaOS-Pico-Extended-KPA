@@ -4,23 +4,25 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Staged restore of the owned, non-core service state (ORTC/OTIM/ONOI)
- * from a SATCAP04 capture, as written by saturn_engine_capture.
+/* Staged restore of the owned, non-core service state
+ * (ORTC/OTIM/ONOI/OPAD) from a SATCAP04 capture, as written by
+ * saturn_engine_capture.
  *
- * Scope of this building block, explicitly: only those three owned chunks.
- * WRAM, CRAM, OPAD and every upstream component payload are NOT restored
- * here; they belong to later phases that stage them into their owning
- * cores. This entry point must therefore never be presented as a full
- * machine restore.
+ * Scope of this building block, explicitly: only those four owned chunks.
+ * WRAM, CRAM and every upstream component payload are NOT restored here;
+ * they belong to later phases that stage them into their owning cores.
+ * This entry point must therefore never be presented as a full machine
+ * restore.
  *
  * Safety contract:
  *  - The envelope is fully pre-validated by saturn_state_envelope_validate
  *    before any guest-visible state is touched, and the IDNT identity is
  *    compared against the caller-supplied running build/media facts.
- *  - All three payloads are decoded into locals and preflight-checked with
+ *  - All four payloads are decoded into locals and preflight-checked with
  *    the non-mutating *_restore_check helpers (including the live clock
- *    binding for OTIM) before any setter runs, so a rejected import leaves
- *    every owned service exactly as it was.
+ *    binding for OTIM) before any setter runs; OPAD records must match the
+ *    live plug mask and carry publish()'s wire invariants. A rejected import
+ *    leaves every owned service exactly as it was.
  *  - Callers must run this on the paused serialised worker only; no guest
  *    frame may run before it returns, and host bindings (clock callback,
  *    contexts) are never rebound from capture data.
@@ -42,8 +44,8 @@ enum saturn_state_restore_result {
     SATURN_RESTORE_SERVICE = -4    /* a staged setter rejected (defensive; preflight passed) */
 };
 
-/* Restore ORTC/OTIM/ONOI from `size` bytes at `data` if and only if the
- * envelope validates, the identity matches `expected`, and all three
+/* Restore ORTC/OTIM/ONOI/OPAD from `size` bytes at `data` if and only if
+ * the envelope validates, the identity matches `expected`, and all four
  * payloads pass their preflight checks. On any failure the live owned
  * services are left unchanged. */
 int saturn_state_restore(const uint8_t *data, size_t size,

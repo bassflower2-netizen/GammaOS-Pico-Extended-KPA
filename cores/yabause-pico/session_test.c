@@ -329,7 +329,11 @@ int main(int argc,char **argv)
     file_bytes=(size_t)n;uint8_t *image=malloc(file_bytes),*seed=malloc(65536),*copy=malloc(65536),*expected=malloc(65536);sink.saved=malloc(65536);
     assert(image&&seed&&copy&&expected&&sink.saved&&fread(image,1,file_bytes,f)==file_bytes&&!fclose(f));
     memset(seed,0,65536);
-    void *pool=mmap(0,SATURN_KPA_POOL+4096u,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);assert(pool!=MAP_FAILED);
+    /* Hint the pool at a fixed guest address outside both excluded ranges
+     * (fixed LK region from 0x40000000 and BT/RA radio memory): qemu-user
+     * versions differ in default anonymous-map placement and some map just
+     * above 0x40000000, which saturn_kpa_partition() must then reject. */
+    void *pool=mmap((void *)(uintptr_t)0x20000000u,SATURN_KPA_POOL+4096u,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(pool==(void *)(uintptr_t)0x20000000u&&pool!=MAP_FAILED);
     reservation=pool;reservation_bytes=SATURN_KPA_POOL;additional_transition=guarded;
     for(unsigned fat32=0;fat32<2;fat32++) {
         struct medium medium;make_media(&medium,fat32,image,file_bytes);uint32_t medium_hash=hash(&medium.disk);sink.medium=&medium;fat_vol volume;

@@ -1,23 +1,28 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Staged owned-service restore test for state_restore.c. Builds synthetic
- * SATCAP04 captures in memory and proves that ORTC/OTIM/ONOI are restored
- * only when the envelope validates, the IDNT identity matches the running
- * build/media facts, and every component passes preflight — and that any
- * rejection leaves all three live services exactly unchanged (including a
- * clock-binding mismatch that must not apply earlier components).
- * Scope: owned services only; WRAM/CRAM/OPAD/upstream payloads are dummy
- * bytes here because this building block does not restore them. */
+ * SATCAP04 captures in memory and proves that ORTC/OTIM/ONOI/OPAD are
+ * restored only when the envelope validates, the IDNT identity matches the
+ * running build/media facts, and every component passes preflight — and
+ * that any rejection leaves all four live services exactly unchanged
+ * (including a clock-binding mismatch or faulted pad that must not apply
+ * earlier components). Scope: owned services only; WRAM/CRAM/upstream
+ * payloads are dummy bytes here because this building block does not
+ * restore them. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "pad.h"
 #include "rtc.h"
 #include "ticks.h"
 #include "noise.h"
 #include "state_envelope.h"
 #include "state_restore.h"
+#include "peripheral.h" /* PORTDATA1/2 extern decl; defined by smpc.c in the
+                           * production core, stubbed here for this isolated test. */
+PortData_struct PORTDATA1, PORTDATA2;
 
 #define WRAM_LEN (0x10000u + 0x200000u)
 #define MEDIA_FP UINT64_C(0xAABBCCDDEEFF0011)
@@ -42,9 +47,44 @@ static size_t emit_chunk(const char *name, uint32_t version, const uint8_t *payl
     return at + 12; /* payload offset */
 }
 
+/* OPAD chunk contents for build_capture, set by tests via this global:
+ * ports is the plug mask; pressed[i] is encoded on the wire exactly like
+ * pad.c publish(); corrupt selects one deliberate defect (0=valid,
+ * 1=reserved wire bit cleared on port 0, 2=data[0] wrong on port 1,
+ * 3=span short on port 0). The default carries nonzero pressed bits on
+ * both ports so the happy path proves pads actually change. */
+struct opad_spec {
+    uint32_t ports;
+    uint16_t pressed[2];
+    int corrupt;
+};
+static struct opad_spec g_opad = { 3u, { SATURN_PAD_UP | SATURN_PAD_A,
+                                         SATURN_PAD_START | SATURN_PAD_B }, 0 };
+
+static void opad_reset(void)
+{
+    g_opad.ports = 3u;
+    g_opad.pressed[0] = SATURN_PAD_UP | SATURN_PAD_A;
+    g_opad.pressed[1] = SATURN_PAD_START | SATURN_PAD_B;
+    g_opad.corrupt = 0;
+}
+
+/* Inverse of pad.c publish(): pressed bit i clears wire bit positions[i]. */
+static uint16_t opad_wire(uint16_t pressed)
+{
+    static const unsigned char positions[] =
+        {4, 5, 6, 7, 3, 2, 0, 1, 14, 13, 12, 11, 15};
+    uint16_t wire = 0xffffu;
+    unsigned i;
+    for(i = 0; i < 13u; ++i)
+        if(pressed & (uint16_t)(1u << i))
+            wire &= (uint16_t)~(1u << positions[i]);
+    return wire;
+}
+
 /* Build a SATCAP04 capture with CRAM mib=0. Tick fields and ONOI seed are
  * caller-chosen so binding-mismatch and corrupt-seed cases can be expressed.
- * Returns total length. */
+ * The OPAD chunk comes from g_opad. Returns total length. */
 static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
 {
     static const struct { const char name[4]; uint32_t version; } up[] = {
@@ -81,12 +121,37 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
     /* ONOI: caller-chosen seed. */
     { uint8_t p[4]; le32(p, onoi_seed);
       emit_chunk("ONOI", 1, p, sizeof(p)); }
-    /* OPAD: ports=0, zeroed records (envelope-valid, not restored here). */
+    /* OPAD: per-port records from g_opad (offset/size/data[256]), encoded
+     * exactly like pad.c publish() so the restore preflight accepts valid
+     * chunks and rejects the deliberate corrupt variants. */
     { const uint32_t len = 4u + 2u * (4u + 4u + 256u);
       size_t at = g_len;
+      unsigned port;
       assert(g_len + 12u + len <= g_cap);
       memcpy(g_buf + at, "OPAD", 4); le32(g_buf + at + 4, 1u); le32(g_buf + at + 8, len);
       memset(g_buf + at + 12, 0, len);
+      le32(g_buf + at + 12, g_opad.ports);
+      for(port = 0; port < 2u; ++port) {
+          uint8_t *rec = g_buf + at + 12u + 4u + port * (4u + 4u + 256u);
+          uint32_t span;
+          le32(rec, 0u); /* offset */
+          if(g_opad.ports & (1u << port)) {
+              uint16_t wire = opad_wire(g_opad.pressed[port]);
+              span = 4u;
+              rec[8] = 0xf1u; rec[9] = 0x02u;
+              if(g_opad.corrupt == 1 && port == 0u)
+                  wire &= (uint16_t)~(1u << 8); /* reserved bit low */
+              rec[10] = (uint8_t)wire; rec[11] = (uint8_t)(wire >> 8);
+              if(g_opad.corrupt == 2 && port == 1u)
+                  rec[8] = 0xf2u; /* wrong first byte */
+              if(g_opad.corrupt == 3 && port == 0u)
+                  span = 3u; /* short span, wire bytes still present */
+          } else {
+              span = 1u;
+              rec[8] = 0xf0u;
+          }
+          le32(rec + 4, span);
+      }
       g_len = at + 12u + len; }
     /* WRAM: exact length, dummy fill (envelope-valid, not restored here). */
     { size_t at = g_len;
@@ -109,10 +174,13 @@ static struct saturn_state_restore_identity identity(void)
     return id;
 }
 
-/* Snapshot of the three live services for unchanged-state assertions. */
+/* Snapshot of the four live services for unchanged-state assertions.
+ * Assumes healthy pads (saturn_pad_capture asserts its invariants). */
 struct live_snapshot {
     uint64_t rtc_value, tick_value;
     uint32_t rtc_fraction, tick_fields[3], noise;
+    uint16_t pad_pressed[2];
+    unsigned pad_mask;
 };
 
 static struct live_snapshot snapshot(void)
@@ -121,12 +189,16 @@ static struct live_snapshot snapshot(void)
     saturn_rtc_capture(&s.rtc_value, &s.rtc_fraction);
     saturn_ticks_capture(&s.tick_value, s.tick_fields);
     s.noise = saturn_noise_capture();
+    assert(saturn_pad_capture(s.pad_pressed, &s.pad_mask) == 0);
     return s;
 }
 
-static void expect_unchanged(struct live_snapshot before)
+static void expect_services_unchanged(struct live_snapshot before)
 {
-    struct live_snapshot after = snapshot();
+    struct live_snapshot after;
+    saturn_rtc_capture(&after.rtc_value, &after.rtc_fraction);
+    saturn_ticks_capture(&after.tick_value, after.tick_fields);
+    after.noise = saturn_noise_capture();
     assert(after.rtc_value == before.rtc_value);
     assert(after.rtc_fraction == before.rtc_fraction);
     assert(after.tick_value == before.tick_value);
@@ -134,7 +206,18 @@ static void expect_unchanged(struct live_snapshot before)
     assert(after.noise == before.noise);
 }
 
-/* Live state deliberately different from every capture built below. */
+static void expect_unchanged(struct live_snapshot before)
+{
+    struct live_snapshot after = snapshot();
+    expect_services_unchanged(before);
+    assert(after.pad_pressed[0] == before.pad_pressed[0]);
+    assert(after.pad_pressed[1] == before.pad_pressed[1]);
+    assert(after.pad_mask == before.pad_mask);
+}
+
+/* Live state deliberately different from every capture built below.
+ * Pads: both ports plugged (mask 3), no callback, sampled once so the
+ * live records are healthy and read zero pressed bits. */
 static void setup_live(void)
 {
     saturn_rtc_begin(1000u);
@@ -142,6 +225,16 @@ static void setup_live(void)
     saturn_ticks_bind(0, 0);
     saturn_ticks_frame(0u);
     saturn_noise_begin(7u);
+    saturn_pad_bind(0, 0, 3u);
+    assert(saturn_pad_sample() == 0);
+}
+
+/* Pad read callback that always fails: drives the live pad into its
+ * sticky faulted state for the faulted-pad rejection test. */
+static int bad_read(void *ctx, uint16_t pressed[2])
+{
+    (void)ctx; (void)pressed;
+    return -1;
 }
 
 static uint64_t g_supplied;
@@ -177,6 +270,8 @@ int main(void)
     setup_live();
     before = snapshot();
     assert(before.rtc_value == 1000u && before.noise == 7u);
+    assert(before.pad_pressed[0] == 0u && before.pad_pressed[1] == 0u &&
+           before.pad_mask == 3u);
     id = identity();
     assert(saturn_state_restore(g_buf, len, &id) == SATURN_RESTORE_OK);
     {
@@ -186,6 +281,10 @@ int main(void)
         assert(after.tick_fields[0] == 1u && after.tick_fields[1] == 0u &&
                after.tick_fields[2] == 0u);
         assert(after.noise == 0x53435350u);
+        /* Pads take the capture's nonzero pressed bits on both ports. */
+        assert(after.pad_pressed[0] == (SATURN_PAD_UP | SATURN_PAD_A));
+        assert(after.pad_pressed[1] == (SATURN_PAD_START | SATURN_PAD_B));
+        assert(after.pad_mask == 3u);
     }
 
     /* Identity mismatches: each must be rejected with all services intact. */
@@ -233,6 +332,47 @@ int main(void)
     assert(saturn_state_restore(g_buf, len, &id) == SATURN_RESTORE_ENVELOPE);
     expect_unchanged(before);
 
+    /* OPAD plug-mask mismatch: capture claims only port 0, live mask is 3.
+     * Envelope rejection with every service intact. */
+    setup_live();
+    before = snapshot();
+    g_opad.ports = 2u;
+    len = build_capture(virtual_fields, 0x53435350u);
+    id = identity();
+    assert(saturn_state_restore(g_buf, len, &id) == SATURN_RESTORE_ENVELOPE);
+    expect_unchanged(before);
+
+    /* Corrupt OPAD wire invariants: each defect must fail preflight before
+     * any component is applied. */
+    {
+        int corrupt;
+        for(corrupt = 1; corrupt <= 3; ++corrupt) {
+            setup_live();
+            before = snapshot();
+            opad_reset();
+            g_opad.corrupt = corrupt;
+            len = build_capture(virtual_fields, 0x53435350u);
+            id = identity();
+            assert(saturn_state_restore(g_buf, len, &id) ==
+                   SATURN_RESTORE_ENVELOPE);
+            expect_unchanged(before);
+        }
+    }
+
+    /* Faulted live pad: preflight must reject before RTC/Ticks/Noise are
+     * applied, so the three services stay exactly as they were. */
+    setup_live();
+    before = snapshot();
+    saturn_pad_bind(0, bad_read, 3u);
+    assert(saturn_pad_sample() == -1);
+    assert(saturn_pad_fault());
+    opad_reset();
+    len = build_capture(virtual_fields, 0x53435350u);
+    id = identity();
+    assert(saturn_state_restore(g_buf, len, &id) == SATURN_RESTORE_ENVELOPE);
+    expect_services_unchanged(before);
+    setup_live(); /* recover healthy pads for any later use */
+
     /* External positive path: live fake clock bound and sampled once. */
     g_supplied = UINT64_C(5000000);
     g_calls = 0;
@@ -240,6 +380,7 @@ int main(void)
     assert(saturn_ticks_sample() == 0);
     saturn_rtc_begin(2000u);
     saturn_noise_begin(9u);
+    len = build_capture(external_fields, 0x53435350u);
     id = identity();
     assert(saturn_state_restore(g_buf, len, &id) == SATURN_RESTORE_OK);
     {

@@ -15,5 +15,20 @@ enum {
 void saturn_pad_bind(void *,int (*)(void *,uint16_t [2]),unsigned);
 int saturn_pad_sample(void);
 int saturn_pad_fault(void);
+/* Staged restore support (P2): decode the pressed-bit mask from a Saturn
+ * digital-pad wire word (bits 8..10 are reserved and remain high). Pure. */
+uint16_t saturn_pad_wire_decode(uint16_t wire);
+/* Re-publish `pressed` on a connected, non-faulted port, using the same wire
+ * encoding as sampling. Returns -1 without touching the record for an
+ * invalid/unconnected/faulted port or bits outside SATURN_PAD_ALL. */
+int saturn_pad_restore_pressed(unsigned port, uint16_t pressed);
+/* 1 connected, 0 not connected, -1 invalid port. */
+int saturn_pad_connected(unsigned port);
+/* Decode both live PortData records into pressed masks and a connected
+ * mask. Returns -1 if either record violates the wire invariants that
+ * publish() guarantees (offset 0; unplugged: size 1, 0xf0, zero tail;
+ * plugged: size 4, 0xf1, second byte 0x02, reserved bits 8..10 high),
+ * so a tampered record can never be mistaken for a valid capture. */
+int saturn_pad_capture(uint16_t pressed[2], unsigned *connected_mask);
 void saturn_pad_release(void);
 #endif

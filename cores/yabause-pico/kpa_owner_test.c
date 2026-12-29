@@ -27,7 +27,11 @@ int main(int argc,char **argv)
         saturn_test_real_sync((void *)(UINTPTR_MAX-31u),32)==-1);
     assert(argc==2);FILE *f=fopen(argv[1],"rb");assert(f&&!fseek(f,0,SEEK_END));long count=ftell(f);assert(count>=64&&!fseek(f,0,SEEK_SET));
     file_bytes=(size_t)count;uint8_t *image=malloc(file_bytes);assert(image&&fread(image,1,file_bytes,f)==file_bytes&&!fclose(f));
-    void *pool=mmap(0,SATURN_KPA_POOL+4096u,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);assert(pool!=MAP_FAILED);
+    /* Hint the pool at a fixed guest address outside both excluded ranges
+     * (fixed LK region from 0x40000000 and BT/RA radio memory): qemu-user
+     * versions differ in default anonymous-map placement and some map just
+     * above 0x40000000, which saturn_kpa_partition() must then reject. */
+    void *pool=mmap((void *)(uintptr_t)0x20000000u,SATURN_KPA_POOL+4096u,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);assert(pool==(void *)(uintptr_t)0x20000000u&&pool!=MAP_FAILED);
     reservation=pool;reservation_bytes=SATURN_KPA_POOL;
     struct saturn_kpa_memory memory,before;memset(&memory,0xa5,sizeof memory);memcpy(&before,&memory,sizeof before);
     assert(saturn_kpa_partition((void *)(uintptr_t)0x40000000u,SATURN_KPA_POOL,&memory)==-1&&!memcmp(&memory,&before,sizeof memory));

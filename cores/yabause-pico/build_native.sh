@@ -32,7 +32,7 @@ timeout 30 "${runner[@]}" "$out/state-io-test"
 timeout 30 "${runner[@]}" "$out/service-capture-test"
 "$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/state_envelope.c cores/yabause-pico/state_envelope_test.c "${supportlibs[@]}" -o "$out/state-envelope-test"
 timeout 30 "${runner[@]}" "$out/state-envelope-test"
-"$compiler" "${flags[@]}" -fsanitize=undefined cores/yabause-pico/rtc.c cores/yabause-pico/ticks.c cores/yabause-pico/noise.c cores/yabause-pico/state_envelope.c cores/yabause-pico/state_restore.c cores/yabause-pico/state_restore_test.c "${supportlibs[@]}" -o "$out/state-restore-test"
+"$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined cores/yabause-pico/rtc.c cores/yabause-pico/ticks.c cores/yabause-pico/noise.c cores/yabause-pico/pad.c cores/yabause-pico/state_envelope.c cores/yabause-pico/state_restore.c cores/yabause-pico/state_restore_test.c "${supportlibs[@]}" -o "$out/state-restore-test"
 timeout 30 "${runner[@]}" "$out/state-restore-test"
 "$compiler" "${flags[@]}" -fPIC -c cores/yabause-pico/arena.c -o "$out/arena.o"
 objects=("$out/arena.o")
@@ -51,12 +51,21 @@ assert {'__stack_chk_guard','__stack_chk_fail'} <= names, 'probe must contain ac
 PYSTACK
 "$compiler" "${flags[@]}" -fno-stack-protector -fsanitize=undefined cores/yabause-pico/fault_test.c "$out/fault.o" "$out/stack-probe.o" -Wl,--wrap=__stack_chk_fail,--wrap=raise "${supportlibs[@]}" -o "$out/fault-test"
 timeout 30 "${runner[@]}" "$out/fault-test"
+# __builtin_trap() traps as ud2/SIGILL (132) on x86_64 but brk/SIGTRAP
+# (133) on AArch64; require the arch-appropriate trap signal either way.
+# In arm-linux mode the binary runs under qemu-arm, so the emulated ARM32
+# undefined-instruction trap surfaces as SIGILL (132) regardless of host arch.
+if [[ "$mode" == arm-linux ]]; then
+  trap_status=132
+else
+  case "$(uname -m)" in aarch64|arm64) trap_status=133 ;; *) trap_status=132 ;; esac
+fi
 for fault in stack signal direct; do
   if timeout 30 "${runner[@]}" "$out/fault-test" "$fault" > "$out/fault-$fault.txt" 2>&1; then
     echo "Fatal/stack violation returned: $fault" >&2;exit 1
   else
     rc=$?
-    test "$rc" -eq 132 || { echo "Fatal/stack violation did not trap with SIGILL: $fault status=$rc" >&2;exit 1; }
+    test "$rc" -eq "$trap_status" || { echo "Fatal/stack violation did not trap (expected status $trap_status): $fault status=$rc" >&2;exit 1; }
   fi
 done
 "$nmtool" --undefined-only "$out/fault.o" > "$out/fault-imports.txt"
@@ -78,7 +87,7 @@ for fault in copy-overflow string-overflow string-zero abs-min; do
     echo "Owned runtime fault returned instead of trapping: $fault" >&2;exit 1
   else
     rc=$?
-    test "$rc" -eq 132 || { echo "Owned runtime fault did not stop with SIGILL: $fault status=$rc" >&2;exit 1; }
+    test "$rc" -eq "$trap_status" || { echo "Owned runtime fault did not stop with trap signal (expected status $trap_status): $fault status=$rc" >&2;exit 1; }
   fi
 done
 

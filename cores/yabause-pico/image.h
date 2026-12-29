@@ -9,6 +9,8 @@
 #define SATURN_IMAGE_MACHINE 40u
 #elif defined(__x86_64__)
 #define SATURN_IMAGE_MACHINE 62u
+#elif defined(__aarch64__)
+#define SATURN_IMAGE_MACHINE 183u /* EM_AARCH64; local ARM64 host builds */
 #else
 #error Unsupported Saturn flat-image target
 #endif
