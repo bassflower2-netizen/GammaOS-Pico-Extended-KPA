@@ -12,6 +12,7 @@
 
 #include "rtc.h"
 #include "state_envelope.h"
+#include "state_crc.h"
 
 static uint8_t *g_buf;
 static size_t g_len, g_cap;
@@ -94,8 +95,8 @@ static size_t build_capture(uint8_t *cram_ram)
       memcpy(g_buf+at,"OSYS",4); put32(at+4,1u); put32(at+8,SATURN_SYSTEM_WORDS*4u);
       memset(g_buf+at+12,0,SATURN_SYSTEM_WORDS*4u);
       put32(at+12+SYS_VBLANK*4u,225u); g_len=at+12+SATURN_SYSTEM_WORDS*4u; }
-    { size_t at=g_len; uint32_t n=16u+0x80000u;
-      memcpy(g_buf+at,"OVID",4); put32(at+4,1u); put32(at+8,n);
+    { size_t at=g_len; uint32_t n=SATURN_VIDEO_MIN_BYTES;
+      memcpy(g_buf+at,"OVID",4); put32(at+4,2u); put32(at+8,n);
       memset(g_buf+at+12,0,n); g_len=at+12+n; }
     { size_t at=g_len;
       memcpy(g_buf+at,"OAUD",4); put32(at+4,1u); put32(at+8,12u);
@@ -113,6 +114,9 @@ static size_t build_capture(uint8_t *cram_ram)
     { size_t at = g_len; uint32_t wsize = 0x10000u + 2u * 0x100000u;
       memcpy(g_buf + at, "WRAM", 4); put32(at + 4, 1u); put32(at + 8, wsize);
       memset(g_buf + at + 12, 0x77, wsize); g_len = at + 12 + wsize; }
+    memcpy(g_buf+g_len,"ICRC",4);put32(g_len+4,1u);put32(g_len+8,4u);
+    g_len+=16;
+    saturn_state_seal(g_buf,g_len);
     return g_len;
 }
 
@@ -177,7 +181,7 @@ int main(void)
     struct saturn_state_envelope env;
     assert(cram_ram != NULL);
     memset(cram_ram, 0xC3, 1u << 20);
-    g_cap = (1u << 20) + 8u + (0x10000u + 2u * 0x100000u) + 0x80000u + SATURN_CD_AUX_BYTES + SATURN_DSP_BANK_BYTES + 4096;
+    g_cap = (1u << 20) + 8u + (0x10000u + 2u * 0x100000u) + SATURN_VIDEO_MIN_BYTES + SATURN_CD_AUX_BYTES + SATURN_DSP_BANK_BYTES + 4096;
     g_buf = malloc(g_cap);
     assert(g_buf != NULL);
 
@@ -186,6 +190,20 @@ int main(void)
     expect_ok();
     assert(saturn_state_envelope_validate(g_buf, good_len, NULL) == SATURN_ENVELOPE_OK);
 
+    assert(saturn_state_crc32((const uint8_t *)"123456789",9)==0xcbf43926u);
+    assert(saturn_state_crc32(NULL,0)==0);
+    /* Changing an otherwise opaque byte must fail before publishing any
+     * offsets. Exercise first and last RAM bytes and the CRC itself. */
+    assert(!saturn_state_envelope_validate(g_buf,good_len,&env));
+    const size_t damage[]={env.core[0].offset,env.wram_offset,good_len-17,good_len-1};
+    for(size_t i=0;i<sizeof damage/sizeof *damage;i++) {
+        g_buf[damage[i]]^=1;
+        env.version=0xbaad;
+        assert(saturn_state_envelope_validate(g_buf,good_len,&env)==SATURN_ENVELOPE_INTEGRITY);
+        assert(env.version==0xbaad);
+        g_buf[damage[i]]^=1;
+    }
+    expect_ok();
     /* Header corruptions (restored after each probe). */
     g_buf[0] ^= 1;
     assert(saturn_state_envelope_validate(g_buf, good_len, &env) == SATURN_ENVELOPE_HEADER);

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "state_envelope.h"
+#include "state_crc.h"
 #include "rtc.h"
 
 #define SATURN_STATE_HEADER_BYTES 16u
@@ -56,12 +57,13 @@ static const struct expected_chunk sequence[] = {
     {{"ONOI"}, 1u, 1},
     {{"OPAD"}, 1u, 1},
     {{"OSYS"}, 1u, 1},
-    {{"OVID"}, 1u, 1},
+    {{"OVID"}, 2u, 1},
     {{"OAUD"}, 1u, 1},
     {{"OM68"}, 1u, 1},
     {{"OCD2"}, 1u, 1},
     {{"ODSP"}, 1u, 1},
     {{"WRAM"}, 1u, 1},
+    {{"ICRC"}, 1u, 1},
 };
 
 /* IDNT payload: u32 build_id, u8 pal, u8 cart_ram_mib, u8 media_present,
@@ -222,10 +224,12 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
             } else if(name_is(data + pos, "OSYS")) {
                 rc = validate_system(payload, chunk_size, &tmp);
             } else if(name_is(data + pos, "OVID")) {
-                /* Flags followed by two 256 KiB VDP1 buffers, VDP2 lines
-                 * and cell scroll. Core checks exact native layout. */
-                if(chunk_size<16u+0x80000u || chunk_size>0x100000u)
+                /* Five words, VDP1 banks, VDP2 line and scroll tables,
+                 * then the retained output. Core checks exact table sizes. */
+                if(chunk_size<SATURN_VIDEO_MIN_BYTES || chunk_size>0x200000u)
                     return SATURN_ENVELOPE_OWNED;
+                uint32_t mode=rd32(payload+16);
+                if(mode>7u || (mode&3u)==2u)return SATURN_ENVELOPE_OWNED;
                 for(unsigned j=0;j<4;j++)if(rd32(payload+4u*j)>1u)
                     return SATURN_ENVELOPE_OWNED;
                 tmp.video=(struct saturn_core_chunk){(size_t)(payload-data),version,chunk_size};
@@ -263,14 +267,18 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
             } else if(name_is(data + pos, "WRAM")) {
                 tmp.wram_offset = (size_t)(payload - data);
                 rc = validate_wram(payload, chunk_size);
+            } else if(name_is(data + pos, "ICRC")) {
+                if(chunk_size!=4u)return SATURN_ENVELOPE_CHUNK;
             }
             if(rc != SATURN_ENVELOPE_OK) return rc;
         }
         pos += SATURN_STATE_CHUNK_HEADER_BYTES + (size_t)chunk_size;
     }
-    /* A complete capture ends exactly after WRAM; trailing bytes are not a
+    /* A complete capture ends exactly after ICRC; trailing bytes are not a
      * partial next state and must never be ignored. */
     if(pos != size) return SATURN_ENVELOPE_TRUNCATED;
+    if(rd32(data+size-4u)!=saturn_state_crc32(data,size-4u))
+        return SATURN_ENVELOPE_INTEGRITY;
     if(out) *out = tmp;
     return SATURN_ENVELOPE_OK;
 }

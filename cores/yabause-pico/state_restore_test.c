@@ -19,6 +19,7 @@
 #include "ticks.h"
 #include "noise.h"
 #include "state_envelope.h"
+#include "state_crc.h"
 #include "state_restore.h"
 #include "peripheral.h" /* PORTDATA1/2 extern decl; defined by smpc.c in the
                            * production core, stubbed here for this isolated test. */
@@ -193,8 +194,8 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
     { uint8_t sys[SATURN_SYSTEM_WORDS*4u]={0};
       le32(sys+SYS_VBLANK*4u,225u);
       emit_chunk("OSYS",1,sys,sizeof sys); }
-    { static const uint8_t video[16u+0x80000u]={0},audio[12]={0};
-      emit_chunk("OVID",1,video,sizeof video);emit_chunk("OAUD",1,audio,sizeof audio); }
+    { static const uint8_t video[SATURN_VIDEO_MIN_BYTES]={0},audio[12]={0};
+      emit_chunk("OVID",2,video,sizeof video);emit_chunk("OAUD",1,audio,sizeof audio); }
     { uint8_t m[SATURN_MUSASHI_WORDS*4u]={0};emit_chunk("OM68",1,m,sizeof m); }
     { static const uint8_t cd[SATURN_CD_AUX_BYTES]={0};emit_chunk("OCD2",1,cd,sizeof cd); }
     { static const uint8_t dsp[SATURN_DSP_BANK_BYTES]={0};emit_chunk("ODSP",1,dsp,sizeof dsp); }
@@ -205,6 +206,8 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
       for(size_t i = 0; i < WRAM_LEN; ++i)
           g_buf[at + 12u + i] = ram_pattern(i);
       g_len = at + 12u + WRAM_LEN; }
+    { uint8_t crc[4]={0};emit_chunk("ICRC",1,crc,sizeof crc); }
+    saturn_state_seal(g_buf,g_len);
     return g_len;
 }
 

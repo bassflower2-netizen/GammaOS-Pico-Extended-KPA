@@ -3,6 +3,7 @@
 #include "engine.h"
 #include "cs2.h"
 #include "state_envelope.h"
+#include "state_crc.h"
 #include "memory.h"
 #include "sh2core.h"
 #include "yabause.h"
@@ -199,9 +200,11 @@ static void reject_transfers(uint8_t *state,int n,struct disk *disk)
     for(unsigned i=0;i<sizeof cases/sizeof *cases;i++) {
         uint8_t old=*cases[i].field;
         *cases[i].field=cases[i].invalid;
+        saturn_state_seal(state,n); /* test semantics even with a valid CRC */
         assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
         *cases[i].field=old;
     }
+    saturn_state_seal(state,n);
     assert(saturn_engine_capture(after,n)==n && !memcmp(before,after,n));
     assert(reads==disk->reads && av==callbacks);
     free(before);free(after);

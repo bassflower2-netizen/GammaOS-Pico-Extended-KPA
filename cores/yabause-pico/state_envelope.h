@@ -11,14 +11,18 @@
  *
  * Upstream component payloads are opaque here: their header versions are
  * checked, but payload contents stay with the pinned core's LoadState.
- * Owned chunks (IDNT/CRAM/ORTC/OTIM/ONOI/OPAD/OSYS/OVID/OAUD/OM68/OCD2/ODSP/WRAM) are checked here,
+ * Owned chunks (IDNT/CRAM/ORTC/OTIM/ONOI/OPAD/OSYS/OVID/OAUD/OM68/OCD2/ODSP/WRAM/ICRC) are checked here,
  * with exact video layout and live bindings checked in the engine. SATCAP03
  * captures are rejected: they predate the identity binding.
  *
  * Build-identity constant written by the capture's IDNT chunk. The
  * validator only requires it to be nonzero; import-time comparison against
  * the running build is a later restore phase. */
-#define SATURN_STATE_BUILD_ID 5u
+#define SATURN_STATE_BUILD_ID 6u
+/* OVID v2 carries the retained RGB565 field as well as both VDP1 banks.
+ * The pinned display allocation is 704 x 512 regardless of current mode. */
+#define SATURN_DISPLAY_BYTES (704u*512u*2u)
+#define SATURN_VIDEO_MIN_BYTES (20u+0x80000u+SATURN_DISPLAY_BYTES)
 /* ODSP v1: SCSP DSP coefficient, address and microprogram banks.
  * These are independent of SCU's DSP and of the SCSP register shadow. */
 #define SATURN_DSP_BANK_BYTES (64u*2u+32u*2u+128u*8u)
@@ -64,7 +68,8 @@ enum saturn_state_envelope_result {
     SATURN_ENVELOPE_TRUNCATED = -2,
     SATURN_ENVELOPE_HEADER = -3,
     SATURN_ENVELOPE_CHUNK = -4,
-    SATURN_ENVELOPE_OWNED = -5
+    SATURN_ENVELOPE_OWNED = -5,
+    SATURN_ENVELOPE_INTEGRITY = -6
 };
 
 /* Validate `size` bytes at `data`. On success fills `out` (when non-NULL)

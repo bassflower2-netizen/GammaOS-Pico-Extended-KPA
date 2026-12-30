@@ -9,6 +9,7 @@
 #include "cs2.h"
 #include "scu.h"
 #include "state_envelope.h"
+#include "state_crc.h"
 #include "peripheral.h"
 #include <assert.h>
 #include <stdio.h>
@@ -144,6 +145,15 @@ static void rejection_tests(uint8_t *p,size_t n,void *memory)
     assert(saturn_engine_restore_native(NULL,n)==SATURN_ARGUMENT);
     assert(saturn_engine_restore_native(p,n-1)==SATURN_ARGUMENT);
     assert(saturn_engine_restore_native(memory,n)==SATURN_ARGUMENT);
+    /* Corruption of unrestricted bytes still has to fail before any
+     * change to live RAM, sound, video or services. */
+    const size_t bitrot[]={payload(p,n,"WRAM")+43,payload(p,n,"SCSP")+0x4000,
+                           payload(p,n,"OVID")+68,n-17,n-1};
+    for(unsigned i=0;i<sizeof bitrot/sizeof *bitrot;i++) {
+        p[bitrot[i]]^=1;
+        assert(saturn_engine_restore_native(p,n)==SATURN_ARGUMENT);
+        p[bitrot[i]]^=1;
+    }
     const size_t cpu=payload(p,n,"MSH2");
     const size_t sys=payload(p,n,"OSYS");
     const size_t voice=payload(p,n,"SCSP")+1u+18u*4u+0x1000u+0x80000u;
@@ -159,11 +169,12 @@ static void rejection_tests(uint8_t *p,size_t n,void *memory)
         cpu+word(p+cpu-4)-4u, /* master cannot identify as slave */
         payload(p,n,"SSH2"),payload(p,n,"OPAD")+267u,
         sys+SYS_CLOCK*4u,sys+SYS_SH2_FRAC*4u+2u,sys+SYS_CD_PARTITION*4u,
-        payload(p,n,"OVID"),payload(p,n,"OAUD")+4u,
+        payload(p,n,"OVID"),payload(p,n,"OVID")+16,payload(p,n,"OAUD")+4u,
         payload(p,n,"OM68")+9u*4u,payload(p,n,"OM68")+7u*4u
     };
     for(unsigned i=0;i<sizeof offsets/sizeof *offsets;i++) {
         p[offsets[i]]^=0x80;
+        saturn_state_seal(p,n);
         assert(saturn_engine_restore_native(p,n)==SATURN_ARGUMENT);
         p[offsets[i]]^=0x80;
     }
@@ -173,12 +184,15 @@ static void rejection_tests(uint8_t *p,size_t n,void *memory)
     uint32_t a=word(p+cpu-4),b=word(p+slave-4);uint8_t saved=p[slave];
     memmove(p+slave-11,p+slave-12,12);
     ++a;--b;memcpy(p+cpu-4,&a,4);memcpy(p+slave-3,&b,4);
+    saturn_state_seal(p,n);
     assert(saturn_engine_restore_native(p,n)==SATURN_ARGUMENT);
     memmove(p+slave-12,p+slave-11,12);p[slave]=saved;
     --a;++b;memcpy(p+cpu-4,&a,4);memcpy(p+slave-4,&b,4);
+    saturn_state_seal(p,n);
     assert(saturn_engine_capture(after,n)==(int)n && !memcmp(before,after,n));
     assert(inputs==reads && !saturn_engine_backup_dirty());
     free(before);free(after);
+    puts("Saturn CRC damage and resealed invalid component rejection passed");
 }
 /* Exercise the selected Musashi backend through guest-visible sound RAM.
  * SNDON resets from vectors 0 and 4. An intervening STOP must not survive
@@ -343,6 +357,90 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
     assert(raw[0]==0xcb && raw[n+1]==0xcb);free(raw);
     printf("Saturn dual SH-2 + M68K STOP + active SCSP replay in-session and relocated arena passed: PAL=%u cart=%u MiB bytes=%d\n",pal,cart,n);
 }
+/* A 16-bit VDP1 sprite and a manual framebuffer change. Alternating
+ * fields in double-density mode retain half of the previous picture. */
+struct picture { uint32_t hash,width,height,lit; };
+static struct picture actual;
+static unsigned draws;
+static void picture_out(void *ctx,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
+{
+    assert(ctx==&actual && p && pitch==2u*w);
+    actual=(struct picture){digest(1,p,h*pitch),w,h,0};
+    for(size_t i=0;i<(size_t)h*w;i++)actual.lit+=p[i]!=p[0];
+    ++draws;
+}
+static struct picture next_picture(void)
+{
+    unsigned n=draws;
+    assert(!saturn_engine_frame() && draws==n+1);
+    return actual;
+}
+static void sprite(unsigned x,uint16_t color)
+{
+    const uint16_t commands[]={
+        9,0,0,0,0,0,0,0,0,0,319,223,0,0,0,0, /* system clip */
+        0,0,0x00e8,0,0x80,0x0108,x,36,0,0,0,0,0,0,0,0, /* RGB sprite */
+        0x8000
+    };
+    for(unsigned i=0;i<sizeof commands/sizeof *commands;i++)
+        MappedMemoryWriteWordNocache(MSH2,0x05c00000u+2u*i,commands[i]);
+    for(unsigned i=0;i<64;i++)
+        MappedMemoryWriteWordNocache(MSH2,0x05c00400u+2u*i,color);
+    MappedMemoryWriteWordNocache(MSH2,0x05d00004u,1); /* immediate draw */
+    MappedMemoryWriteWordNocache(MSH2,0x05d00002u,3); /* pending swap */
+}
+static void picture_test(unsigned fields,void *memory,void *other)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=fields,
+        .video=picture_out,.context=&actual};
+    assert(!saturn_engine_begin(memory,SATURN_ENGINE_ARENA_MIN,&cfg));
+    static const uint8_t loop[]={0xaf,0xfe,0,9};
+    assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+    MappedMemoryWriteWordNocache(MSH2,0x05f80000u,fields?0x81c0:0x8100);
+    MappedMemoryWriteWordNocache(MSH2,0x05f800e0u,0x0020);
+    MappedMemoryWriteWordNocache(MSH2,0x05f800f0u,0x0707);
+    sprite(48,0x801f);
+    next_picture();next_picture();next_picture();
+    sprite(92,0x83e0);
+    /* TVMR now requests 8-bit for the next draw, but the pending data
+     * is still 16-bit. A mode guessed from TVMR would lose the sprite. */
+    MappedMemoryWriteWordNocache(MSH2,0x05d00000u,1);
+    int n=saturn_engine_capture_size();
+    assert(n>0);
+    uint8_t *state=malloc(n);
+    assert(state && saturn_engine_capture(state,n)==n);
+    assert(word(state+payload(state,n,"OVID")+8)==1);
+    struct picture want[4];
+    for(unsigned i=0;i<4;i++) {
+        want[i]=next_picture();
+        assert(actual.width==320u && actual.height==(fields?448u:224u));
+        assert(actual.lit==(fields?128u:64u));
+    }
+    assert(want[0].hash!=want[1].hash && want[2].hash==want[3].hash);
+    assert((want[1].hash!=want[2].hash)==fields);
+    /* Change the backend's pixel format and clear the previous picture. */
+    MappedMemoryWriteWordNocache(MSH2,0x05c00000u,0x8000);
+    MappedMemoryWriteWordNocache(MSH2,0x05d00000u,1);
+    MappedMemoryWriteWordNocache(MSH2,0x05d00004u,1);
+    MappedMemoryWriteWordNocache(MSH2,0x05f80000u,0x8100);
+    next_picture();next_picture();
+    for(unsigned reopen=0;reopen<2;reopen++) {
+        if(reopen)assert(!saturn_engine_begin(other,SATURN_ENGINE_ARENA_MIN,&cfg));
+        unsigned saved=draws;
+        assert(!saturn_engine_restore_native(state,n) && saved==draws);
+        for(unsigned i=0;i<4;i++) {
+            struct picture got=next_picture();
+            if(memcmp(&got,&want[i],sizeof got)) {
+                fprintf(stderr,"VDP mismatch fields=%u reopen=%u frame=%u hash %08x/%08x lit %u/%u\n",
+                        fields,reopen,i,got.hash,want[i].hash,got.lit,want[i].lit);
+                abort();
+            }
+        }
+        assert(!saturn_engine_end());
+    }
+    free(state);
+    printf("Saturn VDP1 RGB sprite and pending manual swap replay passed: fields=%u\n",fields);
+}
 int main(void)
 {
     void *first,*second;
@@ -351,6 +449,7 @@ int main(void)
     assert(!posix_memalign(&second,32,SATURN_ENGINE_ARENA_MIN));
     for(unsigned pal=0;pal<2;pal++)
         for(unsigned cart=0;cart<3;cart++)profile(pal,cart==2?4:cart,first,second);
+    for(unsigned fields=0;fields<2;fields++)picture_test(fields,first,second);
     assert(delay_seen && (phases&13u)==13u);
     puts("Saturn SCU DSP delayed jump and SCSP banks, slots 0/31, attack/sustain/release replay passed");
     free(first);free(second);

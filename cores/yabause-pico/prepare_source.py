@@ -75,6 +75,28 @@ replace("yabause/src/titan/titan.c", b"""int TitanDeInit()
 """)
 # Clear every renderer handle even when initialization stopped before assigning
 # its replacement. Otherwise a retry can free another device's reused block.
+# VDP1 latches geometry at draw start. Its registers can subsequently
+# change, so restoring the latched mode must not reissue a draw or erase.
+replace("yabause/src/vidsoft.c",
+        b"vdp1frontframebuffer = vdp1framebuffer[1];",
+        b"""vdp1frontframebuffer = vdp1framebuffer[1];
+   vdp1width=512; vdp1height=256; vdp1pixelsize=2; vdp1interlace=1;""")
+vidsoft_path = destination / "yabause/src/vidsoft.c"
+vidsoft_path.write_bytes(vidsoft_path.read_bytes() + b"""
+typedef char SaturnRequireRGB565[sizeof(pixel_t)==2?1:-1];
+unsigned SaturnVdp1Mode(void)
+{
+   return (vdp1pixelsize==2?0u:(vdp1width==1024?1u:3u)) |
+          (vdp1interlace==2?4u:0u);
+}
+void SaturnVdp1RestoreMode(unsigned mode)
+{
+   vdp1width=(mode&3u)==1u?1024:512;
+   vdp1height=(mode&3u)==3u?512:256;
+   vdp1pixelsize=(mode&1u)?1:2;
+   vdp1interlace=(mode&4u)?2:1;
+}
+""")
 replace("yabause/src/vidsoft.c", b"""   if (vdp1framebuffer[0])
       free(vdp1framebuffer[0]);
 

@@ -16,6 +16,7 @@
 #include "vdp1.h"
 #include "state_io.h"
 #include "state_envelope.h"
+#include "state_crc.h"
 #include "state_restore.h"
 #include "state_cd.h"
 #include "peripheral.h"
@@ -205,6 +206,8 @@ extern int saved_centicycles;
 extern CDInterface SaturnFatCD;
 extern u8 *vdp1frontframebuffer,*vdp1backframebuffer;
 extern void VIDSoftVdp2SetResolution(u16);
+extern unsigned SaturnVdp1Mode(void);
+extern void SaturnVdp1RestoreMode(unsigned);
 extern int SaturnAudioCapture(void **);
 extern int SaturnAudioRestore(const void *);
 extern void SaturnMusashiCapture(uint32_t *);
@@ -221,7 +224,7 @@ static int machine_identity(struct saturn_state_restore_identity *id)
        !inside(BupRam,SATURN_BACKUP_BYTES)||!inside(HighWram,0x100000)||
        !inside(LowWram,0x100000)||!inside(Cs2Area,sizeof *Cs2Area)||
        !inside(vdp1frontframebuffer,FB_BYTES)||!inside(vdp1backframebuffer,FB_BYTES)||
-       !inside(ScspInternalVars,sizeof *ScspInternalVars))return -1;
+       !inside(dispbuffer,SATURN_DISPLAY_BYTES)||!inside(ScspInternalVars,sizeof *ScspInternalVars))return -1;
     *id=(struct saturn_state_restore_identity){
         .build_id=SATURN_STATE_BUILD_ID,.pal=host.pal,.cart_ram_mib=mib,
         .media_present=saturn_fat_cd_present(),.bios_present=saturn_bios_present(),
@@ -340,13 +343,14 @@ static int capture(void *out,size_t cap)
     offset=MemStateWriteHeader(target,"OSYS",1);
     MemStateWrite(sys,4,SATURN_SYSTEM_WORDS,target);MemStateFinishHeader(target,offset);
     uint32_t video_flags[]={Vdp1External.disptoggle,Vdp1External.manualerase,
-                            Vdp1External.manualchange,vdp2_is_odd_frame};
-    offset=MemStateWriteHeader(target,"OVID",1);
-    MemStateWrite(video_flags,4,4,target);
+                            Vdp1External.manualchange,vdp2_is_odd_frame,SaturnVdp1Mode()};
+    offset=MemStateWriteHeader(target,"OVID",2);
+    MemStateWrite(video_flags,4,5,target);
     MemStateWrite(vdp1frontframebuffer,1,FB_BYTES,target);
     MemStateWrite(vdp1backframebuffer,1,FB_BYTES,target);
     MemStateWrite(Vdp2Lines,1,sizeof Vdp2Lines,target);
     MemStateWrite(cell_scroll_data,1,sizeof cell_scroll_data,target);
+    MemStateWrite(dispbuffer,1,SATURN_DISPLAY_BYTES,target);
     MemStateFinishHeader(target,offset);
     if(SaturnAudioCapture(target)<0){saturn_state_end();return SATURN_ENGINE;}
     uint32_t musashi[SATURN_MUSASHI_WORDS];
@@ -357,7 +361,13 @@ static int capture(void *out,size_t cap)
     capture_dsp(target);
     offset=MemStateWriteHeader(target,"WRAM",1);
     MemStateWrite(BupRam,1,SATURN_BACKUP_BYTES,target);MemStateWrite(HighWram,1,0x100000,target);MemStateWrite(LowWram,1,0x100000,target);
-    MemStateFinishHeader(target,offset);return saturn_state_end();
+    MemStateFinishHeader(target,offset);
+    uint32_t checksum=0;
+    offset=MemStateWriteHeader(target,"ICRC",1);
+    MemStateWrite(&checksum,4,1,target);MemStateFinishHeader(target,offset);
+    int end=saturn_state_end();
+    if(out && end>0 && (size_t)end==cap)saturn_state_seal(out,cap);
+    return end;
 }
 int saturn_engine_capture_size(void)
 {
@@ -472,7 +482,7 @@ static int check_core(const uint8_t *data,const struct saturn_state_envelope *en
     for(unsigned i=0;i<SATURN_STATE_CORE_CHUNKS;i++)
         if(lengths[i]<12 || env->core[i].bytes!=(uint32_t)(lengths[i]-12))return -1;
     const struct saturn_core_chunk *c=env->core;
-    if(env->video.bytes!=16u+2u*FB_BYTES+sizeof Vdp2Lines+sizeof cell_scroll_data ||
+    if(env->video.bytes!=SATURN_VIDEO_MIN_BYTES+sizeof Vdp2Lines+sizeof cell_scroll_data ||
        (size_t)total!=env->cram_offset-c[0].offset ||
        state_word(data+c[0].offset)!=(uint32_t)CartridgeArea->carttype ||
        saturn_cd_check(data,env) ||
@@ -533,11 +543,13 @@ static int apply_core(const uint8_t *data,const struct saturn_state_envelope *en
     Vdp1External.manualerase=state_word(video+4);
     Vdp1External.manualchange=state_word(video+8);
     vdp2_is_odd_frame=state_word(video+12);
-    video+=16;
+    SaturnVdp1RestoreMode(state_word(video+16));video+=20;
     memcpy(vdp1frontframebuffer,video,FB_BYTES);video+=FB_BYTES;
     memcpy(vdp1backframebuffer,video,FB_BYTES);video+=FB_BYTES;
     memcpy(Vdp2Lines,video,sizeof Vdp2Lines);video+=sizeof Vdp2Lines;
-    memcpy(cell_scroll_data,video,sizeof cell_scroll_data);
+    memcpy(cell_scroll_data,video,sizeof cell_scroll_data);video+=sizeof cell_scroll_data;
+    /* Titan only redraws the current field in double-density mode. */
+    memcpy(dispbuffer,video,SATURN_DISPLAY_BYTES);
     /* VBlankOUT prepared the pending picture. Rebuild the software
      * layers before the first VBlankIN without advancing a guest frame,
      * reissuing VDP1 commands or publishing a callback. */
