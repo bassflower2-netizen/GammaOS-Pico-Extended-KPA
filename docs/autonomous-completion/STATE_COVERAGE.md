@@ -1,5 +1,23 @@
 # State Coverage — Saturn (Yabause-Pin 8926b0c6c347f8c5c755911ddb0ac695420ffbf8)
 
+## Fortschreibung bis P2.8 am 30.12.2026
+
+Der aktuelle native Teststand `5eb34db3` verwendet SATCAP04 Build 3.
+Der alte P1-Befund folgt weiter unten. Die LK-Schnittstelle exportiert
+weiterhin nur die Aufnahme. Externe Spielstände sind noch nicht freigegeben.
+
+| Bereich | Was der Teststand wiederherstellt | Prüfung und Grenze |
+|---|---|---|
+| IDNT und OSYS | Architektur, Formatstand, PAL, Cartridge, Bootstrap, Seed, BIOS-Inhalt, Mediengeometrie und Nutzdaten des ersten Sektors | Veränderte Produktkennung bei gleicher Belegung unter FAT16/32 abgelehnt. Kein Hash aller Sektoren. |
+| SH-2 und Geräte | Neun Upstream-Komponenten mit Versionsprüfung, tatsächlicher Writer-Länge und je eigenem begrenztem Lesebereich. Prüfung ausgewählter Interrupt-, Block-, Selektor- und Portindizes | Beide CPU-Zähler, offener INTBACK, CD-Perioden, falsche CPU-Rolle und verschobene Chunk-Grenze geprüft. DMA und laufenden Datentransfer noch testen. |
+| OSYS | Framezähler, Takt, Zeitreste, VBlank, SCSP-Zeile, CD-Zeit, Transferpartition per Index, Laufwerksstatus | Takt wird aus dem aktiven PAL-Profil und gespeichertem Taktmodus neu berechnet. Keine gespeicherte Host-Adresse. |
+| OVID | VDP1-Front- und Rückpuffer, Steuerflags, Halbbild, VDP2-Zeilen und Zellscrollwerte | Nach VBlankOUT vorbereitete Software-Layer werden beim Laden neu aufgebaut. Der erste Bildhash war ohne diesen Schritt falsch. Weitere Sprite- und Interlace-Szenarien fehlen. |
+| SCSP, OAUD und OM68 | Legacy-Slotdaten, laufende PCM-Ausgabe, noch ausstehende CD-DA-Bytes in Abspielreihenfolge, Musashi-Register, Stacks, STOP/HALT, IRQ, Vorabruf, Zyklusreste und Ausführungsmodus | Originaler 68000-Code, wechselnde STOP-Zustände, aktive Teststimme und nicht sektoral ausgerichtete Stereoausgabe geprüft. Vollständige DSP- und Slotabdeckung bleibt offen. |
+| CRAM, WRAM und Dienste | Cartridge, beide Arbeitsspeicher, Backup, Padleitungen, RTC, Ticks und Rauschzustand | Keine Backup-Speicherung beim Laden. Dirty-Zustand bleibt bis Flush oder explizitem Verwerfen erhalten. |
+| Fehlerbehandlung | Ablehnungen vor Mutation erhalten den Gast, späte Ladefehler parken die Sitzung | Fehler vor Mutation mit vollständiger Vergleichsaufnahme geprüft. Späten Fehler noch gezielt auslösen. |
+
+## Historischer P1-Befund
+
 Stand: P1-Audit abgeschlossen, vor P2-Implementierung. Quelle ist ausschließlich der
 tatsächlich gelesene Code: `cores/yabause-pico/{engine.c, engine.h, lk_api.c/.h,
 state_io.c/.h, prepare_source.py}`, `emu/saturn/{saturn_session.c, saturn_worker.c,
@@ -49,7 +67,7 @@ internes Capture-Bring-up, **kein** ladbarer Spielstand.
 | Backup-RAM / WRAM | `BupRam` 64 KiB (eigenständig persistent!), HighWram/LowWram je 1 MiB | WRAM (65536 + 2×0x100000 B) | Snapshot-Import darf vorhandene Backup-Datei nicht unbemerkt überschreiben; Dirty-Flag-Regeln zu definieren. | Snapshot-Import trennt Backup-Persistenz von WRAM-Restore; Dirty-/Save-/Restore-Regeln in P3 testen. | Offen – P2/P3 Dirty-Backup-Tests |
 | Laufzeitzeiger / Ableitungen (global) | Callback-/Datei-/Worker-Bindungen, Arena-Puffer, `host`-Kontext | Explizit **nicht** exportiert (Capture-Schutz: Overlap-Prüfung gegen Arena/`host`) | — | Nach Restore ausschließlich neu binden; laufzeitgültige Bindungen bleiben unangetastet. | Offen – P2 Replay + Close/Reopen |
 
-## Offene Audit-Punkte für P2 (vor Implementierung abschließen)
+## Ursprünglich offene Audit-Punkte aus P1
 
 1. Detail-Inventar `Cs2SaveState` / `CartSaveState` / `ScuSaveState` /
    `Vdp1SaveState` / `Vdp2SaveState` (Header-Typen, Versionen, Längen) im Pin –

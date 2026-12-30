@@ -1,101 +1,66 @@
-# Project Handover — GammaOS Pico Extended KPA
+# GammaOS Pico Extended KPA – Übergabe am 30.12.2026
 
-- Clone (kanonisch): `C:\GB\GammaOSPicoWork` (Origin: https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA)
-  WSL-Pfad für Projektänderungen: `/mnt/c/GB/GammaOSPicoWork`. Keine weiteren
-  Projektkopien verwenden.
-- Branch: `work/glimmer-completion`, HEAD: `17b556e` (gepusht, CI grün:
-  Runs 52470270458 extended-kpa + 52470270288 geolith-pico, beide
-  completed/success). origin/extended/lynx bleibt bei `bedc004…`.
-- BASELINE_VALIDATED_SHA: `36e2d36` (CI-Runs 52314089786 geolith-pico +
-  52314089930 extended-kpa, beide success). Diese Runs gehören zu 36e2d36;
-  `9dc4aa0` ist reiner Dokumentationscommit.
-- LETZT GRÜN: `17b556e455c61f1837e54fcfbd909d7e3a689076`
-  (CI-Runs 52470270458 extended-kpa + 52470270288 geolith-pico, beide
-  completed/success). Enthält P2-Baustein 3 (staged Owned-Service-Restore).
-  Vorher grün: `b278924` (Baustein 2, SATCAP04/IDNT) und `b7123cc`
-  (Baustein 1).
-- LAST_FULLY_GREEN_SHA / VALIDATED_SOURCE_SHA (RC): noch NICHT_ERMITTELT
-  (erst nach grüner Vollkette auf dem RC-SHA).
-- Zielgerät: KONKR Pocket Advance (KPA) ausschließlich. Status-Ziel:
-  SOFTWARE_RC / HARDWARE_PENDING.
+Zielgerät ist ausschließlich KONKR Pocket Advance. Der Arbeitsbranch ist
+`work/glimmer-completion` im Repository
+`bassflower2-netizen/GammaOS-Pico-Extended-KPA`. Kein Force-Push, kein Merge
+nach `extended/lynx`, kein Flashen. Den fremden lokalen Stand von
+`dev/lcm/H070D_18DM/h070d_18dm.c` erhalten und aus allen Commits lassen.
 
-## Bestätigte Fakten (28.–29.12., gegen Code verifiziert)
+## Wiedereinstieg
 
-- Upstream-Yabause-Pin: `8926b0c6c347f8c5c755911ddb0ac695420ffbf8`.
-  Gepinnter Checkout: WSL `/home/dennis_scheffler/yab/yabause` (Git-verifiziert;
-  enthält z. B. top-level `AUTHORS`, Quellen direkt unter `src/`). Nicht /tmp.
-- Build-Auswahl: Standard `USE_SCSP2=0` → `scsp.c` (nicht scsp2.c).
-  Signaturen in vorbereitetem Baum bzw. Roh-Upstream:
-  `int SoundSaveState(void ** stream)` (scsp.c, Header `"SCSP", 2`),
-  `int SoundLoadState(const void * stream, int version, int size)`.
-  Die FILE*-Varianten existieren nur in scsp2.c/h (nur bei USE_SCSP2=1).
-- Upstream-Header-Versionen (`MemStateWriteHeader(stream, …)`):
-  CART=1, CS2=2, SCU=1, SH1/MSH2/SSH2=1, SMPC=3, VDP1=1, VDP2=1, OTHR=1.
-- `prepare_source.py` Aufruf exakt:
-  `<Upstream-Repository-Root> <frischer, noch nicht existierender Zielordner>`
-  (Exitcode + volle Fehlermeldung prüfen; keine Pfad-Raten/Symlink-Wrapper).
-  Linux-Pfadoperationen/Vorbereitung vollständig in WSL.
-- `IMPROVED_SAVESTATES` wird NICHT aktiviert (LK-Build nutzt Legacy-SavePaths).
+Glimmers Windows-Checkout liegt unter `C:\GB\GammaOSPicoWork`.
+Die Fortsetzung erfolgte über GitHub in einer getrennten Linux-Umgebung.
+Die Cloud hat den lokalen PC nicht synchronisiert. Vor dem Weiterarbeiten
+im Windows-Checkout Branch, Origin, Status und Differenz zu
+`origin/work/glimmer-completion` prüfen. Nur bei kompatibler Historie und
+ohne Überschreiben lokaler Änderungen per Fast-Forward aktualisieren.
+Nach einem Kontextwechsel zählt der echte Git-Stand vor dieser Notiz.
 
-## Erledigt
+## Erreichter Stand
 
-- P0: Werkzeuge geprüft (Windows: Git 2.56, Node, curl; kein gh/Python.
-  WSL Ubuntu-24.04 aarch64: python3.12/gcc/make/git/curl; fehlt arm-linux-gcc,
-  qemu-arm → primär GitHub Actions). Workflows um Arbeitsbranch erweitert.
-  Baseline-CI grün (s. o.).
-- P1: Saturn-Audit abgeschlossen → `docs/autonomous-completion/STATE_COVERAGE.md`.
-  SCSP-Frage geklärt (s. Bestätigte Fakten); Restore-Ziel SATCAP04 mit
-  IDNT-Chunk + Zweiphasen-Import (Design, noch nicht implementiert).
-- P2 Baustein 1 (`6974f30`+Fix `b7123cc`): Owned-Restore-Setter
-  (rtc/ticks/noise) + reiner SATCAP03-Hüllen-Vorprüfer. Test grün.
-- P2 Baustein 2 (`1f2340b`, Tests `b278924`): SATCAP04 mit IDNT-Chunk
-  (build_id, PAL, cart_mib, media_present+fingerprint FNV-1a über Skalar-
-  Geometrie via `saturn_fat_cd_identity()`, bios_present, noise_seed);
-  Envelope validiert IDNT + CRAM-Kreuzcheck. Alle Capture-Tests auf v4.
-- P2 Baustein 3 (`17b556e`): staged Restore der Owned-Services
-  `saturn_state_restore()` — Phase 1 Hüllen-Validierung, Phase 2
-  Identitätsbindung, Phase 3 Staging/Preflight (inkl. `*_restore_check`-
-  Trennungen in rtc/ticks), Phase 4 Apply; Ablehnung erhält alle Dienste.
-  Neuer Test `state_restore_test.c` (Happy, 6 Identitätsvarianten, ONOI-0,
-  Magic, Clock-Bindung, externer Pfad) in `build_native.sh`. Zusätzlich
-  Envelope-Magic jetzt voll 8 Bytes (`magic_is`) — SATCAP03 mit falscher
-  Version-Feld-Tarnung wird abgelehnt. Lokal UBSan grün (alle 3 Tests).
-  **KEIN vollständiger Maschinen-Restore**: noch keine OPAD/CRAM/WRAM-
-  und keine Upstream-Chunk-Restores.
+- P0 und P1 sind als Baseline und Audit dokumentiert. Die P1-Tabelle in
+  `docs/autonomous-completion/STATE_COVERAGE.md` zeigt den historischen
+  Ausgangspunkt. Aktuelle Änderungen stehen darüber.
+- Bausteine 1–6 umfassen Hülle, Identität, Dienste, Pads, RAM und
+  Komponenten-Staging bis `11df60d73fee0c3cd4847723658f1c66bf13deea`.
+- **P2.7** ist im Quellstand `58099a7c50c797a76e22ad9310c47ab23600c080`
+  implementiert. Die native Testbibliothek kann echte eigene In-Memory-
+  Captures in der laufenden und einer neu geöffneten Sitzung laden.
+  `saturn_engine_restore_native` bleibt auf `SATURN_ARENA_TESTING` beschränkt.
+  Das unveränderte LK-ABI bietet noch keinen Spielstandimport.
+- `SATCAP04` Build 2 ergänzt OSYS, OVID und OAUD. Der 32-Bit-Seed wird vor
+  dem Schreiben auf 64 Bit erweitert. Ladefehler nach Beginn der Mutation
+  parken den Emulator. Geänderte Backupdaten bleiben bis zur expliziten
+  Veröffentlichung als geändert markiert.
+- Pin `8926b0c6c347f8c5c755911ddb0ac695420ffbf8` von libretro/yabause.
+  Aktiv sind Interpreter, Musashi, Software-VDP und scsp.c. Die
+  FILE-Variante aus scsp2.c ist unbenutzt. IMPROVED_SAVESTATES nicht
+  pauschal aktivieren. Musashis SaveState/LoadState sind am Pin leer.
+- Die lokalen Prüfungen verwendeten die benötigten hashgeprüften
+  Pin-Dateien. Die vollständige Manifestprüfung gehört zu den CI-Läufen.
+  Nachweise, Grenzen und Run-IDs in
+  `docs/autonomous-completion/VERIFICATION_REPORT.md`.
 
-## Offene Pflichtpunkte
+## Aktueller Quellstand
 
-P2 weiter: Baustein 4 (OPAD-Restore über `saturn_pad_restore` mit
-Preflight-Validierung gegen die Publish-Invarianten, in
-`saturn_state_restore` verdrahtet), danach CRAM/WRAM und Upstream-
-LoadState-Staging, LK-API/Loader/Owner/Session/Worker-Verdrahtung,
-Replay-/Reopen-Tests am gepinnten Core. Danach P3–P8. Details:
-SPRINT_STATUS.md.
+**P2.8** liegt auf `5eb34db3f7ced7b2869c3e1a330e577f7412f5a4`.
+Ein späterer Dokumentationscommit ändert den getesteten Quellstand nicht.
+`SATCAP04` Build 3 ergänzt OM68 und den Laufwerkszustand in OSYS.
+Der Test mit laufendem 68000, dazwischen STOP und anschließendem Restore
+ergab zuerst einen stehen gebliebenen Zähler. Mit OM68 stimmen beide
+Richtungen und die aktive SCSP-Stimme in allen sechs Hostprofilen.
+Der Medienvergleich umfasst Geometrie und den beim Öffnen bereits geprüften
+ersten Datensektor. Er ist kein vollständiger Datenträger-Hash.
 
-## Letzter ursächlicher Fehler
+## Offene Arbeit
 
-Keiner offen. (Restore-Test scheiterte anfangs an Clock-Bindung und
-Envelope-Magic: `name_is` verglich nur 4 Bytes, SATCAP03 passierte;
-behoben durch volles 8-Byte-`magic_is` in state_envelope.c.)
-
-## Uncommittete Änderungen
-
-Nur noch die fremde, vorbestehende Dirty-Datei
-`dev/lcm/H070D_18DM/h070d_18dm.c` — NICHT anfassen/committen.
-
-## Entscheidungen
-
-- Arbeitsbranch nur exakter Name zu den zwei Workflows; kein Force-Push,
-  keine Merge in extended/lynx.
-- Build/Test primär über GitHub Actions + WSL. SATCAP03 bleibt internes
-  Capture-Bring-up, kein ladbarer Spielstand.
-- Manuelle Slots 0..9 strikt getrennt vom automatischen Suspend/Resume.
-
-## Nächste konkrete Aktion
-
-P2 Baustein 4: OPAD-Restore in `pad.c/.h` (`saturn_pad_restore_check`
-+ `saturn_pad_restore`, Wire-Konsistenz gegen `publish()` prüfen,
-pressed-Bits dekodieren, erst dann `PORTDATA1/2` neu publizieren),
-Verdrahtung in `state_restore.c`, Test-Erweiterung in
-`state_restore_test.c`, lokaler UBSan-Lauf, Commit + Push, CI abwarten.
-Erst dann P3–P8.
+P2 bleibt in Arbeit. Zuerst die beiden Läufe 52682841016 und 52682841153
+für den genannten Quellstand prüfen. Bei Fehlern den ersten fehlschlagenden
+Schritt untersuchen. Bei Erfolg als nächsten Test eine laufende SCU-DMA
+und eine unterbrochene CD-Datenübertragung wiederherstellen. Prüfungen
+für SCSP-Hüllkurven und DSP sowie einen erzwungenen späten Ladefehler ergänzen. Vor Freigabe fremder Bytes die inhaltliche
+Medienbindung, alle relevanten Feldgrenzen, Abhängigkeiten, Integrität und
+Fehlerpfade vervollständigen. Die native Testfunktion darf keine offenen
+Dateien entgegennehmen. Danach P3 für LK-ABI, Besitzer, Sitzung, Worker und
+begrenzte FAT-Pfade, P4 für zehn manuelle Slots und P5 für getrenntes
+Suspend/Resume. P6–P8 bleiben offen. Noch kein RC oder Hardwaretest.
