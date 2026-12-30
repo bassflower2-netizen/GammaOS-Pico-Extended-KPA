@@ -49,7 +49,7 @@ static size_t build_capture(uint8_t *cram_ram)
     memcpy(g_buf, "SATCAP04", 8); put32(8, 4u);
     put32(12, (uint32_t)(sizeof(void *) * 8u));
     g_len = 16; /* header consumed; first chunk follows */
-    /* IDNT v1: build_id=1, pal=1, cart=1MiB, media+bios present,
+    /* IDNT v1: build_id=SATURN_STATE_BUILD_ID, pal=1, cart=1MiB, media+bios present,
      * noise_seed=0x1122334455667788, fingerprint=0xAABBCCDDEEFF0011.
      * All fields little-endian, matching state_envelope.c. */
     { size_t at = g_len;
@@ -90,6 +90,16 @@ static size_t build_capture(uint8_t *cram_ram)
       put32(p + 4, 0u); put32(p + 8, 256u); memset(g_buf + p + 12, 0x01, 256);
       put32(p + 268, 16u); put32(p + 272, 8u); memset(g_buf + p + 276, 0x02, 256);
       g_len = at + 12 + opad_len; }
+    { size_t at=g_len;
+      memcpy(g_buf+at,"OSYS",4); put32(at+4,1u); put32(at+8,SATURN_SYSTEM_WORDS*4u);
+      memset(g_buf+at+12,0,SATURN_SYSTEM_WORDS*4u);
+      put32(at+12+SYS_VBLANK*4u,225u); g_len=at+12+SATURN_SYSTEM_WORDS*4u; }
+    { size_t at=g_len; uint32_t n=16u+0x80000u;
+      memcpy(g_buf+at,"OVID",4); put32(at+4,1u); put32(at+8,n);
+      memset(g_buf+at+12,0,n); g_len=at+12+n; }
+    { size_t at=g_len;
+      memcpy(g_buf+at,"OAUD",4); put32(at+4,1u); put32(at+8,12u);
+      memset(g_buf+at+12,0,12); g_len=at+24; }
     /* WRAM: BupRam 64KiB + HighWram/LowWram 1MiB each */
     { size_t at = g_len; uint32_t wsize = 0x10000u + 2u * 0x100000u;
       memcpy(g_buf + at, "WRAM", 4); put32(at + 4, 1u); put32(at + 8, wsize);
@@ -158,7 +168,7 @@ int main(void)
     struct saturn_state_envelope env;
     assert(cram_ram != NULL);
     memset(cram_ram, 0xC3, 1u << 20);
-    g_cap = (1u << 20) + 8u + (0x10000u + 2u * 0x100000u) + 4096;
+    g_cap = (1u << 20) + 8u + (0x10000u + 2u * 0x100000u) + 0x80000u + 4096;
     g_buf = malloc(g_cap);
     assert(g_buf != NULL);
 

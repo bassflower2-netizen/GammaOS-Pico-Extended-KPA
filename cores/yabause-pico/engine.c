@@ -15,6 +15,7 @@
 #include "vdp1.h"
 #include "state_io.h"
 #include "state_envelope.h"
+#include "state_restore.h"
 #include "peripheral.h"
 #include "libretro.h"
 #include <string.h>
@@ -196,23 +197,69 @@ int saturn_engine_reset(void)
     }
     saturn_diagnostic_flush();busy=0;return failed?SATURN_ENGINE:0;
 }
-/* SATCAP04 component capture with IDNT build/media binding. Restore is
- * still staged: the envelope pre-validator (state_envelope.c) checks the
- * bytes before any import phase may apply owned-service restore setters. */
-static int capture(void *out,size_t cap)
+/* These two globals belong to the selected non-threaded SCSP path in
+ * the pinned core. Never copy the ScspInternal breakpoint callbacks. */
+extern int saved_centicycles;
+extern u8 *vdp1frontframebuffer,*vdp1backframebuffer;
+extern void VIDSoftVdp2SetResolution(u16);
+extern int SaturnAudioCapture(void **);
+extern int SaturnAudioRestore(const void *);
+#define FB_BYTES 0x40000u
+extern ScspInternal *ScspInternalVars;
+
+static int machine_identity(struct saturn_state_restore_identity *id)
 {
     uint32_t mib=host.cart_ram_mib,ram_bytes=mib*1024u*1024u;
     int type=mib==1?CART_DRAM8MBIT:mib==4?CART_DRAM32MBIT:CART_NONE;
     if(!inside(CartridgeArea,sizeof *CartridgeArea)||CartridgeArea->carttype!=type||
-       (ram_bytes?!inside(CartridgeArea->dram,ram_bytes):CartridgeArea->dram!=0))return SATURN_ENGINE;
-    /* Identity binding is read before any state output so a present-but-
-     * unidentifiable medium aborts cleanly instead of emitting half a
-     * capture. Fingerprint covers scalar geometry only (fat_cd.c). */
-    unsigned media_present=(unsigned)saturn_fat_cd_present();
-    uint64_t fingerprint=0;
-    if(media_present && saturn_fat_cd_identity(&fingerprint))return SATURN_ENGINE;
-    if(!media_present)fingerprint=0;
-    unsigned bios_present=(unsigned)saturn_bios_present();
+       (ram_bytes?!inside(CartridgeArea->dram,ram_bytes):CartridgeArea->dram!=0)||
+       !inside(BupRam,SATURN_BACKUP_BYTES)||!inside(HighWram,0x100000)||
+       !inside(LowWram,0x100000)||!inside(Cs2Area,sizeof *Cs2Area)||
+       !inside(vdp1frontframebuffer,FB_BYTES)||!inside(vdp1backframebuffer,FB_BYTES)||
+       !inside(ScspInternalVars,sizeof *ScspInternalVars))return -1;
+    *id=(struct saturn_state_restore_identity){
+        .build_id=SATURN_STATE_BUILD_ID,.pal=host.pal,.cart_ram_mib=mib,
+        .media_present=saturn_fat_cd_present(),.bios_present=saturn_bios_present(),
+        .noise_seed=host.noise_seed,.bootstrap=host.bootstrap
+    };
+    if(id->media_present && saturn_fat_cd_identity(&id->media_fingerprint))return -1;
+    /* Bind the actual resident ROM, including after withdrawal of its
+     * source volume. FNV-1a is a compatibility check, not authentication. */
+    if(id->bios_present) {
+        if(!inside(BiosRom,SATURN_BIOS_BYTES))return -1;
+        uint64_t hash=UINT64_C(14695981039346656037);
+        for(unsigned i=0;i<SATURN_BIOS_BYTES;i++)
+            hash=(hash^BiosRom[i])*UINT64_C(1099511628211);
+        id->bios_fingerprint=hash;
+    }
+    return 0;
+}
+
+/* Return each complete writer length, including its 12-byte header.
+ * COUNT permits preflight against this build's actual ABI and options. */
+static void save_components(void **target,int lengths[SATURN_STATE_CORE_CHUNKS])
+{
+    lengths[0]=CartSaveState(target);
+    lengths[1]=Cs2SaveState(target);
+    lengths[2]=SH2SaveState(MSH2,target);
+    lengths[3]=SH2SaveState(SSH2,target);
+    lengths[4]=SoundSaveState(target);
+    lengths[5]=ScuSaveState(target);
+    lengths[6]=SmpcSaveState(target);
+    lengths[7]=Vdp1SaveState(target);
+    lengths[8]=Vdp2SaveState(target);
+}
+static int capture(void *out,size_t cap)
+{
+    struct saturn_state_restore_identity id;
+    if(machine_identity(&id))return SATURN_ENGINE;
+    uint32_t mib=id.cart_ram_mib,ram_bytes=mib*1024u*1024u;
+    uint32_t partition=255u;
+    if(Cs2Area->datatranspartition) {
+        for(unsigned i=0;i<MAX_SELECTORS;i++)
+            if(Cs2Area->datatranspartition==&Cs2Area->partition[i])partition=i;
+        if(partition==255u)return SATURN_ENGINE;
+    }
     unsigned mode=out?SATURN_STATE_WRITE:SATURN_STATE_COUNT;
     if(saturn_state_begin(mode,out,cap))return SATURN_ARGUMENT;
     void *stream=out;void **target=out?&stream:0;
@@ -222,12 +269,14 @@ static int capture(void *out,size_t cap)
      * u8 bios_present, u64 noise_seed @8, u64 fingerprint @16. No pointers. */
     int idnt_offset=MemStateWriteHeader(target,"IDNT",1);
     uint32_t build_id=SATURN_STATE_BUILD_ID,pal=host.pal;
-    uint8_t flags[4]={(uint8_t)pal,(uint8_t)mib,(uint8_t)media_present,(uint8_t)bios_present};
+    uint8_t flags[4]={(uint8_t)pal,(uint8_t)mib,(uint8_t)id.media_present,(uint8_t)id.bios_present};
     MemStateWrite(&build_id,4,1,target);MemStateWrite(flags,1,4,target);
-    MemStateWrite(&host.noise_seed,8,1,target);MemStateWrite(&fingerprint,8,1,target);
+    /* The host seed is only 32 bits. Write the widened value, never the
+     * adjacent diagnostic callback or struct padding. */
+    MemStateWrite(&id.noise_seed,8,1,target);MemStateWrite(&id.media_fingerprint,8,1,target);
     MemStateFinishHeader(target,idnt_offset);
-    CartSaveState(target);Cs2SaveState(target);SH2SaveState(MSH2,target);SH2SaveState(SSH2,target);
-    SoundSaveState(target);ScuSaveState(target);SmpcSaveState(target);Vdp1SaveState(target);Vdp2SaveState(target);
+    int lengths[SATURN_STATE_CORE_CHUNKS];
+    save_components(target,lengths);
     /* Upstream CART stores type alone. Preserve the actual admitted native
      * RAM backing separately, with explicit selected size and no allocation. */
     int offset=MemStateWriteHeader(target,"CRAM",1);
@@ -252,6 +301,27 @@ static int capture(void *out,size_t cap)
         MemStateWrite(pad[i]->data,1,256,target);
     }
     MemStateFinishHeader(target,offset);
+    uint32_t sys[SATURN_SYSTEM_WORDS]={
+        [SYS_FRAMES]=frames,[SYS_BOOTSTRAP]=host.bootstrap,
+        [SYS_CLOCK]=yabsys.CurSH2FreqType,[SYS_SH2_FRAC]=yabsys.SH2CycleFrac,
+        [SYS_USEC_FRAC]=yabsys.UsecFrac,[SYS_VBLANK]=yabsys.VBlankLineCount,
+        [SYS_CENTICYCLES]=saved_centicycles,[SYS_SCSP_LINE]=ScspInternalVars->scsptiming1,
+        [SYS_SCSP_FRAC]=ScspInternalVars->scsptiming2,[SYS_CD_CYCLES]=Cs2Area->_periodiccycles,
+        [SYS_CD_PARTITION]=partition,[SYS_BIOS_LO]=(uint32_t)id.bios_fingerprint,
+        [SYS_BIOS_HI]=(uint32_t)(id.bios_fingerprint>>32)
+    };
+    offset=MemStateWriteHeader(target,"OSYS",1);
+    MemStateWrite(sys,4,SATURN_SYSTEM_WORDS,target);MemStateFinishHeader(target,offset);
+    uint32_t video_flags[]={Vdp1External.disptoggle,Vdp1External.manualerase,
+                            Vdp1External.manualchange,vdp2_is_odd_frame};
+    offset=MemStateWriteHeader(target,"OVID",1);
+    MemStateWrite(video_flags,4,4,target);
+    MemStateWrite(vdp1frontframebuffer,1,FB_BYTES,target);
+    MemStateWrite(vdp1backframebuffer,1,FB_BYTES,target);
+    MemStateWrite(Vdp2Lines,1,sizeof Vdp2Lines,target);
+    MemStateWrite(cell_scroll_data,1,sizeof cell_scroll_data,target);
+    MemStateFinishHeader(target,offset);
+    if(SaturnAudioCapture(target)<0){saturn_state_end();return SATURN_ENGINE;}
     offset=MemStateWriteHeader(target,"WRAM",1);
     MemStateWrite(BupRam,1,SATURN_BACKUP_BYTES,target);MemStateWrite(HighWram,1,0x100000,target);MemStateWrite(LowWram,1,0x100000,target);
     MemStateFinishHeader(target,offset);return saturn_state_end();
@@ -282,6 +352,163 @@ int saturn_engine_capture(void *out,size_t cap)
     }
     saturn_diagnostic_flush();busy=0;return written;
 }
+#ifdef SATURN_ARENA_TESTING
+/* Native same-build probe only. No LK entry accepts snapshots yet.
+ * Callers own a stable, trusted in-memory capture. These checks cover
+ * structural bounds and selected device invariants, not arbitrary files. */
+static uint32_t state_word(const uint8_t *p)
+{
+    uint32_t v;memcpy(&v,p,sizeof v);return v;
+}
+static int check_cd(const uint8_t *p,size_t n)
+{
+    /* Work backwards from the pinned CS2 v2 tail. Never dereference a
+     * selector or block index until every reference has been checked. */
+    const size_t tail=sizeof(filter_struct)*MAX_SELECTORS+sizeof(dirrec_struct)*MAX_FILES+
+        11u+2u*sizeof(mpegcon_struct)+2u*sizeof(mpegstm_struct);
+    const size_t partitions=MAX_SELECTORS*(4u+MAX_BLOCKS+1u);
+    const size_t blocks=sizeof(block_struct)*MAX_BLOCKS;
+    if(n<tail+partitions+blocks+26u+4u || state_word(p)!=(uint32_t)Cs2Area->carttype)return -1;
+    const uint8_t *part=p+n-tail-partitions;
+    const uint8_t *selectors=part-blocks-26u; /* six selectors + 20 scalar bytes */
+    for(unsigned i=0;i<6;i++)if(selectors[i]!=255u && selectors[i]>=MAX_SELECTORS)return -1;
+    if(state_word(selectors+18)>MAX_BLOCKS)return -1;
+    for(unsigned i=0;i<MAX_SELECTORS;i++,part+=5u+MAX_BLOCKS) {
+        if(part[4+MAX_BLOCKS]>MAX_BLOCKS)return -1;
+        for(unsigned j=0;j<MAX_BLOCKS;j++)
+            if(part[4+j]!=255u && part[4+j]>=MAX_BLOCKS)return -1;
+    }
+    return 0;
+}
+static int check_cpu(const uint8_t *p,size_t n,unsigned slave)
+{
+    size_t timer=slave+sizeof(sh2regs_struct)+sizeof(Onchip_struct);
+    size_t count=timer+sizeof(MSH2->frc)+MAX_INTERRUPTS*sizeof(interrupt_struct);
+    if(n<count+4u || (slave && p[0]>1u) || p[n-4u]!=slave ||
+       state_word(p+count)>MAX_INTERRUPTS)return -1;
+    uint32_t divisor=state_word(p+timer+4u);
+    return divisor==8u||divisor==32u||divisor==128u?0:-1;
+}
+static int check_core(const uint8_t *data,const struct saturn_state_envelope *env)
+{
+    int lengths[SATURN_STATE_CORE_CHUNKS];
+    if(saturn_state_begin(SATURN_STATE_COUNT,0,0))return -1;
+    save_components(0,lengths);
+    int total=saturn_state_end();
+    if(total<0)return -1;
+    for(unsigned i=0;i<SATURN_STATE_CORE_CHUNKS;i++)
+        if(lengths[i]<12 || env->core[i].bytes!=(uint32_t)(lengths[i]-12))return -1;
+    const struct saturn_core_chunk *c=env->core;
+    if(env->video.bytes!=16u+2u*FB_BYTES+sizeof Vdp2Lines+sizeof cell_scroll_data ||
+       (size_t)total!=env->cram_offset-c[0].offset ||
+       state_word(data+c[0].offset)!=(uint32_t)CartridgeArea->carttype ||
+       check_cd(data+c[1].offset,c[1].bytes) ||
+       check_cpu(data+c[2].offset,c[2].bytes,0) ||
+       check_cpu(data+c[3].offset,c[3].bytes,1) ||
+       data[c[4].offset]>1u ||
+       state_word(data+c[5].offset+offsetof(Scu,NumberOfInterrupts))>30u)return -1;
+    /* SMPC v3 writes 48 register bytes before its internal pad caches. */
+    const uint8_t *smpc=data+c[6].offset+48u;
+    for(unsigned i=0;i<2;i++) {
+        const uint8_t *rec=smpc+(i?offsetof(SmpcInternal,port2):offsetof(SmpcInternal,port1));
+        uint32_t size=state_word(rec+4);
+        if(size>256u || state_word(rec)>size)return -1;
+    }
+    return 0;
+}
+static int apply_core(const uint8_t *data,const struct saturn_state_envelope *env)
+{
+    for(unsigned i=0;i<SATURN_STATE_CORE_CHUNKS;i++) {
+        const struct saturn_core_chunk *c=&env->core[i];
+        const void *p=data+c->offset;
+        int n=(int)c->bytes,v=(int)c->version,rc=-1;
+        /* Give each reader only its own payload. A short read can never
+         * consume the next header, even if a future pinned loader changes. */
+        if(saturn_state_begin(SATURN_STATE_READ,(void *)p,c->bytes))return -1;
+        switch(i) {
+        case 0:rc=CartLoadState(p,v,n);break;
+        case 1:rc=Cs2LoadState(p,v,n);break;
+        case 2:rc=SH2LoadState(MSH2,p,v,n);break;
+        case 3:rc=SH2LoadState(SSH2,p,v,n);break;
+        case 4:rc=SoundLoadState(p,v,n);break;
+        case 5:rc=ScuLoadState(p,v,n);break;
+        case 6:rc=SmpcLoadState(p,v,n);break;
+        case 7:rc=Vdp1LoadState(p,v,n);break;
+        case 8:rc=Vdp2LoadState(p,v,n);break;
+        }
+        if(saturn_state_end()!=n || rc!=n)return -1;
+    }
+    const uint32_t *s=env->system;
+    YabauseChangeTiming((int)s[SYS_CLOCK]);
+    yabsys.SH2CycleFrac=s[SYS_SH2_FRAC];yabsys.UsecFrac=s[SYS_USEC_FRAC];
+    yabsys.VBlankLineCount=(int)s[SYS_VBLANK];saved_centicycles=(int)s[SYS_CENTICYCLES];
+    ScspInternalVars->scsptiming1=s[SYS_SCSP_LINE];ScspInternalVars->scsptiming2=s[SYS_SCSP_FRAC];
+    Cs2Area->_periodiccycles=s[SYS_CD_CYCLES];
+    Cs2Area->datatranspartition=s[SYS_CD_PARTITION]==255u?0:&Cs2Area->partition[s[SYS_CD_PARTITION]];
+    frames=s[SYS_FRAMES];
+    const uint8_t *audio=data+env->audio.offset;
+    if(saturn_state_begin(SATURN_STATE_READ,(void *)audio,env->audio.bytes))return -1;
+    int rc=SaturnAudioRestore(audio);
+    if(saturn_state_end()!=(int)env->audio.bytes || rc)return -1;
+    const uint8_t *video=data+env->video.offset;
+    Vdp1External.disptoggle=state_word(video);
+    Vdp1External.manualerase=state_word(video+4);
+    Vdp1External.manualchange=state_word(video+8);
+    vdp2_is_odd_frame=state_word(video+12);
+    video+=16;
+    memcpy(vdp1frontframebuffer,video,FB_BYTES);video+=FB_BYTES;
+    memcpy(vdp1backframebuffer,video,FB_BYTES);video+=FB_BYTES;
+    memcpy(Vdp2Lines,video,sizeof Vdp2Lines);video+=sizeof Vdp2Lines;
+    memcpy(cell_scroll_data,video,sizeof cell_scroll_data);
+    /* VBlankOUT prepared the pending picture. Rebuild the software
+     * layers before the first VBlankIN without advancing a guest frame,
+     * reissuing VDP1 commands or publishing a callback. */
+    VIDSoftVdp2SetResolution(Vdp2Regs->TVMD);
+    if(frames) {
+        VIDCore->Vdp2DrawStart();
+        if(Vdp2Regs->TVMD&0x8000)VIDCore->Vdp2DrawScreens();
+        else VIDCore->Vdp2DispOff();
+    }
+    const uint8_t *ram=data+env->wram_offset;
+    if(env->cram_mib)memcpy(CartridgeArea->dram,data+env->cram_offset+8u,env->cram_mib*0x100000u);
+    /* Preserve pending writes. Changed backup bytes require explicit flush
+     * through the existing owner. No persistence callback during import. */
+    if(memcmp(BupRam,ram,SATURN_BACKUP_BYTES))BupRamWritten=1;
+    memcpy(BupRam,ram,SATURN_BACKUP_BYTES);
+    memcpy(HighWram,ram+SATURN_BACKUP_BYTES,0x100000);
+    memcpy(LowWram,ram+SATURN_BACKUP_BYTES+0x100000,0x100000);
+    SH2WriteNotify(0x06000000u,0x100000);SH2WriteNotify(0x00200000u,0x100000);
+    DisableAutoFrameSkip();SpeedThrottleDisable();
+    return 0;
+}
+int saturn_engine_restore_native(const uint8_t *data,size_t size)
+{
+    if(busy)return SATURN_BUSY;
+    if(ready())return SATURN_ENGINE;
+    if(!data||!size||size>SATURN_STATE_MAX||overlaps(data,size,arena,arena_bytes)||
+       overlaps(data,size,&host,sizeof host))return SATURN_ARGUMENT;
+    busy=1;
+    struct saturn_arena_stats before,after;saturn_arena_stats(&before);
+    struct saturn_state_envelope env;
+    struct saturn_state_restore_identity id;
+    int result=SATURN_ARGUMENT;
+    if(!machine_identity(&id) &&
+       !saturn_state_envelope_validate(data,size,&env) && !check_core(data,&env)) {
+        /* The owned service call checks all bindings before its first
+         * setter. From that boundary on, any error parks the guest. */
+        int rc=saturn_state_restore(data,size,&id);
+        if(rc==SATURN_RESTORE_SERVICE)failed=1;
+        if(!rc) {
+            if(apply_core(data,&env))failed=1;
+            else result=SATURN_OK;
+        }
+    }
+    saturn_arena_stats(&after);
+    if(after.failed||after.used!=before.used||after.live!=before.live||ready())failed=1;
+    if(failed){SaturnOwnedDiagnostic("Saturn component restore failed");result=SATURN_ENGINE;}
+    saturn_diagnostic_flush();busy=0;return result;
+}
+#endif
 static int backup_ready(void)
 {
     struct saturn_arena_stats stats;saturn_arena_stats(&stats);

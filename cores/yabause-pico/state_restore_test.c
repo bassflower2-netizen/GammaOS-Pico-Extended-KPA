@@ -121,7 +121,7 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
     memcpy(g_buf, "SATCAP04", 8); le32(g_buf + 8, 4u);
     le32(g_buf + 12, (uint32_t)(sizeof(void *) * 8u));
     g_len = 16u; /* chunks start after the 16-byte header */
-    /* IDNT: build_id=1, pal=1, cart_mib=g_cart_mib, media=1, bios=1,
+    /* IDNT: build_id=SATURN_STATE_BUILD_ID, pal=1, cart_mib=g_cart_mib, media=1, bios=1,
      * noise_seed=0x1122334455667788, fingerprint=MEDIA_FP. */
     { uint8_t p[24];
       le32(p, SATURN_STATE_BUILD_ID);
@@ -190,6 +190,11 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
           le32(rec + 4, span);
       }
       g_len = at + 12u + len; }
+    { uint8_t sys[SATURN_SYSTEM_WORDS*4u]={0};
+      le32(sys+SYS_VBLANK*4u,225u);
+      emit_chunk("OSYS",1,sys,sizeof sys); }
+    { static const uint8_t video[16u+0x80000u]={0},audio[12]={0};
+      emit_chunk("OVID",1,video,sizeof video);emit_chunk("OAUD",1,audio,sizeof audio); }
     /* WRAM: exact length, position-dependent pattern fill. */
     { size_t at = g_len;
       assert(g_len + 12u + WRAM_LEN <= g_cap);
@@ -209,6 +214,9 @@ static struct saturn_state_restore_identity identity(void)
     id.media_present = 1;
     id.media_fingerprint = MEDIA_FP;
     id.bios_present = 1;
+    id.noise_seed = UINT64_C(0x1122334455667788);
+    id.bootstrap = 0;
+    id.bios_fingerprint = 0;
     return id;
 }
 
@@ -339,16 +347,19 @@ int main(void)
 
     /* Identity mismatches: each must be rejected with all services intact. */
     {
-        struct saturn_state_restore_identity variants[6];
+        struct saturn_state_restore_identity variants[9];
         unsigned i;
-        for(i = 0; i < 6u; ++i) variants[i] = identity();
+        for(i = 0; i < 9u; ++i) variants[i] = identity();
         variants[0].pal = 0u;
         variants[1].cart_ram_mib = 1u;
         variants[2].build_id = SATURN_STATE_BUILD_ID + 1u;
         variants[3].media_present = 0;
         variants[4].media_fingerprint = MEDIA_FP ^ UINT64_C(1);
         variants[5].bios_present = 0;
-        for(i = 0; i < 6u; ++i) {
+        variants[6].noise_seed ^= 1u;
+        variants[7].bios_fingerprint = UINT64_C(1)<<35;
+        variants[8].bootstrap = 1;
+        for(i = 0; i < 9u; ++i) {
             setup_live();
             before = snapshot();
             assert(saturn_state_restore(g_buf, len, &variants[i]) ==

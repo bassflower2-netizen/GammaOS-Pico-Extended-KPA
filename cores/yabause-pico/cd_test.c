@@ -201,6 +201,30 @@ static void cue_fixtures(struct disk *d,fat_vol *vol)
     add_file(d,d->directory,14,"TRUNC   CUE",truncated,sizeof truncated-1);
     free(raw);
 }
+/* Three queued sectors, with a non-sector-aligned playback cursor after
+ * frame one. Consume the next frame, rewind and require identical stereo
+ * PCM without re-reading the sector or publishing any callback on load. */
+static void replay_audio(struct disk *disk,unsigned pal)
+{
+    int n=saturn_engine_capture_size();assert(n>0);
+    uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
+    int16_t expected[882*2];
+    pcm_frames=0;record_pcm=1;
+    assert(!saturn_engine_frame() && pcm_frames==(pal?882u:735u));
+    memcpy(expected,pcm,pcm_frames*4u);
+    size_t i=0;
+    while(i<pcm_frames*2u && !expected[i])++i;
+    assert(i<pcm_frames*2u);
+    unsigned reads=disk->reads,callbacks=av;
+    pcm_frames=0;
+    assert(!saturn_engine_restore_native(state,n));
+    assert(av==callbacks && disk->reads==reads && !pcm_frames);
+    assert(!saturn_engine_frame() && pcm_frames==(pal?882u:735u));
+    assert(!memcmp(expected,pcm,pcm_frames*4u));record_pcm=0;
+    /* Leave the original amount pending for the close/reopen isolation test. */
+    assert(!saturn_engine_restore_native(state,n));
+    free(state);
+}
 static void cue_tests(void *memory,size_t bytes,struct disk *d,fat_vol *vol)
 {
     cue_fixtures(d,vol);uint32_t original_hash=image_hash(d);
@@ -268,6 +292,7 @@ static void cue_tests(void *memory,size_t bytes,struct disk *d,fat_vol *vol)
             }
         }
         uint32_t counter=0;assert(!saturn_engine_read32(0x06008000u,&counter)&&counter>0);
+        if(profile<3)replay_audio(d,pal);
         assert(saturn_engine_cd_audio(profile<3?first_audio[profile]:24)==SATURN_ARGUMENT);
         assert(!saturn_engine_end()&&!saturn_engine_retained());d->guard=0;
         /* More than one audio sector remains queued. A fresh no-disc machine
@@ -368,6 +393,19 @@ static void bios_tests(void *memory,size_t bytes,struct disk *d,fat_vol *cd_vol)
             assert(saturn_engine_cd_read(0,data,sizeof data)==SATURN_ARGUMENT&&saturn_engine_cd_audio(26)==SATURN_ARGUMENT&&reads==d->reads);
         }
         bios_frame(entry_pc);
+        if(!bootstrap) {
+            int n=saturn_engine_capture_size();assert(n>0);
+            uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
+            uint32_t expected,actual;
+            assert(!saturn_engine_frame() && !saturn_engine_read32(0x06008000u,&expected));
+            assert(!saturn_engine_reset());
+            unsigned before=av;
+            assert(!saturn_engine_restore_native(state,n) && before==av);
+            assert(!saturn_engine_frame() && !saturn_engine_read32(0x06008000u,&actual));
+            assert(actual==expected && !saturn_engine_backup_dirty());
+            free(state);
+        }
+
         for(unsigned i=0;i<SATURN_BIOS_BYTES;i++)assert(BiosRomMemoryReadByte(i)==image[i]);
         assert(!saturn_engine_end()&&!saturn_engine_retained());d->guard=0;
         printf("Saturn real FAT%u exact BIOS -> owned T2 ROM -> SH-2 reset PC/SP, source withdrawal, ROM bytes and AV passed: PAL=%u bootstrap=%u cd=%u\n",d->fat32?32:16,pal,bootstrap,with_cd);

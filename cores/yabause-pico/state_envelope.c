@@ -55,6 +55,9 @@ static const struct expected_chunk sequence[] = {
     {{"OTIM"}, 1u, 1},
     {{"ONOI"}, 1u, 1},
     {{"OPAD"}, 1u, 1},
+    {{"OSYS"}, 1u, 1},
+    {{"OVID"}, 1u, 1},
+    {{"OAUD"}, 1u, 1},
     {{"WRAM"}, 1u, 1},
 };
 
@@ -129,6 +132,24 @@ static int validate_opad(const uint8_t *p, uint32_t size)
     }
     return SATURN_ENVELOPE_OK;
 }
+static int validate_system(const uint8_t *p, uint32_t size,
+                           struct saturn_state_envelope *env)
+{
+    uint32_t *s=env->system;
+    if(size!=SATURN_SYSTEM_WORDS*4u)return SATURN_ENVELOPE_OWNED;
+    for(unsigned i=0;i<SATURN_SYSTEM_WORDS;i++)s[i]=rd32(p+i*4u);
+    /* Pin 8926b0c: 20 fractional bits, SH-2 consumes pairs of cycles.
+     * VDP2 TVMD selects one of four VBlank lines. */
+    if(s[SYS_BOOTSTRAP]>1u || s[SYS_CLOCK]>1u ||
+       s[SYS_SH2_FRAC]>0x1fffffu || s[SYS_USEC_FRAC]>0xfffffu ||
+       s[SYS_VBLANK]<225u || s[SYS_VBLANK]>273u || (s[SYS_VBLANK]-225u)%16u ||
+       s[SYS_CENTICYCLES]>=100u || s[SYS_SCSP_LINE]>=(env->pal?313u:263u) ||
+       s[SYS_SCSP_FRAC]>0xffffu || s[SYS_CD_CYCLES]>=50000u ||
+       (s[SYS_CD_PARTITION]!=255u && s[SYS_CD_PARTITION]>=24u) ||
+       (!env->bios_present && (s[SYS_BIOS_LO] || s[SYS_BIOS_HI])))
+        return SATURN_ENVELOPE_OWNED;
+    return SATURN_ENVELOPE_OK;
+}
 static int validate_wram(const uint8_t *p, uint32_t size)
 {
     (void)p;
@@ -165,12 +186,16 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
             return SATURN_ENVELOPE_CHUNK;
         version = rd32(data + pos + 4);
         chunk_size = rd32(data + pos + 8);
-        (void)version;
         if((size_t)chunk_size > size - pos - SATURN_STATE_CHUNK_HEADER_BYTES)
             return SATURN_ENVELOPE_TRUNCATED;
         payload = data + pos + SATURN_STATE_CHUNK_HEADER_BYTES;
         rc = SATURN_ENVELOPE_OK;
-        if(want->owned) {
+        if(!want->owned) {
+            /* The nine consecutive Yabause chunks follow IDNT. */
+            if(!idx || idx>SATURN_STATE_CORE_CHUNKS)return SATURN_ENVELOPE_CHUNK;
+            tmp.core[idx-1u]=(struct saturn_core_chunk){
+                (size_t)(payload-data),version,chunk_size};
+        } else {
             if(name_is(data + pos, "IDNT")) {
                 tmp.idnt_offset = (size_t)(payload - data);
                 rc = validate_idnt(payload, chunk_size, &tmp);
@@ -190,6 +215,23 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
             } else if(name_is(data + pos, "OPAD")) {
                 tmp.opad_offset = (size_t)(payload - data);
                 rc = validate_opad(payload, chunk_size);
+            } else if(name_is(data + pos, "OSYS")) {
+                rc = validate_system(payload, chunk_size, &tmp);
+            } else if(name_is(data + pos, "OVID")) {
+                /* Flags followed by two 256 KiB VDP1 buffers, VDP2 lines
+                 * and cell scroll. Core checks exact native layout. */
+                if(chunk_size<16u+0x80000u || chunk_size>0x100000u)
+                    return SATURN_ENVELOPE_OWNED;
+                for(unsigned j=0;j<4;j++)if(rd32(payload+4u*j)>1u)
+                    return SATURN_ENVELOPE_OWNED;
+                tmp.video=(struct saturn_core_chunk){(size_t)(payload-data),version,chunk_size};
+            } else if(name_is(data + pos, "OAUD")) {
+                if(chunk_size<12u)return SATURN_ENVELOPE_OWNED;
+                uint32_t cd=rd32(payload+4),pending=rd32(payload+8);
+                if(rd32(payload)>65535u || cd>150u*2352u || (cd&3u) ||
+                   pending>10u*(tmp.pal?882u:735u) || chunk_size!=12u+cd+8u*pending)
+                    return SATURN_ENVELOPE_OWNED;
+                tmp.audio=(struct saturn_core_chunk){(size_t)(payload-data),version,chunk_size};
             } else if(name_is(data + pos, "WRAM")) {
                 tmp.wram_offset = (size_t)(payload - data);
                 rc = validate_wram(payload, chunk_size);

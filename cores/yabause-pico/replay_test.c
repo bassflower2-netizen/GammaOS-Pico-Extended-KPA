@@ -1,0 +1,193 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later
+ * Native replay at a real frame boundary, with an outstanding SMPC command.
+ * Original dual SH-2 fixture. No external BIOS, disc or game. */
+#define _POSIX_C_SOURCE 200112L
+#include "engine.h"
+#include "yabause.h"
+#include "memory.h"
+#include "smpc.h"
+#include "cs2.h"
+#include "state_envelope.h"
+#include "peripheral.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { STEPS=6 };
+struct observation {
+    uint32_t cpu[2],pixels,pcm,video_calls,samples,cd_cycles,sh2_frac,usec_frac;
+    uint32_t ticks,noise,buttons,smpc;
+};
+static struct observation obs;
+static unsigned step,inputs;
+static uint32_t digest(uint32_t hash,const void *src,size_t bytes)
+{
+    const uint8_t *p=src;
+    while(bytes--)hash=(hash^*p++)*16777619u;
+    return hash;
+}
+static void video(void *ctx,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
+{
+    assert(ctx==&obs && w && h && pitch>=2u*w);
+    assert(saturn_engine_restore_native(NULL,0)==SATURN_BUSY);
+    for(unsigned y=0;y<h;y++)obs.pixels=digest(obs.pixels,(const uint8_t *)p+y*pitch,2u*w);
+    obs.video_calls++;
+}
+static size_t sound(void *ctx,const int16_t *p,size_t n)
+{
+    assert(ctx==&obs && p && n);
+    obs.samples+=(uint32_t)n;obs.pcm=digest(obs.pcm,p,4u*n);return n;
+}
+static int input(void *ctx,uint16_t pressed[2])
+{
+    assert(ctx==&obs);
+    pressed[0]=1u<<(step%13u);pressed[1]=SATURN_PAD_START|(step&1u?SATURN_PAD_B:SATURN_PAD_A);
+    ++inputs;return 0;
+}
+static void diagnostic(void *ctx,const struct saturn_diagnostic *msg)
+{assert(ctx==&obs && msg);}
+static void run(unsigned i,struct observation *out)
+{
+    unsigned reads=inputs;
+    memset(&obs,0,sizeof obs);
+    obs.pixels=obs.pcm=2166136261u;
+    step=i;
+    assert(!saturn_engine_frame() && inputs==reads+1);
+    assert(!saturn_engine_read32(0x06008000u,&obs.cpu[0]));
+    assert(!saturn_engine_read32(0x06008004u,&obs.cpu[1]));
+    obs.cd_cycles=Cs2Area->_periodiccycles;
+    obs.sh2_frac=yabsys.SH2CycleFrac;obs.usec_frac=yabsys.UsecFrac;
+    obs.ticks=(uint32_t)SaturnOwnedTicks();obs.noise=SaturnOwnedNoiseDigest();
+    obs.buttons=digest(digest(1,PORTDATA1.data,4),PORTDATA2.data,4);
+    obs.smpc=digest(1,SmpcRegs->OREG,32);
+    if(out)*out=obs;
+}
+static void replay(const struct observation want[STEPS])
+{
+    for(unsigned i=0;i<STEPS;i++) {
+        run(i,NULL);
+        if(memcmp(&obs,&want[i],sizeof obs)) {
+            fprintf(stderr,"replay mismatch step %u\n",i);
+            for(size_t j=0;j<sizeof obs;j+=4) {
+                uint32_t a,b;memcpy(&a,(uint8_t *)&obs+j,4);memcpy(&b,(const uint8_t *)&want[i]+j,4);
+                if(a!=b)fprintf(stderr,"observation byte %zu: %u != %u\n",j,a,b);
+            }
+            abort();
+        }
+    }
+}
+static void boot(void)
+{
+    /* Both CPUs increment independent RAM counters. Master also stores
+     * the counter in VDP2 back-screen VRAM, so video varies with cycles. */
+    uint8_t program[]={
+        0xd1,0x04,0xd2,0x05,0xe0,0x00,0x70,0x01,0x21,0x02,0x22,0x01,
+        0xaf,0xfb,0x00,0x09,0x00,0x09,0x00,0x09,0x06,0x00,0x80,0x00,
+        0x05,0xe0,0x00,0x00};
+    assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+    program[10]=0;program[11]=9;program[23]=4;
+    assert(!saturn_engine_bootstrap(1,program,sizeof program,0x06002000u,0x06002000u));
+    MappedMemoryWriteWordNocache(MSH2,0x05f80000u,0x8100);
+}
+static uint32_t word(const uint8_t *p)
+{uint32_t n;memcpy(&n,p,4);return n;}
+static size_t payload(const uint8_t *data,size_t bytes,const char tag[4])
+{
+    for(size_t pos=16;pos+12<=bytes;) {
+        uint32_t len=word(data+pos+8);
+        assert(len<=bytes-pos-12);
+        if(!memcmp(data+pos,tag,4))return pos+12;
+        pos+=12+len;
+    }
+    abort();
+}
+static void rejection_tests(uint8_t *p,size_t n,void *memory)
+{
+    uint8_t *before=malloc(n),*after=malloc(n);
+    assert(before && after && saturn_engine_capture(before,n)==(int)n);
+    unsigned reads=inputs;
+    assert(saturn_engine_restore_native(NULL,n)==SATURN_ARGUMENT);
+    assert(saturn_engine_restore_native(p,n-1)==SATURN_ARGUMENT);
+    assert(saturn_engine_restore_native(memory,n)==SATURN_ARGUMENT);
+    const size_t cpu=payload(p,n,"MSH2");
+    const size_t sys=payload(p,n,"OSYS");
+    const size_t offsets[]={
+        12u,28u,36u,40u,payload(p,n,"CART"),payload(p,n,"CS2 "),
+        cpu+word(p+cpu-4)-4u, /* master cannot identify as slave */
+        payload(p,n,"SSH2"),payload(p,n,"OPAD")+267u,
+        sys+SYS_CLOCK*4u,sys+SYS_SH2_FRAC*4u+2u,sys+SYS_CD_PARTITION*4u,
+        payload(p,n,"OVID"),payload(p,n,"OAUD")+4u
+    };
+    for(unsigned i=0;i<sizeof offsets/sizeof *offsets;i++) {
+        p[offsets[i]]^=0x80;
+        assert(saturn_engine_restore_native(p,n)==SATURN_ARGUMENT);
+        p[offsets[i]]^=0x80;
+    }
+    /* A structurally sound envelope can still steal one payload byte
+     * from the next CPU. The pin-specific COUNT pass must reject it. */
+    size_t slave=payload(p,n,"SSH2");
+    uint32_t a=word(p+cpu-4),b=word(p+slave-4);uint8_t saved=p[slave];
+    memmove(p+slave-11,p+slave-12,12);
+    ++a;--b;memcpy(p+cpu-4,&a,4);memcpy(p+slave-3,&b,4);
+    assert(saturn_engine_restore_native(p,n)==SATURN_ARGUMENT);
+    memmove(p+slave-12,p+slave-11,12);p[slave]=saved;
+    --a;++b;memcpy(p+cpu-4,&a,4);memcpy(p+slave-4,&b,4);
+    assert(saturn_engine_capture(after,n)==(int)n && !memcmp(before,after,n));
+    assert(inputs==reads && !saturn_engine_backup_dirty());
+    free(before);free(after);
+}
+static void profile(unsigned pal,unsigned cart,void *memory,void *other)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=pal,.cart_ram_mib=cart,
+        .video=video,.audio=sound,.context=&obs,.pad_ports=3,.digital_input=input,
+        .diagnostic=diagnostic,.noise_seed=0x9b21a501u,.rtc_unix_seconds=951868799u};
+    assert(!saturn_engine_begin(memory,SATURN_ENGINE_ARENA_MIN,&cfg));
+    boot();run(7,NULL);run(8,NULL);
+    /* Issue INTBACK but let the scheduler finish it after capture. */
+    SmpcWriteByte(MSH2,0x01,1);SmpcWriteByte(MSH2,0x03,0);SmpcWriteByte(MSH2,0x1f,0x10);
+    assert(SmpcRegs->OREG[31]!=0x10);
+    int n=saturn_engine_capture_size();assert(n>0);
+    uint8_t *raw=malloc((size_t)n+2u);assert(raw);uint8_t *p=raw+1;
+    raw[0]=raw[n+1]=0xcb;
+    assert(saturn_engine_capture(p,n)==n);
+    assert(word(p+36)==cfg.noise_seed && !word(p+40));
+    struct observation want[STEPS];
+    for(unsigned i=0;i<STEPS;i++) {
+        run(i,&want[i]);
+        assert(SmpcRegs->OREG[31]==0x10);
+        assert(want[i].video_calls && want[i].samples);
+        if(i)assert(want[i].cpu[0]>want[i-1].cpu[0] && want[i].cpu[1]>want[i-1].cpu[1]);
+    }
+    assert(want[0].pixels!=want[1].pixels);
+    if(!cart)rejection_tests(p,n,memory);
+    MappedMemoryWriteByteNocache(MSH2,0x00180100u,BupRam[0x101]^0x55u);
+    assert(saturn_engine_backup_dirty()==1);
+    unsigned reads=inputs;
+    int rc=saturn_engine_restore_native(p,n);
+    if(rc)fprintf(stderr,"restore failed %d, pal=%u cart=%u\n",rc,pal,cart);
+    assert(!rc && inputs==reads && SmpcRegs->OREG[31]!=0x10);
+    assert(saturn_engine_backup_dirty()==1);
+    assert(!memcmp(BupRam,p+payload(p,n,"WRAM"),SATURN_BACKUP_BYTES));
+    replay(want);
+    assert(saturn_engine_end()==SATURN_DIRTY);
+    assert(!saturn_engine_end_discard_backup());
+    assert(!saturn_engine_begin(other,SATURN_ENGINE_ARENA_MIN,&cfg));
+    assert(!saturn_engine_restore_native(p,n));
+    assert(!saturn_engine_backup_dirty());
+    replay(want);
+    assert(!saturn_engine_end());
+    assert(raw[0]==0xcb && raw[n+1]==0xcb);free(raw);
+    printf("Saturn dual SH-2 replay in-session and relocated arena passed: PAL=%u cart=%u MiB bytes=%d\n",pal,cart,n);
+}
+int main(void)
+{
+    void *first,*second;
+    assert(!saturn_stack_seed(0x6ba79100u));
+    assert(!posix_memalign(&first,32,SATURN_ENGINE_ARENA_MIN));
+    assert(!posix_memalign(&second,32,SATURN_ENGINE_ARENA_MIN));
+    for(unsigned pal=0;pal<2;pal++)
+        for(unsigned cart=0;cart<3;cart++)profile(pal,cart==2?4:cart,first,second);
+    free(first);free(second);
+    return 0;
+}

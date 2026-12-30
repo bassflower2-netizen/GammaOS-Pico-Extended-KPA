@@ -368,3 +368,52 @@ start = data.index(b"static int MemStateCurrentOffset = 0;")
 end = data.index(b"int YabSaveStateBuffer(", start)
 assert data.count(b"static int MemStateCurrentOffset = 0;") == 1
 file.write_bytes(data[:start] + b"/* MemState primitives supplied by owned state_io.c. */\n\n" + data[end:])
+
+# SCSP hides the CD-DA FIFO and the M68K cycle remainder in file statics.
+# Serialize only pending data, in playback order. No unused sound RAM,
+# stale bytes from an earlier disc, pointers or callback objects.
+scsp_path.write_bytes(scsp_path.read_bytes() + b"""
+int SaturnAudioCapture(void **target)
+{
+    const u32 capacity=sizeof(cddabuf.data);
+    if(cdda_next_in>=capacity || cdda_out_left>capacity ||
+       scspsoundoutleft>scspsoundbufsize || scspsoundgenpos>scspsoundbufsize)
+        return -1;
+    int start=MemStateWriteHeader(target,"OAUD",1);
+    MemStateWrite(&savedcycles,4,1,target);
+    MemStateWrite(&cdda_out_left,4,1,target);
+    MemStateWrite(&scspsoundoutleft,4,1,target);
+    u32 head=(cdda_next_in+capacity-cdda_out_left)%capacity;
+    u32 first=capacity-head;
+    if(first>cdda_out_left)first=cdda_out_left;
+    MemStateWrite(cddabuf.data+head,1,first,target);
+    MemStateWrite(cddabuf.data,1,cdda_out_left-first,target);
+    if(scspsoundoutleft) {
+        head=(scspsoundgenpos+scspsoundbufsize-scspsoundoutleft)%scspsoundbufsize;
+        first=scspsoundbufsize-head;
+        if(first>scspsoundoutleft)first=scspsoundoutleft;
+        for(int i=0;i<2;i++) {
+            MemStateWrite(scspchannel[i].data32+head,4,first,target);
+            MemStateWrite(scspchannel[i].data32,4,scspsoundoutleft-first,target);
+        }
+    }
+    return MemStateFinishHeader(target,start);
+}
+int SaturnAudioRestore(const void *src)
+{
+    u32 cd=0,pending=0;
+    MemStateRead(&savedcycles,4,1,src);
+    MemStateRead(&cd,4,1,src);
+    MemStateRead(&pending,4,1,src);
+    if(cd>sizeof(cddabuf.data) || pending>scspsoundbufsize)return -1;
+    /* Align the next sector write to zero, even for partially played audio. */
+    cdda_next_in=0;
+    cdda_out_left=cd;
+    if(cd)MemStateRead(cddabuf.data+sizeof(cddabuf.data)-cd,1,cd,src);
+    scspsoundgenpos=0;
+    scspsoundoutleft=pending;
+    if(pending)for(int i=0;i<2;i++)
+        MemStateRead(scspchannel[i].data32+scspsoundbufsize-pending,4,pending,src);
+    return 0;
+}
+""")

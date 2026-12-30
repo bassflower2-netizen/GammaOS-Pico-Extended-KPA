@@ -34,6 +34,8 @@ struct saturn_state_restore_identity {
     int media_present;
     uint64_t media_fingerprint;
     int bios_present;
+    uint64_t noise_seed, bios_fingerprint;
+    unsigned bootstrap;
 };
 
 enum saturn_state_restore_result {

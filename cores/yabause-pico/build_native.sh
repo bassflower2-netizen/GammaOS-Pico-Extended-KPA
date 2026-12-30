@@ -91,7 +91,7 @@ for fault in copy-overflow string-overflow string-zero abs-min; do
   fi
 done
 
-for source in cores/yabause-pico/engine.c cores/yabause-pico/state_io.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+for source in cores/yabause-pico/engine.c cores/yabause-pico/state_io.c cores/yabause-pico/state_envelope.c cores/yabause-pico/state_restore.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c cores/yabause-pico/fat_cd.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
   emu/ps1/ps1_disc.c emu/ps1/ps1_media.c emu/ps1/ps1_iso.c emu/ps1/ps1_exe.c; do
   object="$out/$(basename "${source%.c}").o"
   "$compiler" "${flags[@]}" "${includes[@]}" -fPIC -fsanitize=undefined -c "$source" -o "$object"
@@ -219,6 +219,10 @@ PY
   -lm \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-native-test"
 timeout 60 "${runner[@]}" "$out/saturn-native-test"
+"$compiler" "${flags[@]}" "${includes[@]}" -fsanitize=undefined \
+  cores/yabause-pico/replay_test.c \
+  -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-replay-test"
+timeout 120 "${runner[@]}" "$out/saturn-replay-test"
 "$compiler" "${flags[@]}" -fsanitize=undefined \
   cores/yabause-pico/failure_test.c "${includes[@]}" \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-failure-test"

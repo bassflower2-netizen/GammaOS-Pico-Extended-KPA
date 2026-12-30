@@ -28,7 +28,11 @@ static int identity_matches(const struct saturn_state_envelope *env,
            env->idnt_cart_mib==expected->cart_ram_mib &&
            env->media_present==(uint32_t)expected->media_present &&
            env->bios_present==(uint32_t)expected->bios_present &&
-           env->media_fingerprint==expected->media_fingerprint;
+           env->media_fingerprint==expected->media_fingerprint &&
+           env->noise_seed==expected->noise_seed &&
+           env->system[SYS_BOOTSTRAP]==expected->bootstrap &&
+           env->system[SYS_BIOS_LO]==(uint32_t)expected->bios_fingerprint &&
+           env->system[SYS_BIOS_HI]==(uint32_t)(expected->bios_fingerprint>>32);
 }
 
 int saturn_state_restore(const uint8_t *data, size_t size,
@@ -143,31 +147,13 @@ int saturn_state_restore_ram(const uint8_t *data, size_t size,
     return SATURN_RESTORE_OK;
 }
 
-/* Canonical chunk sequence for the second-pass walk below: mirrors the
- * expected table in state_envelope.c and the capture order in
- * saturn_engine_capture (engine.c). The first nine entries are the
- * upstream component chunks; owned chunks follow. */
-struct stage_chunk_spec { const char name[4]; uint32_t version; };
-static const struct stage_chunk_spec STAGE_SEQUENCE[] = {
-    {{"IDNT"}, 1u}, {{"CART"}, 1u}, {{"CS2 "}, 2u},
-    {{"MSH2"}, 1u}, {{"SSH2"}, 1u}, {{"SCSP"}, 2u},
-    {{"SCU "}, 1u}, {{"SMPC"}, 3u}, {{"VDP1"}, 1u},
-    {{"VDP2"}, 1u}, {{"CRAM"}, 1u}, {{"ORTC"}, 1u},
-    {{"OTIM"}, 1u}, {{"ONOI"}, 1u}, {{"OPAD"}, 1u},
-    {{"WRAM"}, 1u}
-};
-#define STAGE_UPSTREAM_COUNT 9u
-
 int saturn_state_stage_upstream(const uint8_t *data, size_t size,
                                 const struct saturn_state_restore_identity *expected,
                                 void *staging_out, size_t staging_cap,
                                 size_t *staged_len)
 {
     struct saturn_state_envelope env;
-    size_t upstream_off[STAGE_UPSTREAM_COUNT];
-    uint32_t upstream_plen[STAGE_UPSTREAM_COUNT];
-    size_t total = 0, pos, at;
-    unsigned i;
+    size_t start,total;
 
     if(!data || !expected || !staged_len)return SATURN_RESTORE_ARGUMENT;
     /* Same validation gates as the other entry points: structure first,
@@ -175,33 +161,13 @@ int saturn_state_stage_upstream(const uint8_t *data, size_t size,
     if(saturn_state_envelope_validate(data, size, &env)!=SATURN_ENVELOPE_OK)
         return SATURN_RESTORE_ENVELOPE;
     if(!identity_matches(&env, expected))return SATURN_RESTORE_IDENTITY;
-    /* Second pass over the chunk sequence. The envelope has already
-     * validated names, versions and bounds; re-checking here keeps this
-     * function safe even if its callers ever skip a future envelope
-     * change, and yields the upstream chunk offsets for staging. */
-    pos = 16u;
-    for(i=0;i<sizeof(STAGE_SEQUENCE)/sizeof(STAGE_SEQUENCE[0]);i++) {
-        uint32_t plen;
-        if(pos + 12u > size)return SATURN_RESTORE_ENVELOPE;
-        if(memcmp(data + pos, STAGE_SEQUENCE[i].name, 4)!=0 ||
-           rd32(data + pos + 4u) != STAGE_SEQUENCE[i].version)
+    /* One authoritative walk in state_envelope.c has already checked
+     * names, versions, bounds and adjacency. CART stores just one word. */
+    for(unsigned i=0;i<SATURN_STATE_CORE_CHUNKS;i++)
+        if(i==0 ? env.core[i].bytes!=4u : env.core[i].bytes<4u)
             return SATURN_RESTORE_ENVELOPE;
-        plen = rd32(data + pos + 8u);
-        if(pos + 12u + (size_t)plen > size)return SATURN_RESTORE_ENVELOPE;
-        if(i >= 1u && i <= STAGE_UPSTREAM_COUNT) {
-            /* Payload preflight: CartSaveState writes exactly one u32
-             * (carttype), so CART must be exactly 4 bytes; every other
-             * upstream writer unconditionally writes at least a scalar
-             * block, so a header-only payload is never genuine. */
-            if(i == 1u ? plen != 4u : plen < 4u)
-                return SATURN_RESTORE_ENVELOPE;
-            upstream_off[i - 1u] = pos;
-            upstream_plen[i - 1u] = plen;
-            total += 12u + (size_t)plen;
-        }
-        pos += 12u + (size_t)plen;
-    }
-    if(pos != size)return SATURN_RESTORE_ENVELOPE;
+    start=env.core[0].offset-12u;
+    total=env.cram_offset-12u-start;
     /* Capacity preflight for the whole staging copy before any byte is
      * written, so a rejection leaves the buffer untouched. A NULL buffer
      * with capacity 0 is a pure size query. */
@@ -211,12 +177,7 @@ int saturn_state_stage_upstream(const uint8_t *data, size_t size,
         return SATURN_RESTORE_OK;
     }
     if(staging_cap < total)return SATURN_RESTORE_ARGUMENT;
-    at = 0;
-    for(i=0;i<STAGE_UPSTREAM_COUNT;i++) {
-        memcpy((uint8_t *)staging_out + at, data + upstream_off[i],
-               12u + (size_t)upstream_plen[i]);
-        at += 12u + (size_t)upstream_plen[i];
-    }
+    memcpy(staging_out,data+start,total);
     *staged_len = total;
     return SATURN_RESTORE_OK;
 }
