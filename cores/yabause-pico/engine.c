@@ -338,9 +338,10 @@ static int capture(void *out,size_t cap)
         [SYS_SCSP_FRAC]=ScspInternalVars->scsptiming2,[SYS_CD_CYCLES]=Cs2Area->_periodiccycles,
         [SYS_DRIVE]=id.media_present?(unsigned)SaturnFatCD.GetStatus():0u,
         [SYS_CD_PARTITION]=partition,[SYS_BIOS_LO]=(uint32_t)id.bios_fingerprint,
+        [SYS_MEDIA_MEASURED]=(uint32_t)saturn_fat_cd_measured(),
         [SYS_BIOS_HI]=(uint32_t)(id.bios_fingerprint>>32)
     };
-    offset=MemStateWriteHeader(target,"OSYS",1);
+    offset=MemStateWriteHeader(target,"OSYS",2);
     MemStateWrite(sys,4,SATURN_SYSTEM_WORDS,target);MemStateFinishHeader(target,offset);
     uint32_t video_flags[]={Vdp1External.disptoggle,Vdp1External.manualerase,
                             Vdp1External.manualchange,vdp2_is_odd_frame,SaturnVdp1Mode()};
@@ -396,6 +397,15 @@ int saturn_engine_capture(void *out,size_t cap)
     saturn_diagnostic_flush();busy=0;return written;
 }
 #ifdef SATURN_ARENA_TESTING
+int saturn_engine_measure_media(void)
+{
+    if(busy)return SATURN_BUSY;
+    if(ready())return SATURN_ENGINE;
+    if(!saturn_fat_cd_present())return SATURN_ARGUMENT;
+    busy=1;
+    int rc=saturn_fat_cd_measure()?SATURN_IO:SATURN_OK;
+    busy=0;return rc;
+}
 /* Native same-build probe only. No LK entry accepts snapshots yet.
  * Callers own a stable, trusted in-memory capture. These checks cover
  * structural bounds and selected device invariants, not arbitrary files. */
@@ -474,6 +484,7 @@ static int check_sound(const uint8_t *p,size_t n)
 }
 static int check_core(const uint8_t *data,const struct saturn_state_envelope *env)
 {
+    if(env->media_present && (!env->system[SYS_MEDIA_MEASURED] || !saturn_fat_cd_measured()))return -1;
     int lengths[SATURN_STATE_CORE_CHUNKS];
     if(saturn_state_begin(SATURN_STATE_COUNT,0,0))return -1;
     save_components(0,lengths);

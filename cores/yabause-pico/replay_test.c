@@ -271,11 +271,24 @@ static void late_failure(const uint8_t *p,size_t n)
     assert(!saturn_engine_end_discard_backup() && !saturn_engine_retained());
     free(saved);free(actual);
 }
+/* Like the KPA GPT4 adapter, this clock restarts at zero on admission.
+ * Its absolute value is never the epoch of a previously saved session. */
+static uint64_t host_us;
+static unsigned clock_calls;
+static int monotonic(void *ctx,uint64_t *value)
+{
+    assert(ctx==&obs && value);
+    ++clock_calls;
+    *value=host_us;
+    host_us+=16683u;
+    return 0;
+}
 static void profile(unsigned pal,unsigned cart,void *memory,void *other)
 {
     struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=pal,.cart_ram_mib=cart,
         .video=video,.audio=sound,.context=&obs,.pad_ports=3,.digital_input=input,
         .diagnostic=diagnostic,.noise_seed=0x9b21a501u,.rtc_unix_seconds=951868799u};
+    if(cart==4){cfg.monotonic_us=monotonic;host_us=0;}
     assert(!saturn_engine_begin(memory,SATURN_ENGINE_ARENA_MIN,&cfg));
     boot();sound_cpu(0);sound_slot();sound_banks(1,0);dsp_start();run(7,NULL);run(8,NULL);
     assert(obs.m68k>0);
@@ -332,7 +345,9 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
     MappedMemoryWriteByteNocache(MSH2,0x00180100u,BupRam[0x101]^0x55u);
     assert(saturn_engine_backup_dirty()==1);
     unsigned reads=inputs;
+    unsigned samples=clock_calls;
     int rc=saturn_engine_restore_native(p,n);
+    assert(clock_calls==samples);
     if(rc)fprintf(stderr,"restore failed %d, pal=%u cart=%u\n",rc,pal,cart);
     assert(!rc && inputs==reads && SmpcRegs->OREG[31]!=0x10);
     assert(saturn_engine_backup_dirty()==1);
@@ -341,11 +356,20 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
     replay(want);
     assert(saturn_engine_end()==SATURN_DIRTY);
     assert(!saturn_engine_end_discard_backup());
+    host_us=0;
     assert(!saturn_engine_begin(other,SATURN_ENGINE_ARENA_MIN,&cfg));
-    assert(!saturn_engine_restore_native(p,n));
+    samples=clock_calls;
+    assert(!saturn_engine_restore_native(p,n) && clock_calls==samples);
     assert(!saturn_engine_backup_dirty());
     sound_banks(0,0);
     replay(want);
+    if(cart==4) {
+        assert(SaturnOwnedTicks()==want[STEPS-1].ticks);
+        host_us=0;
+        assert(saturn_engine_frame()==SATURN_ENGINE); /* true source regression */
+        assert(saturn_engine_frame()==SATURN_ENGINE);
+        puts("Saturn external clock replay, zero-origin reopen and backward sample parking passed");
+    }
     if(!cart) {
         late_failure(p,n);
         assert(!saturn_engine_begin(other,SATURN_ENGINE_ARENA_MIN,&cfg));

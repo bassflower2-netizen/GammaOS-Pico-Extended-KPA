@@ -94,6 +94,9 @@ int saturn_engine_reset(void);
 /* Bounded native component capture for serialization bring-up. Returns bytes
  * or a negative status. No import/full-state guarantee or file publication. */
 #ifdef SATURN_ARENA_TESTING
+/* Explicit precondition for replay with media. Borrowed CD contents must
+ * remain unchanged until close. Measurement can fail and be retried. */
+int saturn_engine_measure_media(void);
 /* Only for native replay of trusted, immutable same-build captures.
  * Never route external files here. No LK capability is advertised. */
 int saturn_engine_restore_native(const uint8_t *,size_t);

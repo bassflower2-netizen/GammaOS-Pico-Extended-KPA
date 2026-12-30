@@ -28,7 +28,7 @@ static unsigned bread(void *context,uint32_t lba,uint32_t n,void *out)
     struct disk *d=context;++d->reads;
     if(d->capture_bios&&BiosRom)d->bios_seen=BiosRom;
     if(lba>=d->data)++d->data_reads;
-    if(d->guard){assert(saturn_engine_end()==SATURN_BUSY);assert(saturn_engine_frame()==SATURN_BUSY);}
+    if(d->guard){assert(saturn_engine_measure_media()==SATURN_BUSY);assert(saturn_engine_end()==SATURN_BUSY);assert(saturn_engine_frame()==SATURN_BUSY);}
     if(d->fail || (d->fail_at&&d->reads>=d->fail_at) ||
        (d->fail_data_at&&d->data_reads>=d->fail_data_at) || lba>=d->sectors || n>d->sectors-lba)return 0;
     memcpy(out,d->bytes+(size_t)lba*512u,(size_t)n*512u);return n;
@@ -238,6 +238,7 @@ static void transfer_test(void *memory,size_t bytes,struct disk *d,struct saturn
     MappedMemoryWriteLongNocache(MSH2,0x05fe000c,2); /* fixed source, +4 destination */
     MappedMemoryWriteLongNocache(MSH2,0x05fe0014,2); /* HBlank IN */
     MappedMemoryWriteLongNocache(MSH2,0x05fe0010,0x100);
+    assert(!saturn_engine_measure_media());
     int n=saturn_engine_capture_size();assert(n>0);
     uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
     uint32_t clock=Cs2Area->_statuscycles;
@@ -250,6 +251,8 @@ static void transfer_test(void *memory,size_t bytes,struct disk *d,struct saturn
     assert(!saturn_engine_end());
     void *other=NULL;assert(!posix_memalign(&other,32,bytes));
     assert(!saturn_engine_begin(other,bytes,&cfg));
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    assert(!saturn_engine_measure_media());
     reads=d->reads;
     assert(!saturn_engine_restore_native(state,n) && d->reads==reads);
     assert(Cs2Area->_statuscycles==clock);
@@ -270,23 +273,60 @@ static void replay_disc_identity(void *memory,size_t bytes,struct disk *d,
     assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
     assert(!saturn_engine_frame());
     SaturnFatCD.SetStatus(CDCORE_OPEN);
-    unsigned reads=d->reads;
     int n=saturn_engine_capture_size();assert(n>0);
     uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
+    /* A failed scan leaves a healthy session and no usable partial ID. */
+    d->fail_data_at=d->data_reads+4u;
+    assert(saturn_engine_measure_media()==SATURN_IO);
+    d->fail_data_at=0;
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    assert(!saturn_engine_measure_media());
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    unsigned reads=d->reads;
+    assert(!saturn_engine_measure_media() && d->reads==reads);
+    assert(saturn_engine_capture(state,n)==n);
     SaturnFatCD.SetStatus(CDCORE_NORMAL);
     assert(!saturn_engine_restore_native(state,n) && d->reads==reads);
     assert(SaturnFatCD.GetStatus()==CDCORE_OPEN);
     assert(!saturn_engine_end());
     d->bytes[ip+0x20]^=1;
     assert(!saturn_engine_begin(memory,bytes,&cfg));
+    assert(!saturn_engine_measure_media());
     reads=d->reads;
     assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT && d->reads==reads);
     assert(SaturnFatCD.GetStatus()==CDCORE_NORMAL);
     assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
     assert(!saturn_engine_frame() && !saturn_engine_end());
     d->bytes[ip+0x20]^=1;
-    d->guard=0;free(state);
-    printf("Saturn FAT%u same-geometry product mismatch rejected, tray restored without reads\n",d->fat32?32:16);
+    size_t last=(size_t)cluster_lba(d,d->first+2u*(CD_SECTORS*4u-1u))*512u+511u;
+    d->bytes[last]^=1;
+    assert(!saturn_engine_begin(memory,bytes,&cfg));
+    assert(!saturn_engine_measure_media());
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    assert(!saturn_engine_end());
+    d->bytes[last]^=1;
+    /* Reopen after physically relocating the first cluster. A change of
+     * FAT placement alone must not change the logical disc identity. */
+    d->guard=0;
+    uint8_t *dir=d->bytes+(size_t)d->directory*512u;
+    uint32_t relocated=d->first+1u;
+    uint8_t *dest=d->bytes+(size_t)cluster_lba(d,relocated)*512u;
+    memcpy(dest,d->bytes+ip,512u);
+    link_cluster(d,relocated,d->first+2u);link_cluster(d,d->first,0);
+    entry(dir,"ORIGINALISO",0,relocated,CD_SECTORS*2048u);
+    fat_vol mounted;struct saturn_fat_cd moved;
+    assert(!fat_mount(&mounted,bread,d));
+    assert(!saturn_fat_cd_open(&mounted,"/roms/saturn/original.iso",&moved));
+    cfg.cd=&moved;d->guard=1;
+    assert(!saturn_engine_begin(memory,bytes,&cfg));
+    assert(!saturn_engine_measure_media());
+    assert(!saturn_engine_restore_native(state,n) && SaturnFatCD.GetStatus()==CDCORE_OPEN);
+    assert(!saturn_engine_end());
+    d->guard=0;
+    memset(dest,0,512u);link_cluster(d,relocated,0);link_cluster(d,d->first,d->first+2u);
+    entry(dir,"ORIGINALISO",0,d->first,CD_SECTORS*2048u);
+    free(state);
+    printf("Saturn FAT%u content mismatch, scan retry, cached restore and relocated disc passed\n",d->fat32?32:16);
 }
 static void add_file(struct disk *d,uint32_t directory,unsigned slot,const char *name,const void *bytes,uint32_t size)
 {
@@ -352,6 +392,7 @@ static void cue_fixtures(struct disk *d,fat_vol *vol)
  * PCM without re-reading the sector or publishing any callback on load. */
 static void replay_audio(struct disk *disk,unsigned pal)
 {
+    assert(!saturn_engine_measure_media());
     int n=saturn_engine_capture_size();assert(n>0);
     uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
     int16_t expected[882*2];
@@ -371,9 +412,53 @@ static void replay_audio(struct disk *disk,unsigned pal)
     assert(!saturn_engine_restore_native(state,n));
     free(state);
 }
+/* A second, fragmented file ends partway through its final sector.
+ * File data is significant, FAT padding is not. A broken final link
+ * must never count as a successful read of the complete chain. */
+static void audio_identity(void *memory,size_t bytes,struct disk *d,fat_vol *vol)
+{
+    struct saturn_fat_cd cd;
+    assert(!saturn_fat_cd_open(vol,"/roms/saturn/mixed.cue",&cd));
+    assert(cd.media.file_count==2);
+    const fat_file *f=&cd.media.source[1].file;
+    uint32_t last=f->first_clus+2u*((f->size-1u)/512u);
+    size_t tail=(size_t)cluster_lba(d,last)*512u+(f->size-1u)%512u;
+    assert(tail%512u!=511);
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.cd=&cd};
+    d->guard=1;
+    assert(!saturn_engine_begin(memory,bytes,&cfg));
+    assert(!saturn_engine_measure_media());
+    int n=saturn_engine_capture_size();
+    assert(n>0);
+    uint8_t *state=malloc(n);
+    assert(state && saturn_engine_capture(state,n)==n && !saturn_engine_end());
+    for(unsigned padding=0;padding<2;padding++) {
+        d->bytes[tail+padding]^=1;
+        assert(!saturn_engine_begin(memory,bytes,&cfg));
+        assert(!saturn_engine_measure_media());
+        unsigned reads=d->reads;
+        int rc=saturn_engine_restore_native(state,n);
+        assert(rc==(padding?SATURN_OK:SATURN_ARGUMENT) && d->reads==reads);
+        assert(!saturn_engine_end());
+        d->bytes[tail+padding]^=1;
+    }
+    const uint32_t eoc=d->fat32?0x0fffffffu:0xffffu;
+    for(unsigned cycle=0;cycle<2;cycle++) {
+        if(cycle)link_cluster(d,last,f->first_clus);
+        else link_cluster(d,f->first_clus,eoc);
+        assert(!saturn_engine_begin(memory,bytes,&cfg));
+        assert(saturn_engine_measure_media()==SATURN_IO);
+        assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+        assert(!saturn_engine_end());
+        link_cluster(d,last,eoc);link_cluster(d,f->first_clus,f->first_clus+2u);
+    }
+    d->guard=0;free(state);
+    printf("Saturn FAT%u second audio source, sector padding and damaged chains passed\n",d->fat32?32:16);
+}
 static void cue_tests(void *memory,size_t bytes,struct disk *d,fat_vol *vol)
 {
     cue_fixtures(d,vol);uint32_t original_hash=image_hash(d);
+    audio_identity(memory,bytes,d,vol);
     struct saturn_fat_cd cd,prior;memset(&prior,0x5a,sizeof prior);
     const char *invalid[]={"escape.cue","mode2.cue","toobig.cue","trunc.cue"};
     for(unsigned i=0;i<4;i++) {
@@ -540,6 +625,7 @@ static void bios_tests(void *memory,size_t bytes,struct disk *d,fat_vol *cd_vol)
         }
         bios_frame(entry_pc);
         if(!bootstrap) {
+            if(with_cd)assert(!saturn_engine_measure_media());
             int n=saturn_engine_capture_size();assert(n>0);
             uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
             uint32_t expected,actual;

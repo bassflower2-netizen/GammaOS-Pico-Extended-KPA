@@ -22,6 +22,9 @@ int saturn_ticks_restore_check(uint32_t [3]);
 /* Restore a captured triple without touching the callback/context binding.
  * Rejects exactly what saturn_ticks_restore_check rejects; rejection
  * preserves state. A latched fault is not cleared by restore.
+ * With an external source, add subsequent deltas from the live session's
+ * last sample to restored guest time. No callback during restore. The
+ * source must remain monotonic even if the guest was rewound.
  * Engine busy guard only. */
 int saturn_ticks_restore(uint64_t,uint32_t [3]);
 #endif

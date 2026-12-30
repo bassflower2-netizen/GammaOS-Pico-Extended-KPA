@@ -193,7 +193,7 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
       g_len = at + 12u + len; }
     { uint8_t sys[SATURN_SYSTEM_WORDS*4u]={0};
       le32(sys+SYS_VBLANK*4u,225u);
-      emit_chunk("OSYS",1,sys,sizeof sys); }
+      emit_chunk("OSYS",2,sys,sizeof sys); }
     { static const uint8_t video[SATURN_VIDEO_MIN_BYTES]={0},audio[12]={0};
       emit_chunk("OVID",2,video,sizeof video);emit_chunk("OAUD",1,audio,sizeof audio); }
     { uint8_t m[SATURN_MUSASHI_WORDS*4u]={0};emit_chunk("OM68",1,m,sizeof m); }

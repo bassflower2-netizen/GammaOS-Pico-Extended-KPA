@@ -3,7 +3,8 @@
 #include "cdbase.h"
 #include <string.h>
 static struct saturn_fat_cd selected;
-static uint64_t ip_fingerprint;
+static uint64_t ip_fingerprint,content_fingerprint;
+static unsigned measured;
 static unsigned bound,present,opened,faulted,drive_status;
 static int sector(u32,void *);
 static int apart(const void *p,size_t n,const void *q,size_t m)
@@ -105,29 +106,85 @@ int saturn_fat_cd_bind(const struct saturn_fat_cd *cd)
     if(cd && !valid(cd))return -1;
     memset(&selected,0,sizeof selected);
     if(cd)selected=*cd;
-    ip_fingerprint=0;bound=1;present=cd!=0;opened=faulted=drive_status=0;return 0;
+    ip_fingerprint=content_fingerprint=0;measured=0;bound=1;present=cd!=0;opened=faulted=drive_status=0;return 0;
 }
 void saturn_fat_cd_release(void)
-{memset(&selected,0,sizeof selected);ip_fingerprint=0;bound=present=opened=faulted=drive_status=0;}
+{memset(&selected,0,sizeof selected);ip_fingerprint=content_fingerprint=0;measured=0;bound=present=opened=faulted=drive_status=0;}
 int saturn_fat_cd_present(void) {return (int)present;}
 static uint64_t id_feed_u32(uint64_t h,uint32_t v)
 {for(unsigned i=0;i<4u;i++){h^=(uint8_t)(v>>(8u*i));h*=1099511628211ull;}return h;}
 static uint64_t id_feed_u8(uint64_t h,uint8_t v){h^=v;h*=1099511628211ull;return h;}
+/* Identify the actual backing data in a separate, guarded operation.
+ * Repeated fat_read(offset) would walk from cluster 0 for each chunk.
+ * Instead advance the chain once, keeping a single FAT sector cached.
+ * Require EOC at the exact expected end, so cycles, truncated chains
+ * and read errors cannot publish a partial identity. */
+static int scan_file(const fat_file *file,uint64_t *hash)
+{
+    const fat_vol *v=file->v;
+    uint8_t table[512] __attribute__((aligned(32)));
+    uint8_t block[8192] __attribute__((aligned(32)));
+    const uint32_t spc=v->sec_per_clus,width=v->is_fat32?4u:2u;
+    const uint32_t reserved=v->is_fat32?0x0ffffff0u:0xfff0u;
+    uint32_t cached=UINT32_MAX,cluster=file->first_clus,left=file->size;
+    uint64_t h=*hash;
+    if(v->bytes_per_sec!=512 || !spc || (spc&(spc-1u)) || file->ex_nofat ||
+       !left || (left-1u)/(spc*512u)>=v->total_clusters)return -1;
+    while(left) {
+        if(cluster<2 || cluster>=reserved || cluster-2u>=v->total_clusters)return -1;
+        uint32_t offset=cluster*width,sector=offset/512u;
+        if(sector>=v->fat_sectors || sector>UINT32_MAX-v->fat_start)return -1;
+        if(sector!=cached) {
+            if(v->rd(v->ctx,v->fat_start+sector,1,table)!=1)return -1;
+            cached=sector;
+        }
+        const uint8_t *p=table+(offset%512u);
+        uint32_t next=p[0]|((uint32_t)p[1]<<8);
+        if(width==4)next|=((uint32_t)p[2]<<16)|((uint32_t)(p[3]&15u)<<24);
+        uint64_t start=(uint64_t)v->data_start+(uint64_t)(cluster-2u)*spc;
+        if(start+spc>UINT64_C(0x100000000))return -1;
+        for(uint32_t pos=0;pos<spc && left;) {
+            uint32_t count=spc-pos;
+            if(count>sizeof block/512u)count=sizeof block/512u;
+            if(count>(left-1u)/512u+1u)count=(left-1u)/512u+1u;
+            if(v->rd(v->ctx,(uint32_t)start+pos,count,block)!=count)return -1;
+            uint32_t bytes=count*512u;
+            if(bytes>left)bytes=left;
+            for(uint32_t i=0;i<bytes;i++)h=id_feed_u8(h,block[i]);
+            left-=bytes;pos+=count;
+        }
+        if(!left && next<reserved+8u)return -1;
+        cluster=next;
+    }
+    *hash=h;
+    return 0;
+}
+int saturn_fat_cd_measure(void)
+{
+    if(!bound || !present || !opened || faulted || !valid(&selected))return -1;
+    if(measured)return 0;
+    uint64_t h=UINT64_C(14695981039346656037);
+    for(unsigned i=0;i<selected.media.file_count;i++) {
+        const fat_file *f=&selected.media.source[i].file;
+        h=id_feed_u32(h,f->size);
+        if(scan_file(f,&h))return -1;
+    }
+    content_fingerprint=h;measured=1;
+    return 0;
+}
+int saturn_fat_cd_measured(void) {return (int)measured;}
 int saturn_fat_cd_identity(uint64_t *out)
 {
     if(!out || !bound || !present || !opened || !valid(&selected))return -1;
     const struct ps1_media *m=&selected.media;
-    uint64_t h=ip_fingerprint;
+    uint64_t h=measured?content_fingerprint:ip_fingerprint;
     h=id_feed_u32(h,m->track_count);h=id_feed_u32(h,m->sectors);h=id_feed_u32(h,m->file_count);
     h=id_feed_u32(h,m->data.sectors);h=id_feed_u32(h,m->data.first_sector);
     h=id_feed_u32(h,m->data.mode);h=id_feed_u32(h,m->data.source_bytes);
-    h=id_feed_u32(h,m->data.file.size);h=id_feed_u32(h,m->data.file.first_clus);
-    h=id_feed_u8(h,m->data.file.ex_nofat);
+    h=id_feed_u32(h,m->data.file.size);
     for(unsigned i=0;i<m->file_count;i++){
         h=id_feed_u32(h,m->source[i].source_bytes);
         h=id_feed_u32(h,m->source[i].file.size);
-        h=id_feed_u32(h,m->source[i].file.first_clus);
-        h=id_feed_u8(h,m->source[i].file.ex_nofat);
     }
     for(unsigned i=0;i<m->track_count;i++){
         h=id_feed_u32(h,m->track[i].start);h=id_feed_u32(h,m->track[i].sectors);

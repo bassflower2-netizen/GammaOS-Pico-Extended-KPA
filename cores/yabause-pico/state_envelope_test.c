@@ -92,7 +92,7 @@ static size_t build_capture(uint8_t *cram_ram)
       put32(p + 268, 16u); put32(p + 272, 8u); memset(g_buf + p + 276, 0x02, 256);
       g_len = at + 12 + opad_len; }
     { size_t at=g_len;
-      memcpy(g_buf+at,"OSYS",4); put32(at+4,1u); put32(at+8,SATURN_SYSTEM_WORDS*4u);
+      memcpy(g_buf+at,"OSYS",4); put32(at+4,2u); put32(at+8,SATURN_SYSTEM_WORDS*4u);
       memset(g_buf+at+12,0,SATURN_SYSTEM_WORDS*4u);
       put32(at+12+SYS_VBLANK*4u,225u); g_len=at+12+SATURN_SYSTEM_WORDS*4u; }
     { size_t at=g_len; uint32_t n=SATURN_VIDEO_MIN_BYTES;

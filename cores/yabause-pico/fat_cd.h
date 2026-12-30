@@ -21,10 +21,13 @@ int saturn_fat_cd_open(fat_vol *,const char *,struct saturn_fat_cd *);
 int saturn_fat_cd_bind(const struct saturn_fat_cd *);
 void saturn_fat_cd_release(void);
 int saturn_fat_cd_present(void);
-/* Pure identity fingerprint of the currently bound selection: FNV-1a 64
- * over the cached sector-zero payload and geometry (track/source metadata and data-track
- * extents), never FAT pointers or volume handles. Returns 0 and stores the
- * fingerprint in *out when valid media is open, -1 otherwise. */
+/* Separate linear pass over all ISO/BIN sources, including CD-DA.
+ * Cache only complete results for this immutable admission. Retryable.
+ * Identity lookup itself never reads the card. Before measurement the
+ * fingerprint covers geometry and sector zero, for capture diagnostics
+ * only. Import requires full measurement, never FAT cluster identities. */
+int saturn_fat_cd_measure(void);
+int saturn_fat_cd_measured(void);
 int saturn_fat_cd_identity(uint64_t *out);
 int saturn_fat_cd_fault(void);
 int saturn_fat_cd_disjoint(const void *,size_t);

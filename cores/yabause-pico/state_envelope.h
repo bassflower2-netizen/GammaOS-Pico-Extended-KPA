@@ -18,7 +18,7 @@
  * Build-identity constant written by the capture's IDNT chunk. The
  * validator only requires it to be nonzero; import-time comparison against
  * the running build is a later restore phase. */
-#define SATURN_STATE_BUILD_ID 6u
+#define SATURN_STATE_BUILD_ID 7u
 /* OVID v2 carries the retained RGB565 field as well as both VDP1 banks.
  * The pinned display allocation is 704 x 512 regardless of current mode. */
 #define SATURN_DISPLAY_BYTES (704u*512u*2u)
@@ -31,13 +31,13 @@
 #define SATURN_CD_AUX_BYTES (28u+5u+8u+10u+24u+2448u)
 #define SATURN_MUSASHI_WORDS 12u
 #define SATURN_STATE_CORE_CHUNKS 9u
-/* OSYS v1 contains only 32-bit words. Store the transfer partition
+/* OSYS v2 contains only 32-bit words. Store the transfer partition
  * by index, never by its address in the old arena. */
 enum saturn_system_word {
     SYS_FRAMES, SYS_BOOTSTRAP, SYS_CLOCK, SYS_SH2_FRAC, SYS_USEC_FRAC,
     SYS_VBLANK, SYS_CENTICYCLES, SYS_SCSP_LINE, SYS_SCSP_FRAC,
     SYS_CD_CYCLES, SYS_CD_PARTITION, SYS_DRIVE, SYS_BIOS_LO, SYS_BIOS_HI,
-    SATURN_SYSTEM_WORDS
+    SYS_MEDIA_MEASURED, SATURN_SYSTEM_WORDS
 };
 struct saturn_core_chunk { size_t offset; uint32_t version, bytes; };
 /* Payload sizes of the owned RAM chunks, exactly as saturn_engine_capture

@@ -56,7 +56,7 @@ static const struct expected_chunk sequence[] = {
     {{"OTIM"}, 1u, 1},
     {{"ONOI"}, 1u, 1},
     {{"OPAD"}, 1u, 1},
-    {{"OSYS"}, 1u, 1},
+    {{"OSYS"}, 2u, 1},
     {{"OVID"}, 2u, 1},
     {{"OAUD"}, 1u, 1},
     {{"OM68"}, 1u, 1},
@@ -148,7 +148,7 @@ static int validate_system(const uint8_t *p, uint32_t size,
     if(s[SYS_BOOTSTRAP]>1u || s[SYS_CLOCK]>1u ||
        s[SYS_SH2_FRAC]>0x1fffffu || s[SYS_USEC_FRAC]>0xfffffu ||
        s[SYS_VBLANK]<225u || s[SYS_VBLANK]>273u || (s[SYS_VBLANK]-225u)%16u ||
-       s[SYS_DRIVE]>(env->media_present?3u:0u) ||
+       s[SYS_MEDIA_MEASURED]>env->media_present || s[SYS_DRIVE]>(env->media_present?3u:0u) ||
        s[SYS_CENTICYCLES]>=100u || s[SYS_SCSP_LINE]>=(env->pal?313u:263u) ||
        s[SYS_SCSP_FRAC]>0xffffu || s[SYS_CD_CYCLES]>=50000u ||
        (s[SYS_CD_PARTITION]!=255u && s[SYS_CD_PARTITION]>=24u) ||

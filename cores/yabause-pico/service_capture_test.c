@@ -66,6 +66,24 @@ int main(void)
     fail=1;assert(saturn_ticks_sample()==-1&&saturn_ticks_fault());fail=0;
     assert(!saturn_ticks_restore(tick_value,(uint32_t[]){0,1,1}));
     assert(saturn_ticks_fault()&&calls==2);
+    saturn_ticks_release();
+    /* The host can be far ahead of a restored guest or behind it.
+     * A backward callback must still fault even when above guest time. */
+    supplied=1000000;calls=0;saturn_ticks_bind(&calls,clock_us);
+    assert(!saturn_ticks_sample() && SaturnOwnedTicks()==1000000);
+    assert(!saturn_ticks_restore(100,(uint32_t[]){0,1,1}) && calls==1);
+    supplied+=23;
+    assert(!saturn_ticks_sample() && SaturnOwnedTicks()==123);
+    assert(!saturn_ticks_sample() && SaturnOwnedTicks()==123);
+    --supplied;
+    assert(saturn_ticks_sample()==-1 && saturn_ticks_fault() && SaturnOwnedTicks()==123);
+    saturn_ticks_release();
+    supplied=0;calls=0;saturn_ticks_bind(&calls,clock_us);
+    assert(!saturn_ticks_sample() && !saturn_ticks_restore(UINT64_MAX-8,(uint32_t[]){0,1,1}));
+    supplied=10;
+    assert(!saturn_ticks_sample() && SaturnOwnedTicks()==UINT64_MAX);
+    supplied=11;
+    assert(!saturn_ticks_sample() && SaturnOwnedTicks()==UINT64_MAX);
     saturn_ticks_release();saturn_rtc_release();
     saturn_noise_begin(7);uint32_t noise_state=saturn_noise_capture();SaturnOwnedNoise();
     assert(saturn_noise_restore(noise_state)==0&&saturn_noise_capture()==noise_state);

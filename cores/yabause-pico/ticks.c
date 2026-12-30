@@ -2,17 +2,25 @@
 #include "ticks.h"
 static void *context;
 static int (*read_us)(void *,uint64_t *);
-static uint64_t ticks;
+/* Only guest time travels in OTIM. The current binding's last raw
+ * sample stays in this process, even across a rewind or fresh import. */
+static uint64_t ticks,last_source;
+static unsigned have_source;
 static unsigned sampled,faulted,fraction;
 void saturn_ticks_bind(void *ctx,int (*read)(void *,uint64_t *))
-{context=ctx;read_us=read;ticks=0;sampled=faulted=fraction=0;}
+{context=ctx;read_us=read;ticks=last_source=0;have_source=sampled=faulted=fraction=0;}
 int saturn_ticks_sample(void)
 {
     if(faulted)return -1;
     if(read_us) {
         uint64_t next=0;
-        if(read_us(context,&next) || (sampled && next<ticks)){faulted=1;return -1;}
-        ticks=next;sampled=1;
+        if(read_us(context,&next) || (have_source && next<last_source)){faulted=1;return -1;}
+        if(!have_source)ticks=next;
+        else {
+            uint64_t delta=next-last_source;
+            ticks=delta>UINT64_MAX-ticks?UINT64_MAX:ticks+delta;
+        }
+        last_source=next;have_source=sampled=1;
     }
     return 0;
 }
@@ -27,7 +35,7 @@ void saturn_ticks_frame(unsigned pal)
     ticks=delta>UINT64_MAX-ticks?UINT64_MAX:ticks+delta;
 }
 void saturn_ticks_release(void)
-{context=0;read_us=0;ticks=0;sampled=faulted=fraction=0;}
+{context=0;read_us=0;ticks=last_source=0;have_source=sampled=faulted=fraction=0;}
 
 void saturn_ticks_capture(uint64_t *value,uint32_t fields[3])
 {*value=ticks;fields[0]=fraction;fields[1]=sampled;fields[2]=read_us!=0;}
