@@ -11,14 +11,17 @@
  *
  * Upstream component payloads are opaque here: their header versions are
  * checked, but payload contents stay with the pinned core's LoadState.
- * Owned chunks (IDNT/CRAM/ORTC/OTIM/ONOI/OPAD/OSYS/OVID/OAUD/OM68/OCD2/WRAM) are checked here,
+ * Owned chunks (IDNT/CRAM/ORTC/OTIM/ONOI/OPAD/OSYS/OVID/OAUD/OM68/OCD2/ODSP/WRAM) are checked here,
  * with exact video layout and live bindings checked in the engine. SATCAP03
  * captures are rejected: they predate the identity binding.
  *
  * Build-identity constant written by the capture's IDNT chunk. The
  * validator only requires it to be nonzero; import-time comparison against
  * the running build is a later restore phase. */
-#define SATURN_STATE_BUILD_ID 4u
+#define SATURN_STATE_BUILD_ID 5u
+/* ODSP v1: SCSP DSP coefficient, address and microprogram banks.
+ * These are independent of SCU's DSP and of the SCSP register shadow. */
+#define SATURN_DSP_BANK_BYTES (64u*2u+32u*2u+128u*8u)
 /* OCD2 v1: seven words, five routes, eight metadata bytes, Q/RW subcodes
  * and a full working sector with subchannel data. */
 #define SATURN_CD_AUX_BYTES (28u+5u+8u+10u+24u+2448u)
@@ -51,7 +54,7 @@ struct saturn_state_envelope {
     struct saturn_core_chunk video,audio;
     uint32_t musashi[SATURN_MUSASHI_WORDS];
     uint32_t system[SATURN_SYSTEM_WORDS];
-    size_t cd_offset;
+    size_t cd_offset,dsp_offset;
     size_t idnt_offset, cram_offset, ortc_offset, otim_offset, onoi_offset, opad_offset, wram_offset;
 };
 

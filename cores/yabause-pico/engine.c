@@ -8,6 +8,7 @@
 #include "memory.h"
 #include "vidsoft.h"
 #include "scsp.h"
+#include "scspdsp.h"
 #include "vdp2.h"
 #include "cs0.h"
 #include "scu.h"
@@ -254,6 +255,26 @@ static void save_components(void **target,int lengths[SATURN_STATE_CORE_CHUNKS])
     lengths[7]=Vdp1SaveState(target);
     lengths[8]=Vdp2SaveState(target);
 }
+/* In the selected legacy mixer the guest can program the SCSP DSP banks
+ * through its 16-bit ports, but the newer effects pipeline does not run.
+ * Capture register contents only, never the dsp_inf function table. */
+static void capture_dsp(void **target)
+{
+    int off=MemStateWriteHeader(target,"ODSP",1);
+    for(unsigned i=0;i<64;i++) {
+        uint16_t v=dsp_inf.get_coef(i);
+        MemStateWrite(&v,2,1,target);
+    }
+    for(unsigned i=0;i<32;i++) {
+        uint16_t v=dsp_inf.get_madrs(i);
+        MemStateWrite(&v,2,1,target);
+    }
+    for(unsigned i=0;i<128;i++) {
+        uint64_t v=dsp_inf.get_mpro(i);
+        MemStateWrite(&v,8,1,target);
+    }
+    MemStateFinishHeader(target,off);
+}
 static int capture(void *out,size_t cap)
 {
     struct saturn_state_restore_identity id;
@@ -333,6 +354,7 @@ static int capture(void *out,size_t cap)
     offset=MemStateWriteHeader(target,"OM68",1);
     MemStateWrite(musashi,4,SATURN_MUSASHI_WORDS,target);MemStateFinishHeader(target,offset);
     if(saturn_cd_capture(target)){saturn_state_end();return SATURN_ENGINE;}
+    capture_dsp(target);
     offset=MemStateWriteHeader(target,"WRAM",1);
     MemStateWrite(BupRam,1,SATURN_BACKUP_BYTES,target);MemStateWrite(HighWram,1,0x100000,target);MemStateWrite(LowWram,1,0x100000,target);
     MemStateFinishHeader(target,offset);return saturn_state_end();
@@ -380,6 +402,66 @@ static int check_cpu(const uint8_t *p,size_t n,unsigned slave)
     uint32_t divisor=state_word(p+timer+4u);
     return divisor==8u||divisor==32u||divisor==128u?0:-1;
 }
+static void restore_dsp(const uint8_t *p)
+{
+    for(unsigned i=0;i<64;i++,p+=2) {
+        uint16_t v;memcpy(&v,p,2);dsp_inf.set_coef(v,i);
+    }
+    for(unsigned i=0;i<32;i++,p+=2) {
+        uint16_t v;memcpy(&v,p,2);dsp_inf.set_madrs(v,i);
+    }
+    for(unsigned i=0;i<128;i++,p+=8) {
+        uint64_t v;memcpy(&v,p,8);dsp_inf.set_mpro(v,i);
+    }
+}
+static int check_scu(const uint8_t *p,size_t n)
+{
+    if(n!=sizeof(Scu)+sizeof(scudspregs_struct) ||
+       state_word(p+offsetof(Scu,NumberOfInterrupts))>30u)return -1;
+    const uint8_t *dsp=p+sizeof(Scu);
+    uint32_t jump=state_word(dsp+offsetof(scudspregs_struct,jmpaddr));
+    if((jump!=UINT32_MAX && jump>255u) ||
+       state_word(dsp+offsetof(scudspregs_struct,delayed))>1u ||
+       dsp[offsetof(scudspregs_struct,DataRamPage)]>=4u ||
+       dsp[offsetof(scudspregs_struct,DataRamReadAddress)]>=64u)return -1;
+    for(unsigned i=0;i<4;i++)
+        if(dsp[offsetof(scudspregs_struct,CT)+i]>=64u)return -1;
+    return 0;
+}
+static int check_sound(const uint8_t *p,size_t n)
+{
+    /* SCSP v2 without IMPROVED_SAVESTATES. 18 M68K words, registers,
+     * RAM, 32 slots, then 9 global words, MIDI, timers, IRQ and stack. */
+    const size_t regs=1u+18u*4u,slots=regs+0x1000u+0x80000u,global=slots+32u*30u;
+    if(n!=global+9u*4u+11u+6u*4u+7u*4u+64u*4u ||
+       p[0]>1u || state_word(p+1+16*4)>65535u)return -1;
+    for(unsigned i=0;i<32;i++) {
+        const uint8_t *v=p+slots+i*30u;
+        /* ecnt indexes the 2048-entry envelope table with 10 fractional
+         * bits. ecmp also admits the sentinel immediately past the end. */
+        if(v[0]>1u || state_word(v+5)>=0x200000u || state_word(v+9)>4u ||
+           state_word(v+13)>0x200000u || state_word(v+17)>3u || v[21]>4u)return -1;
+        if(state_word(v+5)<0x1fffffu) {
+            /* The little-endian port stores word A at (A xor 2). The
+             * mixer fetches the current sample before advancing phase. */
+            uint32_t mode=state_word(p+regs+i*32u),start=mode&0x7ffffu;
+            uint32_t pos=state_word(v+1)>>10,loop=state_word(p+regs+i*32u+4u)>>16;
+            if(mode&0x100000u) {
+                if((pos^1u)>=0x80000u-start ||
+                   ((mode&0x600000u) && ((loop|1u)>=0x80000u-start)))return -1;
+            } else {
+                uint32_t capacity=(0x80000u-(start&~1u))/2u;
+                if(pos>=capacity || ((mode&0x600000u) && loop>=capacity))return -1;
+            }
+        }
+    }
+    const uint8_t *g=p+global;
+    if(state_word(g)>1u || state_word(g+4)>15u || state_word(g+16)>=32u ||
+       g[44]>4 || g[45]>4)return -1;
+    for(unsigned i=0;i<3;i++)
+        if(state_word(g+47u+8u*i+4u)>7u)return -1;
+    return 0;
+}
 static int check_core(const uint8_t *data,const struct saturn_state_envelope *env)
 {
     int lengths[SATURN_STATE_CORE_CHUNKS];
@@ -396,8 +478,8 @@ static int check_core(const uint8_t *data,const struct saturn_state_envelope *en
        saturn_cd_check(data,env) ||
        check_cpu(data+c[2].offset,c[2].bytes,0) ||
        check_cpu(data+c[3].offset,c[3].bytes,1) ||
-       data[c[4].offset]>1u ||
-       state_word(data+c[5].offset+offsetof(Scu,NumberOfInterrupts))>30u)return -1;
+       check_sound(data+c[4].offset,c[4].bytes) ||
+       check_scu(data+c[5].offset,c[5].bytes))return -1;
     /* SMPC v3 writes 48 register bytes before its internal pad caches. */
     const uint8_t *smpc=data+c[6].offset+48u;
     for(unsigned i=0;i<2;i++) {
@@ -440,6 +522,7 @@ static int apply_core(const uint8_t *data,const struct saturn_state_envelope *en
     ScspInternalVars->scsptiming1=s[SYS_SCSP_LINE];ScspInternalVars->scsptiming2=s[SYS_SCSP_FRAC];
     if(env->media_present)SaturnFatCD.SetStatus((int)s[SYS_DRIVE]);
     saturn_cd_apply(data,env);
+    restore_dsp(data+env->dsp_offset);
     frames=s[SYS_FRAMES];
     const uint8_t *audio=data+env->audio.offset;
     if(saturn_state_begin(SATURN_STATE_READ,(void *)audio,env->audio.bytes))return -1;

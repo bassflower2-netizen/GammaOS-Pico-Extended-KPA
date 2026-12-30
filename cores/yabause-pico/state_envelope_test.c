@@ -106,6 +106,9 @@ static size_t build_capture(uint8_t *cram_ram)
     { size_t at=g_len; uint32_t n=SATURN_CD_AUX_BYTES;
       memcpy(g_buf+at,"OCD2",4); put32(at+4,1u); put32(at+8,n);
       memset(g_buf+at+12,0,n); g_len=at+12+n; }
+    { size_t at=g_len; uint32_t n=SATURN_DSP_BANK_BYTES;
+      memcpy(g_buf+at,"ODSP",4); put32(at+4,1u); put32(at+8,n);
+      memset(g_buf+at+12,0,n); g_len=at+12+n; }
     /* WRAM: BupRam 64KiB + HighWram/LowWram 1MiB each */
     { size_t at = g_len; uint32_t wsize = 0x10000u + 2u * 0x100000u;
       memcpy(g_buf + at, "WRAM", 4); put32(at + 4, 1u); put32(at + 8, wsize);
@@ -174,7 +177,7 @@ int main(void)
     struct saturn_state_envelope env;
     assert(cram_ram != NULL);
     memset(cram_ram, 0xC3, 1u << 20);
-    g_cap = (1u << 20) + 8u + (0x10000u + 2u * 0x100000u) + 0x80000u + SATURN_CD_AUX_BYTES + 4096;
+    g_cap = (1u << 20) + 8u + (0x10000u + 2u * 0x100000u) + 0x80000u + SATURN_CD_AUX_BYTES + SATURN_DSP_BANK_BYTES + 4096;
     g_buf = malloc(g_cap);
     assert(g_buf != NULL);
 

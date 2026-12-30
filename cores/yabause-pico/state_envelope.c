@@ -60,6 +60,7 @@ static const struct expected_chunk sequence[] = {
     {{"OAUD"}, 1u, 1},
     {{"OM68"}, 1u, 1},
     {{"OCD2"}, 1u, 1},
+    {{"ODSP"}, 1u, 1},
     {{"WRAM"}, 1u, 1},
 };
 
@@ -253,6 +254,12 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
                     if(payload[28+j]!=255u && payload[28+j]>=24u)
                         return SATURN_ENVELOPE_OWNED;
                 tmp.cd_offset=(size_t)(payload-data);
+            } else if(name_is(data + pos, "ODSP")) {
+                if(chunk_size!=SATURN_DSP_BANK_BYTES)return SATURN_ENVELOPE_OWNED;
+                /* The COEF port discards the low three bits on write. */
+                for(unsigned j=0;j<64;j++)
+                    if(payload[2*j+1]&0xe0u)return SATURN_ENVELOPE_OWNED;
+                tmp.dsp_offset=(size_t)(payload-data);
             } else if(name_is(data + pos, "WRAM")) {
                 tmp.wram_offset = (size_t)(payload - data);
                 rc = validate_wram(payload, chunk_size);

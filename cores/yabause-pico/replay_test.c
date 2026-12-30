@@ -7,6 +7,7 @@
 #include "memory.h"
 #include "smpc.h"
 #include "cs2.h"
+#include "scu.h"
 #include "state_envelope.h"
 #include "peripheral.h"
 #include <assert.h>
@@ -17,10 +18,10 @@
 enum { STEPS=6 };
 struct observation {
     uint32_t cpu[2],pixels,pcm,video_calls,samples,cd_cycles,sh2_frac,usec_frac;
-    uint32_t ticks,noise,buttons,smpc,m68k;
+    uint32_t ticks,noise,buttons,smpc,m68k,dsp;
 };
 static struct observation obs;
-static unsigned step,inputs;
+static unsigned step,inputs,delay_seen,phases;
 static uint32_t digest(uint32_t hash,const void *src,size_t bytes)
 {
     const uint8_t *p=src;
@@ -47,6 +48,37 @@ static int input(void *ctx,uint16_t pressed[2])
 }
 static void diagnostic(void *ctx,const struct saturn_diagnostic *msg)
 {assert(ctx==&obs && msg);}
+/* Small independent SCU program: write three markers to the circular
+ * MC0 bank per loop. The final store occupies the jump delay slot. */
+static void dsp_start(void)
+{
+    /* Fill a complete data page through the host port, including index
+     * 63. Both directions must leave the next access in the same page. */
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0088u,3u<<6);
+    for(unsigned i=0;i<64;i++)
+        MappedMemoryWriteLongNocache(MSH2,0x05fe008cu,i+123u);
+    for(unsigned i=0;i<64;i++)
+        assert(MappedMemoryReadLongNocache(MSH2,0x05fe008cu)==i+123u);
+    scudspregs_struct regs;
+    ScuDspGetRegisters(&regs);
+    assert(regs.DataRamPage==3 && !regs.DataRamReadAddress);
+    static const uint32_t code[]={0x80001111u,0x80002222u,0xd0000000u,0x80003333u};
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0080u,0x8000u);
+    for(unsigned i=0;i<sizeof code/sizeof *code;i++)
+        MappedMemoryWriteLongNocache(MSH2,0x05fe0084u,code[i]);
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0080u,0x18000u);
+}
+static uint32_t dsp_observation(void)
+{
+    scudspregs_struct regs;
+    memset(&regs,0,sizeof regs);
+    ScuDspGetRegisters(&regs);
+    assert(regs.ProgControlPort.part.EX && regs.PC<4 && regs.CT[0]<64);
+    assert(regs.jmpaddr==(regs.PC==3?0:-1));
+    for(unsigned i=0;i<64;i++)
+        assert(regs.MD[0][i]==0x1111 || regs.MD[0][i]==0x2222 || regs.MD[0][i]==0x3333);
+    return digest(1,&regs,sizeof regs);
+}
 static void run(unsigned i,struct observation *out)
 {
     unsigned reads=inputs;
@@ -62,6 +94,7 @@ static void run(unsigned i,struct observation *out)
     obs.ticks=(uint32_t)SaturnOwnedTicks();obs.noise=SaturnOwnedNoiseDigest();
     obs.buttons=digest(digest(1,PORTDATA1.data,4),PORTDATA2.data,4);
     obs.smpc=digest(1,SmpcRegs->OREG,32);
+    obs.dsp=dsp_observation();
     if(out)*out=obs;
 }
 static void replay(const struct observation want[STEPS])
@@ -113,7 +146,15 @@ static void rejection_tests(uint8_t *p,size_t n,void *memory)
     assert(saturn_engine_restore_native(memory,n)==SATURN_ARGUMENT);
     const size_t cpu=payload(p,n,"MSH2");
     const size_t sys=payload(p,n,"OSYS");
+    const size_t voice=payload(p,n,"SCSP")+1u+18u*4u+0x1000u+0x80000u;
+    const size_t globals=voice+32u*30u;
+    const size_t dsp=payload(p,n,"SCU ")+sizeof(Scu);
     const size_t offsets[]={
+        voice,voice+4,voice+8,voice+9,voice+16,voice+17,voice+21,voice+31*30+21,
+        globals,globals+4,globals+16,globals+44,globals+45,globals+51,globals+59,globals+67,
+        payload(p,n,"ODSP")+127,dsp+offsetof(scudspregs_struct,jmpaddr)+3,
+        dsp+offsetof(scudspregs_struct,delayed),dsp+offsetof(scudspregs_struct,DataRamPage),
+        dsp+offsetof(scudspregs_struct,DataRamReadAddress),dsp+offsetof(scudspregs_struct,CT)+3,
         12u,28u,36u,40u,payload(p,n,"CART"),payload(p,n,"CS2 "),
         cpu+word(p+cpu-4)-4u, /* master cannot identify as slave */
         payload(p,n,"SSH2"),payload(p,n,"OPAD")+267u,
@@ -163,13 +204,37 @@ static void sound_slot(void)
         x=x*1664525u+1013904223u;
         MappedMemoryWriteWordNocache(MSH2,0x05a01000u+i*2u,(uint16_t)(x>>16));
     }
+    /* Slot 31 has its own sample position, loop, pitch, LFO and level.
+     * Sharing the derived registers of slot zero audibly changes replay. */
+    const uint16_t last[][2]={
+        {0x02,0x1400},{0x04,31},{0x06,701},{0x08,0x001f},{0x0a,0x0007},
+        {0x0c,0x001b},{0x0e,0},{0x10,0x00c5},{0x12,0x2963},
+        {0x16,0xc500},{0x00,0x0820}
+    };
+    for(unsigned i=0;i<sizeof last/sizeof *last;i++)
+        MappedMemoryWriteWordNocache(MSH2,0x05b003e0u+last[i][0],last[i][1]);
     const uint16_t setup[][2]={
         {0x400,0x020f},{0x02,0x1000},{0x04,0},{0x06,1733},
-        {0x08,0x000e},{0x0a,0x001f},{0x0c,0x0000},{0x0e,0},
-        {0x10,0x0013},{0x12,0},{0x16,0xe000},{0x00,0x1820}
+        {0x08,0x000e},{0x0a,0x0009},{0x0c,0x0000},{0x0e,0},
+        {0x10,0x0013},{0x12,0x54a5},{0x16,0xe000},{0x00,0x1820}
     };
     for(unsigned i=0;i<sizeof setup/sizeof *setup;i++)
         MappedMemoryWriteWordNocache(MSH2,0x05b00000u+setup[i][0],setup[i][1]);
+}
+/* Guest-readable sound DSP registers are separate from the SCU program
+ * and from the SCSP register shadow serialized in the pin. */
+static void sound_banks(unsigned write,unsigned clear)
+{
+    const unsigned start[]={0x700,0x780,0x800},count[]={64,16,512};
+    for(unsigned b=0;b<3;b++)
+        for(unsigned j=0;j<count[b];j++) {
+            uint32_t address=0x05b00000u+start[b]+j*2u;
+            uint16_t value=clear?0:(uint16_t)(0x4539u+j*257u+b*331u);
+            if(!b)value&=0xfff8u;
+            if(write)MappedMemoryWriteWordNocache(MSH2,address,value);
+            assert(MappedMemoryReadWordNocache(MSH2,address)==value);
+            if(b==1)assert(MappedMemoryReadWordNocache(MSH2,address+32)==value);
+        }
 }
 static void late_failure(const uint8_t *p,size_t n)
 {
@@ -198,9 +263,13 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
         .video=video,.audio=sound,.context=&obs,.pad_ports=3,.digital_input=input,
         .diagnostic=diagnostic,.noise_seed=0x9b21a501u,.rtc_unix_seconds=951868799u};
     assert(!saturn_engine_begin(memory,SATURN_ENGINE_ARENA_MIN,&cfg));
-    boot();sound_cpu(0);sound_slot();run(7,NULL);run(8,NULL);
+    boot();sound_cpu(0);sound_slot();sound_banks(1,0);dsp_start();run(7,NULL);run(8,NULL);
     assert(obs.m68k>0);
     if(cart==1){sound_cpu(1);run(9,NULL);}
+    if(cart==4) {
+        MappedMemoryWriteWordNocache(MSH2,0x05b00000u,0x1020u);
+        run(9,NULL);
+    }
     uint32_t previous=obs.m68k;
     /* Issue INTBACK but let the scheduler finish it after capture. */
     SmpcWriteByte(MSH2,0x01,1);SmpcWriteByte(MSH2,0x03,0);SmpcWriteByte(MSH2,0x1f,0x10);
@@ -210,6 +279,22 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
     raw[0]=raw[n+1]=0xcb;
     assert(saturn_engine_capture(p,n)==n);
     assert(word(p+36)==cfg.noise_seed && !word(p+40));
+    const uint8_t *voice=p+payload(p,n,"SCSP")+1u+18u*4u+0x1000u+0x80000u;
+    /* Attack on short NTSC capture, sustain after attack, or an active
+     * key release. All profiles have a moving phase-modulated voice. */
+    unsigned phase=word(voice+17);
+    assert(word(voice+22) && word(voice+26) && word(voice+5)<0x1fffffu);
+    assert(voice[0]==(cart!=4) && (cart==4?phase==3u:phase<=2u));
+    phases|=1u<<phase;
+    assert(voice[31*30]==1u && word(voice+31*30+26)!=word(voice+26));
+    for(unsigned i=1;i<31;i++)assert(!voice[i*30+21]);
+    assert(word(voice+9)==phase && voice[21]==4u-phase);
+    const uint8_t *dsp=p+payload(p,n,"SCU ")+sizeof(Scu);
+    if(dsp[offsetof(scudspregs_struct,PC)]==3) {
+        assert(word(dsp+offsetof(scudspregs_struct,jmpaddr))==0);
+        assert(word(dsp+offsetof(scudspregs_struct,delayed))==1);
+        ++delay_seen;
+    }
     struct observation want[STEPS];
     for(unsigned i=0;i<STEPS;i++) {
         run(i,&want[i]);
@@ -220,12 +305,16 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
         assert(want[i].video_calls && want[i].samples);
         if(i)assert(want[i].cpu[0]>want[i-1].cpu[0] && want[i].cpu[1]>want[i-1].cpu[1]);
     }
+    assert(want[0].dsp!=want[1].dsp);
     assert(want[0].pixels!=want[1].pixels);
     assert(want[0].pcm!=want[1].pcm);
     if(!cart)rejection_tests(p,n,memory);
+    sound_banks(1,1);
     sound_cpu(cart!=1);
     MappedMemoryWriteWordNocache(MSH2,0x05b00000u,0x1000); /* Key off before restore. */
     run(10,NULL);
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0080u,0x8000u);
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0084u,0xf0000000u); /* END */
     MappedMemoryWriteByteNocache(MSH2,0x00180100u,BupRam[0x101]^0x55u);
     assert(saturn_engine_backup_dirty()==1);
     unsigned reads=inputs;
@@ -234,12 +323,14 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
     assert(!rc && inputs==reads && SmpcRegs->OREG[31]!=0x10);
     assert(saturn_engine_backup_dirty()==1);
     assert(!memcmp(BupRam,p+payload(p,n,"WRAM"),SATURN_BACKUP_BYTES));
+    sound_banks(0,0);
     replay(want);
     assert(saturn_engine_end()==SATURN_DIRTY);
     assert(!saturn_engine_end_discard_backup());
     assert(!saturn_engine_begin(other,SATURN_ENGINE_ARENA_MIN,&cfg));
     assert(!saturn_engine_restore_native(p,n));
     assert(!saturn_engine_backup_dirty());
+    sound_banks(0,0);
     replay(want);
     if(!cart) {
         late_failure(p,n);
@@ -260,6 +351,8 @@ int main(void)
     assert(!posix_memalign(&second,32,SATURN_ENGINE_ARENA_MIN));
     for(unsigned pal=0;pal<2;pal++)
         for(unsigned cart=0;cart<3;cart++)profile(pal,cart==2?4:cart,first,second);
+    assert(delay_seen && (phases&13u)==13u);
+    puts("Saturn SCU DSP delayed jump and SCSP banks, slots 0/31, attack/sustain/release replay passed");
     free(first);free(second);
     return 0;
 }

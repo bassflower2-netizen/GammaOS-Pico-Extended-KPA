@@ -265,6 +265,24 @@ unsigned int SaturnOwnedNoiseDigest(void)
    return hash;
 }
 """
+# The pinned reader passes a slot number but its register helpers address
+# the whole bank. Rebuild each voice from its own 32-byte register window.
+replace("yabause/src/scsp.c",
+        b"scsp_slot_set_w (i, 0x1E - i2, scsp_slot_get_w (i, 0x1E - i2));",
+        b"scsp_slot_set_w (i, i*32 + 0x1E - i2, scsp_slot_get_w (i, i*32 + 0x1E - i2));")
+# Never-started voices have a null callback. Serialize it as inactive
+# instead of inheriting the last active slot's transition (or stack data).
+replace("yabause/src/scsp.c",
+        b"if (scsp.slot[i].enxt == scsp_env_null_next)",
+        b"if (!scsp.slot[i].enxt || scsp.slot[i].enxt == scsp_env_null_next)")
+# The SCU data port selects a page and a six-bit word separately. Keep
+# auto-increment in the selected page, including at a capture boundary.
+replace("yabause/src/scu.c",
+        b"ScuDsp->DataRamReadAddress++;",
+        b"ScuDsp->DataRamReadAddress = (ScuDsp->DataRamReadAddress + 1) & 63;")
+replace("yabause/src/scu.c",
+        b"return ScuDsp->MD[ScuDsp->DataRamPage][ScuDsp->DataRamReadAddress++];",
+        b"{ u32 pos = ScuDsp->DataRamReadAddress; ScuDsp->DataRamReadAddress = (pos + 1) & 63; return ScuDsp->MD[ScuDsp->DataRamPage][pos]; }")
 scsp_path = destination / "yabause/src/scsp.c"
 scsp_path.write_bytes(scsp_path.read_bytes() + probe)
 # Core errors leave the native logger through a bounded owned diagnostic queue.

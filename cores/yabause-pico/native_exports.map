@@ -34,6 +34,7 @@
     EnableAutoFrameSkip;
     MSH2;
     MappedMemoryReadLongNocache;
+    MappedMemoryReadWordNocache;
     MappedMemoryWriteByteNocache;
     MappedMemoryWriteWordNocache;
     MappedMemoryWriteLongNocache;
@@ -54,6 +55,7 @@
     SaturnOwnedNoiseDigest;
     SaturnOwnedRtc;
     SaturnOwnedTicks;
+    ScuDspGetRegisters;
     SmpcExec;
     SmpcRegs;
     SmpcWriteByte;
