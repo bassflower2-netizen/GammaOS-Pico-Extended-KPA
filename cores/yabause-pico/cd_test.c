@@ -233,6 +233,44 @@ static void reject_transfers(uint8_t *state,int n,struct disk *disk)
     memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);
     memcpy(sel+14,keep+6,2);memcpy(sel+16,keep+8,2);modes[16]=type;
     saturn_state_seal(state,n);
+    /* PUT with available!=count: Cs2PutSectorData allocates exactly
+     * psdsectnum blocks before the transfer starts. */
+    put32(sel+6,0);put16(sel+10,0);put16(sel+14,0);put16(sel+16,1);
+    modes[16]=3;
+    saturn_state_seal(state,n);
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);
+    memcpy(sel+14,keep+6,2);memcpy(sel+16,keep+8,2);modes[16]=type;
+    saturn_state_seal(state,n);
+    /* PUT block whose size differs from putsectsize: blocks are
+     * allocated with putsectsize by Cs2AllocateBlock. */
+    uint32_t putsize;memcpy(&putsize,modes+4,4);
+    uint8_t *blk=sel+26u+row[4]*sizeof(block_struct);
+    uint8_t oldblk[4];memcpy(oldblk,blk,4);
+    put32(blk,putsize==2352u?2048u:2352u);
+    put32(sel+6,0);put16(sel+10,0);put16(sel+14,0);put16(sel+16,2);
+    modes[16]=3;
+    saturn_state_seal(state,n);
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    memcpy(blk,oldblk,4);
+    memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);
+    memcpy(sel+14,keep+6,2);memcpy(sel+16,keep+8,2);modes[16]=type;
+    saturn_state_seal(state,n);
+    /* Info-transfer cursors at the span boundary: the pin terminates
+     * only after incrementing past the span, and entry at the span
+     * itself reads past TOC[102]/transfileinfo[12]/transscodeq[10]
+     * (type 2 reaches fileinfo[256] there). */
+    uint8_t *tc=modes-(8u+102u*4u+8u);
+    uint32_t oldinfo;memcpy(&oldinfo,modes+12,4);
+    uint32_t oldtc;memcpy(&oldtc,tc,4);
+    const struct {uint32_t info,cursor;} infos[]={{0u,408u},{3u,10u},{0u,407u}};
+    for(unsigned i=0;i<sizeof infos/sizeof *infos;i++) {
+        memcpy(modes+12,&infos[i].info,4);memcpy(tc,&infos[i].cursor,4);
+        saturn_state_seal(state,n);
+        assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    }
+    memcpy(modes+12,&oldinfo,4);memcpy(tc,&oldtc,4);
+    saturn_state_seal(state,n);
     assert(saturn_engine_capture(after,n)==n && !memcmp(before,after,n));
     assert(reads==disk->reads && av==callbacks);
     free(before);free(after);

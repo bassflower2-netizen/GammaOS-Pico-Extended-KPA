@@ -91,22 +91,28 @@ int saturn_cd_check(const uint8_t *data,const struct saturn_state_envelope *env)
     /* An active transfer always has at least one sector left: the
      * read/write paths index block[current] unconditionally, so
      * current==count would run past the request. PUT starts at
-     * sector 0 by definition (Cs2PutSectorData sets sectpos=0). */
+     * sector 0 by definition (Cs2PutSectorData sets sectpos=0) and
+     * allocates exactly psdsectnum blocks before the transfer starts,
+     * so a genuine PUT capture always has available==count. */
     if(count==0u || current>=count || first>available ||
        count>available-first || (offset&3u) ||
-       (type==3u && first!=0u))return -1; /* CDB_DATATRANSTYPE_PUTSECTOR */
+       (type==3u && (first!=0u || count!=available)))return -1; /* CDB_DATATRANSTYPE_PUTSECTOR */
     uint8_t seen[MAX_BLOCKS]={0};
     for(unsigned j=0;j<available;j++) {
         unsigned index=row[4+j];
         if(index>=MAX_BLOCKS || seen[index])return -1;
         seen[index]=1;
     }
+    const uint32_t putsize=word(modes+4);
     for(unsigned j=0;j<count;j++) {
-        /* Cs2ReadLong and Cs2RapidCopyT2 use a zero-based data cursor.
-         * GET+DELETE additionally frees [first,first+count). */
+        /* Cs2ReadLong and Cs2RapidCopyT1/T2 use a zero-based data
+         * cursor (block[datanumsecttrans]); GET+DELETE additionally
+         * frees [first,first+count), already bounded above. PUT blocks
+         * are allocated with putsectsize by Cs2AllocateBlock. */
         unsigned index=row[4+j];
         uint32_t len=word(blocks+index*sizeof(block_struct));
-        if(!sector_size(len) || (j==current && offset>=len))return -1;
+        if(!sector_size(len) || (type==3u && len!=putsize) ||
+           (j==current && offset>=len))return -1;
     }
     return 0;
 }
