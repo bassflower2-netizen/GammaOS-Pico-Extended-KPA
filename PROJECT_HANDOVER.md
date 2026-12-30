@@ -8,13 +8,18 @@ nach `extended/lynx`, kein Flashen. Den fremden lokalen Stand von
 
 ## Wiedereinstieg
 
-Glimmers Windows-Checkout liegt unter `C:\GB\GammaOSPicoWork`.
-Die Fortsetzung erfolgte über GitHub in einer getrennten Linux-Umgebung.
-Die Cloud hat den lokalen PC nicht synchronisiert. Vor dem Weiterarbeiten
-im Windows-Checkout Branch, Origin, Status und Differenz zu
-`origin/work/glimmer-completion` prüfen. Nur bei kompatibler Historie und
-ohne Überschreiben lokaler Änderungen per Fast-Forward aktualisieren.
-Nach einem Kontextwechsel zählt der echte Git-Stand vor dieser Notiz.
+Aktiver sauberer Worktree: `C:\GB\GammaOS-CleanWork`, Branch
+`work/glimmer-completion-clean` (Tracking `origin/work/glimmer-completion`).
+Der alte Checkout `C:\GB\GammaOSPicoWork` ist veraltet und enthält die
+fremde Änderung an `dev/lcm/H070D_18DM/h070d_18dm.c` — diese Datei aus
+allen Commits lassen. Nach einem Kontextwechsel Git-Stand prüfen
+(`git status --short --branch`, `git rev-parse HEAD`,
+`git rev-list --left-right --count HEAD...origin/work/glimmer-completion`),
+dann nur `PROJECT_HANDOVER.md` und `SPRINT_STATUS.md` lesen und mit dem
+dokumentierten nächsten Schritt fortfahren. Lokale Builds: WSL Ubuntu-24.04,
+`bash cores/yabause-pico/build_native.sh "$HOME/yab/yabause" "$HOME/yab/out-native" host`
+(Pin liegt unter `~/yab/yabause`, HEAD `8926b0c…`). Kein lokaler ARM-
+Compiler/QEMU — dafür GitHub Actions nutzen.
 
 ## Erreichter Stand
 
@@ -67,20 +72,48 @@ Workflows und Quellstände stehen im Prüfbericht.
   Diese explizite Operation liest alle ISO/BIN-Dateien einmal. Erfolg wird
   nur für die unveränderte Sitzung gespeichert. Leseabbruch erlaubt Retry.
   Die Aufnahme und das Laden selbst lösen keine Medienlesevorgänge aus.
+- **P2.13 (`bf9622a`)** ist lokal grün (Host-Build, 435 „passed") und auf
+  GitHub gepusht; beide CI-Läufe erfolgreich (KPA 52821427622, Geolith
+  52821427549). `saturn_cd_check` erzwingt die strikte Transferinvariante
+  (count/current/first/available, ausgerichteter Offset; PUTSECTOR mit
+  first=0). Der SCU-Preflight in `check_core` verlangt eindeutige
+  Interrupt-Vektoren und Level ≤ 15. Video-Header-Prüfung war bereits über
+  `saturn_state_envelope_validate` vorhanden — nicht dupliziert. Lehren:
+  Nach Daten-Restore immer `saturn_state_seal` nachziehen (sonst lehnt die
+  Envelope das Siegel ab). Die SCU-DMA-Register werden im Pin vor Verwendung
+  maskiert; strenge Bounds-Ablehnung würde legitime Roundtrips ablehnen —
+  daher keine DMA-Bounds-Prüfung. `SaturnVdp1RestoreMode` gibt `void` zurück.
+- **P2.14 (`c13b237`)**: PUT-Invarianten in `saturn_cd_check` ergänzt
+  (PUT ⇒ available == count und Blockgröße jedes der count Blöcke ==
+  putsectsize; Ablehnungs-Tests für PUT available≠count, falsche
+  Blockgröße sowie Info-Grenzwerte cursor==span 408/10/407 in `cd_test.c`).
+  Host-Build grün (435 „passed"), CI erfolgreich: KPA 52839270876,
+  Geolith 52839270799. Die Info-Transfer-Prüfung `< span` bleibt
+  unverändert — die Arraygrenzen des Pins belegen sie (Typ 0/1/3/4;
+  Typ 2 Modulo, aber cursor==3048 ⇒ fileinfo[256]-OOB). GET+DELETE:
+  Read-Pfade nutzen `block[datanumsecttrans]` direkt; Free-Loop
+  `[first, first+count)` ist durch `count<=available-first` abgedeckt —
+  keine Codeänderung nötig.
+- **P2.15 (`54af493`)**: Alle 32 SCSP-Stimmen gleichzeitig aktiv mit
+  eigener Tonhöhe, Hüllkurvenraten und LFO; bytegenaues Replay in laufender
+  und neu geöffneter Arena. Host-Build grün (436 „passed"), CI läuft:
+  KPA 52844857950, Geolith 52844857916. Lehre: Registerfenster-Stride pro
+  Stimme ist `0x20` (31·0x20 = 0x3e0); die serialisierte Struktur nutzt
+  Stride 30 — beides nicht verwechseln.
 
 ## Wiedereinstieg in die Entwicklung
 
-1. GitHub-Branch mit diesem Stand vergleichen. Alle acht Workflows von
-   P2.9 bis P2.12 sind erfolgreich abgeschlossen. Für 71a4377f sind
-   KPA 52711339729 und Geolith 52711339701 grün. Die ARM-Prüfung umfasst
-   das gepackte Modul mit BIOS/CD unter QEMU. Keine Wiederholung für
-   reine Änderungen der Dokumentation erforderlich.
-2. P2 ist offen. Der aktuelle Import akzeptiert nur eigene, unveränderliche
-   Speicherabbilder im nativen Test. Vor einem öffentlichen Dateipfad die
-   ausstehenden Feldgrenzen und Laufzeitbindungen absichern. Insbesondere
-   CS2-Infoübertragungen an der Längengrenze, GET+DELETE und PUT, weitere
-   DMA-Zustände, SCSP-Stimmen und VDP-Moduswechsel mit echten Frames testen.
-   CRC-32 und FNV-1a sind keine Authentifizierung fremder Dateien.
+1. Für `54af493` (P2.15) laufen KPA 52844857950 und Geolith 52844857916;
+   Ergebnis in `VERIFICATION_REPORT.md` eintragen, bei Rot Protokoll
+   abrufen und Ursache beheben (kein Test abschwächen).
+2. **Nächster Schritt — P2.16:** VDP-Moduswechsel (z. B. Auflösung/Interlace-
+   Wechsel zwischen Capture und Replay bzw. Moduswechsel während der
+   Sitzung) bytegenau nachweisen; danach Konsistenzprüfungen für
+   beschädigte Spielstände (frühe Ablehnung erhält Gastzustand,
+   kontrolliertes Parken bei späten Ladefehlern — teils schon in P2.9).
+   P2 ist offen: der Import akzeptiert nur eigene, unveränderliche
+   Speicherabbilder im nativen Test. CRC-32 und FNV-1a sind keine
+   Authentifizierung fremder Dateien.
 3. P3 umfasst die versionierte LK-Schnittstelle, Pairing-Prüfungen,
    Owner, Sitzung und Worker. Den vollständigen Medienvergleich auf dem
    pausierten Worker mit messbaren Kosten und Watchdog-Bedienung ausführen.
