@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200112L
 #include "engine.h"
 #include "cs2.h"
+#include "state_envelope.h"
 #include "memory.h"
 #include "sh2core.h"
 #include "yabause.h"
@@ -142,6 +143,119 @@ static void run_frame(void *memory,size_t bytes,struct disk *disk,struct saturn_
     assert(!saturn_engine_read32(0x06008000u,&n)&&n>0&&video_callbacks>first_video&&audio_callbacks>first_audio);
     assert(!saturn_engine_end()&&!saturn_engine_retained());disk->guard=0;
 }
+/* Two consecutive Mode-1 sectors. Consume a non-sector-aligned prefix
+ * through the data port, then schedule the remainder as an HBlank DMA.
+ * No interrupt/DMA completion helper is called by the test. */
+enum { TRANSFER_LBA=6, TRANSFER_PREFIX=124, TRANSFER_WORDS=(4096-TRANSFER_PREFIX)/4 };
+static uint32_t transfer_word(unsigned offset)
+{
+    uint32_t value=0;
+    for(unsigned i=0;i<4;i++,offset++)
+        value=(value<<8)|payload(TRANSFER_LBA+offset/2048u,offset%2048u);
+    return value;
+}
+static void transfer_finish(void)
+{
+    uint32_t old=0;
+    assert(!saturn_engine_read32(0x06040000u,&old) && old==0x13572468u);
+    assert(Cs2Area->datatranspartition==&Cs2Area->partition[3]);
+    assert(Cs2Area->datatransoffset==TRANSFER_PREFIX && Cs2Area->cdwnum==TRANSFER_PREFIX);
+    assert(Cs2Area->datatranspartition->numblocks==2);
+    assert(!saturn_engine_frame());
+    for(unsigned i=0;i<TRANSFER_WORDS;i++) {
+        uint32_t actual;
+        assert(!saturn_engine_read32(0x06040000u+i*4u,&actual));
+        assert(actual==transfer_word(TRANSFER_PREFIX+4u*i));
+    }
+    assert(Cs2Area->datatransoffset==0 && Cs2Area->cdwnum==4096u);
+    assert(Cs2Area->datanumsecttrans==2);
+}
+static uint8_t *chunk(uint8_t *state,size_t n,const char *name)
+{
+    for(size_t pos=16;pos+12<=n;) {
+        uint32_t size;
+        memcpy(&size,state+pos+8,4);
+        assert(size<=n-pos-12);
+        if(!memcmp(state+pos,name,4))return state+pos+12;
+        pos+=12+size;
+    }
+    abort();
+}
+static void reject_transfers(uint8_t *state,int n,struct disk *disk)
+{
+    uint8_t *before=malloc(n),*after=malloc(n);
+    unsigned reads=disk->reads,callbacks=av;
+    assert(before && after && saturn_engine_capture(before,n)==n);
+    uint8_t *aux=chunk(state,n,"OCD2");
+    uint8_t *route=chunk(state,n,"OSYS")+4u*SYS_CD_PARTITION;
+    uint8_t *sel=chunk(state,n,"CS2 ")+sizeof(blockregs_struct)+489u;
+    uint8_t *row=sel+26u+MAX_BLOCKS*sizeof(block_struct)+3u*(5u+MAX_BLOCKS);
+    assert(*route==3 && sel[5]==3 && sel[6]==TRANSFER_PREFIX && sel[16]==2);
+    assert(row[4+MAX_BLOCKS]==2 && row[4]!=row[5]);
+    const struct {uint8_t *field,invalid;} cases[]={
+        {aux+3,128},{aux+28,24},{route,2},{sel+6,1},{sel+7,8},
+        {sel+10,3},{sel+16,3},{row+4,255},{row+5,row[4]},{row+4+MAX_BLOCKS,1}
+    };
+    for(unsigned i=0;i<sizeof cases/sizeof *cases;i++) {
+        uint8_t old=*cases[i].field;
+        *cases[i].field=cases[i].invalid;
+        assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+        *cases[i].field=old;
+    }
+    assert(saturn_engine_capture(after,n)==n && !memcmp(before,after,n));
+    assert(reads==disk->reads && av==callbacks);
+    free(before);free(after);
+}
+static void transfer_test(void *memory,size_t bytes,struct disk *d,struct saturn_fat_cd *cd)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.cd=cd,.pal=d->fat32};
+    d->guard=1;
+    assert(!saturn_engine_begin(memory,bytes,&cfg));
+    assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+    Cs2Area->outconcddev=Cs2Area->filter;
+    Cs2Area->outconcddevnum=0;
+    Cs2Area->filter[0].condtrue=3;
+    d->guard=0; /* direct core fixture setup outside the engine */
+    for(unsigned i=0;i<2;i++)
+        assert(Cs2ReadUnFilteredSector(150+TRANSFER_LBA+i)==&Cs2Area->partition[3]);
+    d->guard=1;
+    /* GET SECTOR DATA from partition 3, dispatched by the real scheduler. */
+    MappedMemoryWriteWordNocache(MSH2,0x05890018,0x6100);
+    MappedMemoryWriteWordNocache(MSH2,0x0589001c,0);
+    MappedMemoryWriteWordNocache(MSH2,0x05890020,0x0300);
+    MappedMemoryWriteWordNocache(MSH2,0x05890024,2);
+    assert(!saturn_engine_frame());
+    assert(Cs2Area->datatranspartition==&Cs2Area->partition[3]);
+    for(unsigned i=0;i<TRANSFER_PREFIX;i+=4)
+        assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==transfer_word(i));
+    MappedMemoryWriteLongNocache(MSH2,0x06040000u,0x13572468u);
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0000,0x25818000);
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0004,0x06040000);
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0008,TRANSFER_WORDS*4u);
+    MappedMemoryWriteLongNocache(MSH2,0x05fe000c,2); /* fixed source, +4 destination */
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0014,2); /* HBlank IN */
+    MappedMemoryWriteLongNocache(MSH2,0x05fe0010,0x100);
+    int n=saturn_engine_capture_size();assert(n>0);
+    uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
+    uint32_t clock=Cs2Area->_statuscycles;
+    transfer_finish();
+    reject_transfers(state,n,d);
+    unsigned reads=d->reads;
+    assert(!saturn_engine_restore_native(state,n) && d->reads==reads);
+    assert(Cs2Area->_statuscycles==clock);
+    transfer_finish();
+    assert(!saturn_engine_end());
+    void *other=NULL;assert(!posix_memalign(&other,32,bytes));
+    assert(!saturn_engine_begin(other,bytes,&cfg));
+    reads=d->reads;
+    assert(!saturn_engine_restore_native(state,n) && d->reads==reads);
+    assert(Cs2Area->_statuscycles==clock);
+    transfer_finish();
+    assert(!saturn_engine_end());
+    d->guard=0;free(other);free(state);
+    printf("Saturn FAT%u partial CD read and pending HBlank SCU DMA replayed across arenas\n",d->fat32?32:16);
+}
+
 /* Keep file size, clusters and all track extents identical. Change
  * only the product field of this synthetic disc between admissions. */
 static void replay_disc_identity(void *memory,size_t bytes,struct disk *d,
@@ -498,6 +612,7 @@ int main(void)
         assert(!saturn_fat_cd_open(&vol,"/roms/saturn/original.iso",&cd));
         assert(cd.media.data.sectors==CD_SECTORS&&cd.media.data.mode==PS1_DISC_MODE1);
         replay_disc_identity(memory,bytes,&d,&cd,ip);
+        transfer_test(memory,bytes,&d,&cd);
         for(unsigned pal=0;pal<2;pal++) {
             memset(allocation,0xa5,32);memset(memory+bytes,0x5a,32);av=0;
             struct saturn_engine_config cfg={.size=sizeof cfg,.pal=pal,.bootstrap=1,.video=show,.audio=sound,.cd=&cd};

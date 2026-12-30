@@ -16,6 +16,7 @@
 #include "state_io.h"
 #include "state_envelope.h"
 #include "state_restore.h"
+#include "state_cd.h"
 #include "peripheral.h"
 #include "libretro.h"
 #include <string.h>
@@ -331,6 +332,7 @@ static int capture(void *out,size_t cap)
     SaturnMusashiCapture(musashi);
     offset=MemStateWriteHeader(target,"OM68",1);
     MemStateWrite(musashi,4,SATURN_MUSASHI_WORDS,target);MemStateFinishHeader(target,offset);
+    if(saturn_cd_capture(target)){saturn_state_end();return SATURN_ENGINE;}
     offset=MemStateWriteHeader(target,"WRAM",1);
     MemStateWrite(BupRam,1,SATURN_BACKUP_BYTES,target);MemStateWrite(HighWram,1,0x100000,target);MemStateWrite(LowWram,1,0x100000,target);
     MemStateFinishHeader(target,offset);return saturn_state_end();
@@ -369,26 +371,6 @@ static uint32_t state_word(const uint8_t *p)
 {
     uint32_t v;memcpy(&v,p,sizeof v);return v;
 }
-static int check_cd(const uint8_t *p,size_t n)
-{
-    /* Work backwards from the pinned CS2 v2 tail. Never dereference a
-     * selector or block index until every reference has been checked. */
-    const size_t tail=sizeof(filter_struct)*MAX_SELECTORS+sizeof(dirrec_struct)*MAX_FILES+
-        11u+2u*sizeof(mpegcon_struct)+2u*sizeof(mpegstm_struct);
-    const size_t partitions=MAX_SELECTORS*(4u+MAX_BLOCKS+1u);
-    const size_t blocks=sizeof(block_struct)*MAX_BLOCKS;
-    if(n<tail+partitions+blocks+26u+4u || state_word(p)!=(uint32_t)Cs2Area->carttype)return -1;
-    const uint8_t *part=p+n-tail-partitions;
-    const uint8_t *selectors=part-blocks-26u; /* six selectors + 20 scalar bytes */
-    for(unsigned i=0;i<6;i++)if(selectors[i]!=255u && selectors[i]>=MAX_SELECTORS)return -1;
-    if(state_word(selectors+18)>MAX_BLOCKS)return -1;
-    for(unsigned i=0;i<MAX_SELECTORS;i++,part+=5u+MAX_BLOCKS) {
-        if(part[4+MAX_BLOCKS]>MAX_BLOCKS)return -1;
-        for(unsigned j=0;j<MAX_BLOCKS;j++)
-            if(part[4+j]!=255u && part[4+j]>=MAX_BLOCKS)return -1;
-    }
-    return 0;
-}
 static int check_cpu(const uint8_t *p,size_t n,unsigned slave)
 {
     size_t timer=slave+sizeof(sh2regs_struct)+sizeof(Onchip_struct);
@@ -411,7 +393,7 @@ static int check_core(const uint8_t *data,const struct saturn_state_envelope *en
     if(env->video.bytes!=16u+2u*FB_BYTES+sizeof Vdp2Lines+sizeof cell_scroll_data ||
        (size_t)total!=env->cram_offset-c[0].offset ||
        state_word(data+c[0].offset)!=(uint32_t)CartridgeArea->carttype ||
-       check_cd(data+c[1].offset,c[1].bytes) ||
+       saturn_cd_check(data,env) ||
        check_cpu(data+c[2].offset,c[2].bytes,0) ||
        check_cpu(data+c[3].offset,c[3].bytes,1) ||
        data[c[4].offset]>1u ||
@@ -425,7 +407,7 @@ static int check_core(const uint8_t *data,const struct saturn_state_envelope *en
     }
     return 0;
 }
-static int apply_core(const uint8_t *data,const struct saturn_state_envelope *env)
+static int apply_core(const uint8_t *data,const struct saturn_state_envelope *env,int short_vdp2)
 {
     for(unsigned i=0;i<SATURN_STATE_CORE_CHUNKS;i++) {
         const struct saturn_core_chunk *c=&env->core[i];
@@ -433,7 +415,10 @@ static int apply_core(const uint8_t *data,const struct saturn_state_envelope *en
         int n=(int)c->bytes,v=(int)c->version,rc=-1;
         /* Give each reader only its own payload. A short read can never
          * consume the next header, even if a future pinned loader changes. */
-        if(saturn_state_begin(SATURN_STATE_READ,(void *)p,c->bytes))return -1;
+        /* Native fault probe: truncate the *reader*, after preflight and
+         * earlier component writes, without changing the saved bytes. */
+        size_t limit=c->bytes-(short_vdp2 && i==8);
+        if(saturn_state_begin(SATURN_STATE_READ,(void *)p,limit))return -1;
         switch(i) {
         case 0:rc=CartLoadState(p,v,n);break;
         case 1:rc=Cs2LoadState(p,v,n);break;
@@ -454,8 +439,7 @@ static int apply_core(const uint8_t *data,const struct saturn_state_envelope *en
     yabsys.VBlankLineCount=(int)s[SYS_VBLANK];saved_centicycles=(int)s[SYS_CENTICYCLES];
     ScspInternalVars->scsptiming1=s[SYS_SCSP_LINE];ScspInternalVars->scsptiming2=s[SYS_SCSP_FRAC];
     if(env->media_present)SaturnFatCD.SetStatus((int)s[SYS_DRIVE]);
-    Cs2Area->_periodiccycles=s[SYS_CD_CYCLES];
-    Cs2Area->datatranspartition=s[SYS_CD_PARTITION]==255u?0:&Cs2Area->partition[s[SYS_CD_PARTITION]];
+    saturn_cd_apply(data,env);
     frames=s[SYS_FRAMES];
     const uint8_t *audio=data+env->audio.offset;
     if(saturn_state_begin(SATURN_STATE_READ,(void *)audio,env->audio.bytes))return -1;
@@ -492,7 +476,7 @@ static int apply_core(const uint8_t *data,const struct saturn_state_envelope *en
     DisableAutoFrameSkip();SpeedThrottleDisable();
     return 0;
 }
-int saturn_engine_restore_native(const uint8_t *data,size_t size)
+static int restore_native(const uint8_t *data,size_t size,int short_vdp2)
 {
     if(busy)return SATURN_BUSY;
     if(ready())return SATURN_ENGINE;
@@ -510,7 +494,7 @@ int saturn_engine_restore_native(const uint8_t *data,size_t size)
         int rc=saturn_state_restore(data,size,&id);
         if(rc==SATURN_RESTORE_SERVICE)failed=1;
         if(!rc) {
-            if(apply_core(data,&env))failed=1;
+            if(apply_core(data,&env,short_vdp2))failed=1;
             else result=SATURN_OK;
         }
     }
@@ -519,6 +503,10 @@ int saturn_engine_restore_native(const uint8_t *data,size_t size)
     if(failed){SaturnOwnedDiagnostic("Saturn component restore failed");result=SATURN_ENGINE;}
     saturn_diagnostic_flush();busy=0;return result;
 }
+int saturn_engine_restore_native(const uint8_t *data,size_t size)
+{return restore_native(data,size,0);}
+int saturn_engine_restore_short_read_test(const uint8_t *data,size_t size)
+{return restore_native(data,size,1);}
 #endif
 static int backup_ready(void)
 {

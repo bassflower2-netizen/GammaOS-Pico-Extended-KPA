@@ -97,6 +97,7 @@ int saturn_engine_reset(void);
 /* Only for native replay of trusted, immutable same-build captures.
  * Never route external files here. No LK capability is advertised. */
 int saturn_engine_restore_native(const uint8_t *,size_t);
+int saturn_engine_restore_short_read_test(const uint8_t *,size_t);
 #endif
 int saturn_engine_capture_size(void);
 int saturn_engine_capture(void *,size_t);

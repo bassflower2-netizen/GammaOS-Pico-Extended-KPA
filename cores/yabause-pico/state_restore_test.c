@@ -196,6 +196,7 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
     { static const uint8_t video[16u+0x80000u]={0},audio[12]={0};
       emit_chunk("OVID",1,video,sizeof video);emit_chunk("OAUD",1,audio,sizeof audio); }
     { uint8_t m[SATURN_MUSASHI_WORDS*4u]={0};emit_chunk("OM68",1,m,sizeof m); }
+    { static const uint8_t cd[SATURN_CD_AUX_BYTES]={0};emit_chunk("OCD2",1,cd,sizeof cd); }
     /* WRAM: exact length, position-dependent pattern fill. */
     { size_t at = g_len;
       assert(g_len + 12u + WRAM_LEN <= g_cap);

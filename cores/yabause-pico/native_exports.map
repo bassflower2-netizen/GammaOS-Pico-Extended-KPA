@@ -13,6 +13,7 @@
     saturn_engine_capture_size;
     saturn_engine_capture;
     saturn_engine_restore_native;
+    saturn_engine_restore_short_read_test;
     saturn_engine_end;
     saturn_engine_backup_dirty;
     saturn_engine_backup_copy;
@@ -35,6 +36,7 @@
     MappedMemoryReadLongNocache;
     MappedMemoryWriteByteNocache;
     MappedMemoryWriteWordNocache;
+    MappedMemoryWriteLongNocache;
     OSDPushMessage;
     OSDSetVisible;
     OSDDisplayMessages;

@@ -59,6 +59,7 @@ static const struct expected_chunk sequence[] = {
     {{"OVID"}, 1u, 1},
     {{"OAUD"}, 1u, 1},
     {{"OM68"}, 1u, 1},
+    {{"OCD2"}, 1u, 1},
     {{"WRAM"}, 1u, 1},
 };
 
@@ -244,6 +245,14 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
                 if(m[4]>65535u || (m[7]&~0x700u) || m[8]>65535u ||
                    m[9]>3u || (m[10]!=0 && m[10]!=8u) || m[11]>1u)
                     return SATURN_ENVELOPE_OWNED;
+            } else if(name_is(data + pos, "OCD2")) {
+                if(chunk_size!=SATURN_CD_AUX_BYTES || rd32(payload)>=1000000u ||
+                   rd32(payload+4)>255u || rd32(payload+16)>256u ||
+                   rd32(payload+20)>2448u)return SATURN_ENVELOPE_OWNED;
+                for(unsigned j=0;j<5;j++)
+                    if(payload[28+j]!=255u && payload[28+j]>=24u)
+                        return SATURN_ENVELOPE_OWNED;
+                tmp.cd_offset=(size_t)(payload-data);
             } else if(name_is(data + pos, "WRAM")) {
                 tmp.wram_offset = (size_t)(payload - data);
                 rc = validate_wram(payload, chunk_size);

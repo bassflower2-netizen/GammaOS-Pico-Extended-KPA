@@ -171,6 +171,27 @@ static void sound_slot(void)
     for(unsigned i=0;i<sizeof setup/sizeof *setup;i++)
         MappedMemoryWriteWordNocache(MSH2,0x05b00000u+setup[i][0],setup[i][1]);
 }
+static void late_failure(const uint8_t *p,size_t n)
+{
+    uint8_t *saved=malloc(SATURN_BACKUP_BYTES),*actual=malloc(SATURN_BACKUP_BYTES);
+    unsigned reads=inputs;
+    struct observation last=obs;
+    assert(saved && actual);
+    MappedMemoryWriteByteNocache(MSH2,0x00180100u,BupRam[0x101]^0x55u);
+    assert(saturn_engine_backup_dirty()==1);
+    assert(!saturn_engine_backup_copy(saved,SATURN_BACKUP_BYTES));
+    assert(saturn_engine_restore_short_read_test(p,n)==SATURN_ENGINE);
+    assert(saturn_engine_retained() && saturn_engine_frame()==SATURN_ENGINE);
+    assert(saturn_engine_capture_size()==SATURN_ENGINE);
+    assert(saturn_engine_restore_native(p,n)==SATURN_ENGINE);
+    assert(inputs==reads && !memcmp(&obs,&last,sizeof obs));
+    assert(saturn_engine_end()==SATURN_DIRTY && saturn_engine_retained());
+    assert(saturn_engine_backup_dirty()==1);
+    assert(!saturn_engine_backup_copy(actual,SATURN_BACKUP_BYTES));
+    assert(!memcmp(saved,actual,SATURN_BACKUP_BYTES));
+    assert(!saturn_engine_end_discard_backup() && !saturn_engine_retained());
+    free(saved);free(actual);
+}
 static void profile(unsigned pal,unsigned cart,void *memory,void *other)
 {
     struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=pal,.cart_ram_mib=cart,
@@ -220,6 +241,13 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
     assert(!saturn_engine_restore_native(p,n));
     assert(!saturn_engine_backup_dirty());
     replay(want);
+    if(!cart) {
+        late_failure(p,n);
+        assert(!saturn_engine_begin(other,SATURN_ENGINE_ARENA_MIN,&cfg));
+        assert(!saturn_engine_restore_native(p,n));
+        replay(want);
+        puts("Saturn short VDP2 read parked guest, preserved backup and allowed clean reopen");
+    }
     assert(!saturn_engine_end());
     assert(raw[0]==0xcb && raw[n+1]==0xcb);free(raw);
     printf("Saturn dual SH-2 + M68K STOP + active SCSP replay in-session and relocated arena passed: PAL=%u cart=%u MiB bytes=%d\n",pal,cart,n);
