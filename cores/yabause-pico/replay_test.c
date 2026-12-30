@@ -381,6 +381,60 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
     assert(raw[0]==0xcb && raw[n+1]==0xcb);free(raw);
     printf("Saturn dual SH-2 + M68K STOP + active SCSP replay in-session and relocated arena passed: PAL=%u cart=%u MiB bytes=%d\n",pal,cart,n);
 }
+/* All 32 SCSP voices at once, each with its own pitch, envelope rates
+ * and LFO. Restoring any voice's derived state from another slot (or a
+ * stale phase) changes the mixed PCM, so byte-exact replay in-session
+ * and in a relocated arena proves per-voice restore fidelity. */
+static void voices_all(void *first,void *second)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,
+        .video=video,.audio=sound,.context=&obs,.pad_ports=3,
+        .digital_input=input,.diagnostic=diagnostic,.noise_seed=0x9b21a501u};
+    assert(!saturn_engine_begin(first,SATURN_ENGINE_ARENA_MIN,&cfg));
+    boot();dsp_start();
+    uint32_t x=0x5ca10001u;
+    for(unsigned i=0;i<1733;i++) {
+        x=x*1664525u+1013904223u;
+        MappedMemoryWriteWordNocache(MSH2,0x05a01000u+i*2u,(uint16_t)(x>>16));
+    }
+    /* Global SCSP control, then one register block per voice. The
+     * template mirrors the proven slot-0 setup; only pitch, envelope
+     * rates and LFO vary, so every voice stays in a valid active state. */
+    MappedMemoryWriteWordNocache(MSH2,0x05b00400u,0x020f);
+    /* Register window stride is 0x20 bytes per voice (31*0x20 = 0x3e0);
+     * the serialized struct stride of 30 below is a different layout. */
+    for(unsigned v=0;v<32;v++) {
+        uint32_t base=0x05b00000u+v*0x20u;
+        const uint16_t regs[][2]={
+            {0x02,0x1000},{0x04,0},{0x06,(uint16_t)(301u+v*47u)},
+            {0x08,1733},{0x0a,(uint16_t)(5u+v%5u)},{0x0c,(uint16_t)((v%4u)*4u)},
+            {0x0e,0},{0x10,(uint16_t)(0x13u+v*3u)},{0x12,0x54a5},
+            {0x16,0xe000},{0x00,0x1820}
+        };
+        for(unsigned i=0;i<sizeof regs/sizeof *regs;i++)
+            MappedMemoryWriteWordNocache(MSH2,base+regs[i][0],regs[i][1]);
+    }
+    run(0,NULL);run(1,NULL);
+    int n=saturn_engine_capture_size();assert(n>0);
+    uint8_t *state=malloc((size_t)n);assert(state);
+    assert(saturn_engine_capture(state,n)==n);
+    /* Every voice must be captured mid-envelope: byte +21 is the
+     * activity flag profile() checks for the inactive slots. */
+    const uint8_t *voice=state+payload(state,(size_t)n,"SCSP")
+        +1u+18u*4u+0x1000u+0x80000u;
+    for(unsigned v=0;v<32;v++)assert(voice[v*30u+21u]!=0);
+    struct observation want[STEPS];
+    for(unsigned i=0;i<STEPS;i++)run(i,&want[i]);
+    assert(!saturn_engine_restore_native(state,n));
+    replay(want);
+    assert(!saturn_engine_end());
+    assert(!saturn_engine_begin(second,SATURN_ENGINE_ARENA_MIN,&cfg));
+    assert(!saturn_engine_restore_native(state,n));
+    replay(want);
+    assert(!saturn_engine_end());
+    free(state);
+    puts("Saturn all 32 SCSP voices with distinct pitch/envelope/LFO replay passed in-session and relocated");
+}
 /* A 16-bit VDP1 sprite and a manual framebuffer change. Alternating
  * fields in double-density mode retain half of the previous picture. */
 struct picture { uint32_t hash,width,height,lit; };
@@ -474,6 +528,7 @@ int main(void)
     for(unsigned pal=0;pal<2;pal++)
         for(unsigned cart=0;cart<3;cart++)profile(pal,cart==2?4:cart,first,second);
     for(unsigned fields=0;fields<2;fields++)picture_test(fields,first,second);
+    voices_all(first,second);
     assert(delay_seen && (phases&13u)==13u);
     puts("Saturn SCU DSP delayed jump and SCSP banks, slots 0/31, attack/sustain/release replay passed");
     free(first);free(second);
