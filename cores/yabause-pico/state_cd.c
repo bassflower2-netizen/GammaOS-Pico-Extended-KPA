@@ -88,8 +88,13 @@ int saturn_cd_check(const uint8_t *data,const struct saturn_state_envelope *env)
     const uint8_t *row=part+route*stride;
     uint32_t offset=word(sel+6),current=word(sel+10);
     unsigned first=half(sel+14),count=half(sel+16),available=row[4+MAX_BLOCKS];
-    if(first>available || count>available-first || current>count ||
-       (offset&3u) || (current==count && offset))return -1;
+    /* An active transfer always has at least one sector left: the
+     * read/write paths index block[current] unconditionally, so
+     * current==count would run past the request. PUT starts at
+     * sector 0 by definition (Cs2PutSectorData sets sectpos=0). */
+    if(count==0u || current>=count || first>available ||
+       count>available-first || (offset&3u) ||
+       (type==3u && first!=0u))return -1; /* CDB_DATATRANSTYPE_PUTSECTOR */
     uint8_t seen[MAX_BLOCKS]={0};
     for(unsigned j=0;j<available;j++) {
         unsigned index=row[4+j];

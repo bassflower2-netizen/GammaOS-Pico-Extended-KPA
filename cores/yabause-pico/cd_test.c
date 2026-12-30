@@ -2,6 +2,8 @@
 #define _POSIX_C_SOURCE 200112L
 #include "engine.h"
 #include "cs2.h"
+#include "scu.h"
+#include <stddef.h>
 #include "state_envelope.h"
 #include "state_crc.h"
 #include "memory.h"
@@ -204,10 +206,61 @@ static void reject_transfers(uint8_t *state,int n,struct disk *disk)
         assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
         *cases[i].field=old;
     }
+    /* Multi-word cases the single-byte table cannot express. Each is
+     * rejected only by the strict active-transfer invariant in
+     * saturn_cd_check (count>0, current<count, PUT first==0). */
+    uint8_t *cs2=chunk(state,n,"CS2 ");
+    uint8_t *modes=cs2+(4u+sizeof(blockregs_struct)+4u+6u+4u)+8u+102u*4u+8u;
+    uint8_t keep[10];
+    memcpy(keep,sel+6,4);memcpy(keep+4,sel+10,2);
+    memcpy(keep+6,sel+14,2);memcpy(keep+8,sel+16,2);
+    /* current==count with offset 0 was accepted by the old rule. */
+    put32(sel+6,0);put16(sel+10,2);
+    saturn_state_seal(state,n);
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);
+    /* count==0 with current==offset==0. */
+    put32(sel+6,0);put16(sel+10,0);put16(sel+16,0);
+    saturn_state_seal(state,n);
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);memcpy(sel+16,keep+8,2);
+    /* PUT with first!=0: count 1 fits the bounds, current==offset==0. */
+    uint8_t type=modes[16];
+    put32(sel+6,0);put16(sel+10,0);put16(sel+14,1);put16(sel+16,1);
+    modes[16]=3; /* PUTSECTOR */
+    saturn_state_seal(state,n);
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);
+    memcpy(sel+14,keep+6,2);memcpy(sel+16,keep+8,2);modes[16]=type;
     saturn_state_seal(state,n);
     assert(saturn_engine_capture(after,n)==n && !memcmp(before,after,n));
     assert(reads==disk->reads && av==callbacks);
     free(before);free(after);
+}
+/* check_scu must reject duplicate vectors and levels above the 4-bit
+ * SH-2 IPR range before ScuLoadState queues them into the guest. */
+static void reject_scu_interrupts(uint8_t *state,int n)
+{
+    uint8_t *scu=chunk(state,n,"SCU ");
+    uint8_t *ints=scu+offsetof(Scu,interrupts);
+    uint8_t keep[4+2*sizeof(scuinterrupt_struct)];
+    memcpy(keep,scu+offsetof(Scu,NumberOfInterrupts),4);
+    memcpy(keep+4,ints,2*sizeof(scuinterrupt_struct));
+    put32(scu+offsetof(Scu,NumberOfInterrupts),2);
+    memset(ints,0,2*sizeof(scuinterrupt_struct));
+    ints[offsetof(scuinterrupt_struct,vector)]=0x40;
+    ints[offsetof(scuinterrupt_struct,level)]=15;
+    ints[sizeof(scuinterrupt_struct)+offsetof(scuinterrupt_struct,vector)]=0x40; /* duplicate */
+    ints[sizeof(scuinterrupt_struct)+offsetof(scuinterrupt_struct,level)]=15;
+    saturn_state_seal(state,n);
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    ints[sizeof(scuinterrupt_struct)+offsetof(scuinterrupt_struct,vector)]=0x41;
+    ints[sizeof(scuinterrupt_struct)+offsetof(scuinterrupt_struct,level)]=16; /* > 15 */
+    saturn_state_seal(state,n);
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    memcpy(scu+offsetof(Scu,NumberOfInterrupts),keep,4);
+    memcpy(ints,keep+4,2*sizeof(scuinterrupt_struct));
+    saturn_state_seal(state,n); /* data restored: re-seal the CRC */
 }
 static void transfer_test(void *memory,size_t bytes,struct disk *d,struct saturn_fat_cd *cd)
 {
@@ -244,6 +297,7 @@ static void transfer_test(void *memory,size_t bytes,struct disk *d,struct saturn
     uint32_t clock=Cs2Area->_statuscycles;
     transfer_finish();
     reject_transfers(state,n,d);
+    reject_scu_interrupts(state,n);
     unsigned reads=d->reads;
     assert(!saturn_engine_restore_native(state,n) && d->reads==reads);
     assert(Cs2Area->_statuscycles==clock);

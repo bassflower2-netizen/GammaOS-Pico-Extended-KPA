@@ -438,6 +438,21 @@ static int check_scu(const uint8_t *p,size_t n)
 {
     if(n!=sizeof(Scu)+sizeof(scudspregs_struct) ||
        state_word(p+offsetof(Scu,NumberOfInterrupts))>30u)return -1;
+    /* The dispatch loop trusts the table blindly: duplicate vectors
+     * would fire twice, and levels are 4-bit SH-2 IPR values (all
+     * upstream senders use 0xC..0xF). DMA registers are deliberately
+     * not bounded here: ScuDMA masks every field before use in the
+     * pinned upstream, so raw register captures round-trip faithfully. */
+    uint32_t NumberOfInterrupts=state_word(p+offsetof(Scu,NumberOfInterrupts));
+    const uint8_t *ints=p+offsetof(Scu,interrupts);
+    for(unsigned i=0;i<NumberOfInterrupts;i++) {
+        const uint8_t *e=ints+i*sizeof(scuinterrupt_struct);
+        if(e[offsetof(scuinterrupt_struct,level)]>15u)return -1;
+        for(unsigned j=i+1;j<NumberOfInterrupts;j++)
+            if(e[offsetof(scuinterrupt_struct,vector)]==
+               ints[j*sizeof(scuinterrupt_struct)+
+                    offsetof(scuinterrupt_struct,vector)])return -1;
+    }
     const uint8_t *dsp=p+sizeof(Scu);
     uint32_t jump=state_word(dsp+offsetof(scudspregs_struct,jmpaddr));
     if((jump!=UINT32_MAX && jump>255u) ||
