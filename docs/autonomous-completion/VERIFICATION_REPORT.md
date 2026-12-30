@@ -64,14 +64,19 @@ Baustein 6 war bei der Übernahme der letzte gesicherte Quellstand.
 | geolith-pico.yml | 601caeb5 | success | [Lauf 52708811739](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52708811739) |
 | extended-kpa.yml | 601caeb5 | success | [Lauf 52708811740](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52708811740) |
 | geolith-pico.yml | 3b7dc52f | success | [Lauf 52709542291](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52709542291) |
-| extended-kpa.yml | 3b7dc52f | in_progress | [Lauf 52709542542](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52709542542) |
+| extended-kpa.yml | 3b7dc52f | success | [Lauf 52709542542](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52709542542) |
 | geolith-pico.yml | 1e02b3a0 | success | [Lauf 52710394323](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52710394323) |
-| extended-kpa.yml | 1e02b3a0 | in_progress | [Lauf 52710394409](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52710394409) |
+| extended-kpa.yml | 1e02b3a0 | success | [Lauf 52710394409](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52710394409) |
 | geolith-pico.yml | 71a4377f | success | [Lauf 52711339701](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52711339701) |
-| extended-kpa.yml | 71a4377f | in_progress | [Lauf 52711339729](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52711339729) |
+| extended-kpa.yml | 71a4377f | success | [Lauf 52711339729](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52711339729) |
 
-Die Tabelle gibt die zuletzt abgerufenen GitHub-Ergebnisse je Quellstand
-wieder. Bei laufenden Jobs ist der verlinkte Lauf maßgeblich.
+Alle acht Läufe der Bausteine P2.9 bis P2.12 sind abgeschlossen und
+erfolgreich. Lauf 52711339729 für 71a4377f bestätigt die Saturn-Tests
+auf dem Host und unter ARM/QEMU einschließlich der BIOS/CD-Sitzung
+mit dem gepackten ARM-Modul. Der KPA-Build einschließlich SD-Paket
+und Artefakt-Upload war erfolgreich. Der separate Geolith-Lauf
+52711339701 war ebenfalls erfolgreich. Die nachfolgenden Änderungen
+betreffen ausschließlich die Dokumentation.
 
 ### Lokale Host-Prüfungen
 

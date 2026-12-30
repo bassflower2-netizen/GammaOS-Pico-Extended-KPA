@@ -70,9 +70,11 @@ Workflows und Quellstände stehen im Prüfbericht.
 
 ## Wiedereinstieg in die Entwicklung
 
-1. GitHub-Branch mit diesem Stand vergleichen. Die Läufe 52711339729 (KPA)
-   und 52711339701 (Geolith) gehören zum Quellstand 71a4377f. Ergebnis im
-   Prüfbericht abgleichen und bei Fehlern den ersten fehlschlagenden Schritt prüfen.
+1. GitHub-Branch mit diesem Stand vergleichen. Alle acht Workflows von
+   P2.9 bis P2.12 sind erfolgreich abgeschlossen. Für 71a4377f sind
+   KPA 52711339729 und Geolith 52711339701 grün. Die ARM-Prüfung umfasst
+   das gepackte Modul mit BIOS/CD unter QEMU. Keine Wiederholung für
+   reine Änderungen der Dokumentation erforderlich.
 2. P2 ist offen. Der aktuelle Import akzeptiert nur eigene, unveränderliche
    Speicherabbilder im nativen Test. Vor einem öffentlichen Dateipfad die
    ausstehenden Feldgrenzen und Laufzeitbindungen absichern. Insbesondere
