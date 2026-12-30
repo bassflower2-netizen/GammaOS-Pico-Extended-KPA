@@ -57,12 +57,21 @@ Baustein 6 war bei der Übernahme der letzte gesicherte Quellstand.
 | geolith-pico.yml | 1e182be6 | success | [52562943006](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52562943006) |
 | extended-kpa.yml | 11df60d7 | success | [52579496765](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52579496765) |
 | geolith-pico.yml | 11df60d7 | cancelled | [52579496772](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52579496772) |
-| extended-kpa.yml | `58099a7c` | in_progress | [Lauf 52682113633](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52682113633) |
+| extended-kpa.yml | `58099a7c` | success | [Lauf 52682113633](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52682113633) |
 | geolith-pico.yml | `58099a7c` | success | [Lauf 52682113749](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52682113749) |
-| extended-kpa.yml | `5eb34db3` | in_progress | [Lauf 52682841016](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52682841016) |
+| extended-kpa.yml | `5eb34db3` | success | [Lauf 52682841016](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52682841016) |
 | geolith-pico.yml | `5eb34db3` | success | [Lauf 52682841153](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52682841153) |
+| geolith-pico.yml | 601caeb5 | success | [Lauf 52708811739](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52708811739) |
+| extended-kpa.yml | 601caeb5 | success | [Lauf 52708811740](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52708811740) |
+| geolith-pico.yml | 3b7dc52f | success | [Lauf 52709542291](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52709542291) |
+| extended-kpa.yml | 3b7dc52f | in_progress | [Lauf 52709542542](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52709542542) |
+| geolith-pico.yml | 1e02b3a0 | success | [Lauf 52710394323](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52710394323) |
+| extended-kpa.yml | 1e02b3a0 | in_progress | [Lauf 52710394409](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52710394409) |
+| geolith-pico.yml | 71a4377f | success | [Lauf 52711339701](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52711339701) |
+| extended-kpa.yml | 71a4377f | in_progress | [Lauf 52711339729](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52711339729) |
 
-Die vollständige Integration ist anhand der folgenden Lauf-IDs zu prüfen.
+Die Tabelle gibt die zuletzt abgerufenen GitHub-Ergebnisse je Quellstand
+wieder. Bei laufenden Jobs ist der verlinkte Lauf maßgeblich.
 
 ### Lokale Host-Prüfungen
 
@@ -95,5 +104,43 @@ Frontendprüfungen gehören zur CI.
   Worker, Kartenstart und Fehlerpfade. Nur die native Testbibliothek
   enthält den neuen Restore-Einstieg.
 
-Kein Nachweis einer vollständigen P2-Abnahme, eines freigegebenen
-Dateiimports oder eines physischen KPA-Tests. P3–P8 bleiben offen.
+### Lokale Fortsetzung am 30.12.2026
+
+Für die folgenden vier Quellstände wurden die Host-Schritte aus
+`build_native.sh` bis einschließlich `lk_api_test` sowie das Hostprofil
+von `build_production.sh` ausgeführt. Beide endeten pro Stand mit Exit 0.
+Die Eingrenzung des lokalen Upstream-Bestands auf 211 anhand des Pins
+geprüfte Dateien gilt weiterhin. Die vollständigen CI-Läufe stehen oben.
+
+| Baustein | Quellstand | Test und Beobachtung |
+|---|---|---|
+| P2.9 | `601caeb566450873ef40f0692c6afde5d73c3454` | `cd_test` verglich in zwei FAT-Profilen alle 993 Wörter eines ausstehenden Transfers. Vor der Korrektur wich der CD-Statuszähler ab. Zehn ungültige Kombinationen wurden vor jeder Mutation abgewiesen. |
+| P2.10 | `3b7dc52fe55f9eb7267f172673f7fc2677ded52c` | `replay_test` prüfte zwei aktive SCSP-Stimmen, DSP-Bänke und verzögerten SCU-Sprung. Vor der Korrektur des Registerfensters wich der erste PCM-Hash ab (2147633225 statt 520133857). Nach der Korrektur stimmten alle sechs Folgeframes überein. |
+| P2.11 | `1e02b3a039d146e7dc00d2dbf611a87797983406` | `replay_test` prüfte VDP1-Sprite und Halbbilder über vier Folgeframes. Vorher 0 statt 64 bzw. 96 statt 128 sichtbare Spritepixel im ersten Bild. Danach exakter Vergleich. CRC-32-Prüfvektor und Einzelbitfehler bestanden. |
+| P2.12 | `71a4377f077c453cf9f4b1fe4f78d19a12053d59` | `service_capture_test`, `replay_test` und `cd_test` prüften Zeitdifferenzen, frische Sitzung, vollständige Medienbindung, Cache, fehlgeschlagenen Leseversuch und erneute Messung. |
+
+Beim letzten Stand traten vor der Uhrkorrektur im ersten Folgeframe
+183513 statt 66732 Mikrosekunden auf. Mit neuer Zeitquelle ab null wurde
+der erste Frame verweigert. Beide Fälle funktionieren nach dem Fix unter
+PAL und NTSC. Wirklich rückläufige Messwerte sperren weiterhin die Sitzung.
+
+Auf FAT16 und FAT32 werden geänderte Produktdaten, ein gekipptes Bit im
+letzten ISO-Byte sowie ein geändertes letztes Byte der zweiten CUE-Quelle
+abgewiesen. Ein Byte im Sektor hinter dem Dateiende bleibt ohne Einfluss.
+Nach Umzug auf eine andere Clusterkette mit erneutem Mount ist der Import
+des identischen Abbilds möglich. Verkürzte und zyklische Ketten erzeugen
+keinen gültigen Mediennachweis. Der Cache gilt für die Dauer einer
+unveränderten Einbindung. Reale Latenz und Watchdog-Verhalten bei großen
+Medien wurden noch nicht gemessen.
+
+Die Aufnahmen aus den sechs Hostprofilen ohne eingelegte CD belegen
+5.692.410, 6.740.986 und 9.886.714 Bytes bei 0, 1 und 4 MiB RAM-Cartridge.
+Diese Stichproben liegen unter dem 16-MiB-Limit. Sie belegen keine allgemeine
+Obergrenze. Ungültige Gerätedaten wurden auch mit neu berechneter Prüfsumme
+abgewiesen. Die erzwungene verkürzte VDP2-Lesung nach Teilimport parkte
+den Gast. Das 65.536 Byte große Backup blieb vor dem expliziten Schließen
+bytegenau erhalten und weiterhin als geändert markiert.
+
+P2 bleibt offen. Der Import und die Medienmessung sind im nativen Test
+verfügbar. Der Produktionsbuild enthält keinen freigegebenen Import über
+die LK-Schnittstelle. P3–P8 und physische KPA-Tests stehen aus.

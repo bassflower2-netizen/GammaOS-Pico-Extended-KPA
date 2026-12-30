@@ -1,20 +1,23 @@
 # State Coverage — Saturn (Yabause-Pin 8926b0c6c347f8c5c755911ddb0ac695420ffbf8)
 
-## Fortschreibung bis P2.8 am 30.12.2026
+## Fortschreibung bis P2.12 am 30.12.2026
 
-Der aktuelle native Teststand `5eb34db3` verwendet SATCAP04 Build 3.
-Der alte P1-Befund folgt weiter unten. Die LK-Schnittstelle exportiert
-weiterhin nur die Aufnahme. Externe Spielstände sind noch nicht freigegeben.
+Der aktuelle Code `71a4377f` schreibt SATCAP04 Build 7. Frühere
+Entwicklungsstände sind inkompatibel. Die Tabelle gilt für den nativen
+Test am festgelegten Pin. Die LK-Schnittstelle bietet weiterhin nur
+Aufnahmen an. Externe Spielstände sind noch nicht freigegeben.
 
-| Bereich | Was der Teststand wiederherstellt | Prüfung und Grenze |
+| Bereich | Gespeicherter Zustand und Wiederaufbau | Prüfung und Grenze |
 |---|---|---|
-| IDNT und OSYS | Architektur, Formatstand, PAL, Cartridge, Bootstrap, Seed, BIOS-Inhalt, Mediengeometrie und Nutzdaten des ersten Sektors | Veränderte Produktkennung bei gleicher Belegung unter FAT16/32 abgelehnt. Kein Hash aller Sektoren. |
-| SH-2 und Geräte | Neun Upstream-Komponenten mit Versionsprüfung, tatsächlicher Writer-Länge und je eigenem begrenztem Lesebereich. Prüfung ausgewählter Interrupt-, Block-, Selektor- und Portindizes | Beide CPU-Zähler, offener INTBACK, CD-Perioden, falsche CPU-Rolle und verschobene Chunk-Grenze geprüft. DMA und laufenden Datentransfer noch testen. |
-| OSYS | Framezähler, Takt, Zeitreste, VBlank, SCSP-Zeile, CD-Zeit, Transferpartition per Index, Laufwerksstatus | Takt wird aus dem aktiven PAL-Profil und gespeichertem Taktmodus neu berechnet. Keine gespeicherte Host-Adresse. |
-| OVID | VDP1-Front- und Rückpuffer, Steuerflags, Halbbild, VDP2-Zeilen und Zellscrollwerte | Nach VBlankOUT vorbereitete Software-Layer werden beim Laden neu aufgebaut. Der erste Bildhash war ohne diesen Schritt falsch. Weitere Sprite- und Interlace-Szenarien fehlen. |
-| SCSP, OAUD und OM68 | Legacy-Slotdaten, laufende PCM-Ausgabe, noch ausstehende CD-DA-Bytes in Abspielreihenfolge, Musashi-Register, Stacks, STOP/HALT, IRQ, Vorabruf, Zyklusreste und Ausführungsmodus | Originaler 68000-Code, wechselnde STOP-Zustände, aktive Teststimme und nicht sektoral ausgerichtete Stereoausgabe geprüft. Vollständige DSP- und Slotabdeckung bleibt offen. |
-| CRAM, WRAM und Dienste | Cartridge, beide Arbeitsspeicher, Backup, Padleitungen, RTC, Ticks und Rauschzustand | Keine Backup-Speicherung beim Laden. Dirty-Zustand bleibt bis Flush oder explizitem Verwerfen erhalten. |
-| Fehlerbehandlung | Ablehnungen vor Mutation erhalten den Gast, späte Ladefehler parken die Sitzung | Fehler vor Mutation mit vollständiger Vergleichsaufnahme geprüft. Späten Fehler noch gezielt auslösen. |
+| IDNT und OSYS v2 | Architektur, Formatstand, PAL, Cartridge, Bootstrap, Seed, BIOS-Inhalt, Mediengeometrie und Messstatus | Geprüfte Aufnahme mit CD erfordert vollständige Messung vor Aufnahme und nach Neuöffnung. |
+| FAT-CD | FNV-1a 64 über Längen, sämtliche Bytes jeder Quelle und Trackdaten. FAT-Cluster und Dateipadding bleiben außen vor. Keine gespeicherten Zeiger. | FAT16/32 mit verschobenem Startcluster sowie abweichendem letztem Byte in ISO oder separater Audiodatei. Fehler bei kurzer, zyklischer oder unlesbarer Kette sind wiederholbar. Große reale Medien noch vermessen. |
+| SH-2 und SMPC | Zwei CPUs, Timer, Interrupts, RAM, Portdaten und ausstehendes INTBACK. Pro Komponente Versionsprüfung, tatsächliche Writer-Länge und eigener begrenzter Lesebereich. | Abweichende CPU-Rolle und verschobene Chunk-Grenze werden auch mit richtiger CRC abgelehnt. |
+| CS2, OCD2 und OSYS | Laufwerk, beide CD-Zeitzähler, Arbeitsblock, Unterkanäle, Verzeichnismetadaten, MPEG-Modus und Filterwege. Partitionen und Filter werden über Indizes neu gebunden. | 124 von 4096 Bytes vor dem Speichern gelesen. Rest über ausstehende SCU-DMA bei HBlank geprüft. Der Pin verarbeitet die DMA beim Ereignis synchron. GET+DELETE, PUT und weitere Phasen sind offen. |
+| SCU | Programm, Datenbänke, PC, Sprungziel und Zähler des SCU-DSP | Eigenes Programm mit verzögertem Sprung und vollständige 64-Wort-Datenseite geprüft. |
+| SCSP, ODSP, OAUD und OM68 | Legacy-Stimmen, je eigenes Registerfenster, Hüllkurve, LFO, DSP-Registerbänke, PCM- und CD-DA-Reste. Musashi-Register, Stacks, STOP/HALT, IRQ, Vorabruf, Zyklusreste und Modus. | Stimmen 0 und 31 zusammen mit unterschiedlichen Parametern, Attack/Sustain/Release, 68000 mit STOP und CD-DA ab Teilsektor. Der neuere SCSP-Effektpfad ist im ausgewählten Mixer inaktiv. |
+| OVID v2 | VDP1-Front- und Rückpuffer, aktives Pixelformat, Steuerflags, Halbbild, VDP2-Zeilen, Zellscrollwerte und RGB565-Puffer. Software-Layer vor dem ersten VBlankIN wieder aufbauen. | Manueller Pufferwechsel und echter RGB-Sprite mit 320×224 und 320×448. Vergleich ab dem ersten Bild in derselben und einer anderen Sitzung. |
+| CRAM, WRAM und Dienste | Cartridge, beide Arbeitsspeicher, Backup, Padleitungen, RTC, Gastzeit mit Bruchteil und Rauschzustand | Bei externer Uhr bleibt die letzte reale Messung in der Sitzung. Zeit ab neuem Nullpunkt, Überlauf und echte Rücksprünge geprüft. Kein Backup-Schreiben beim Import. |
+| ICRC und Fehler | CRC-32/ISO-HDLC bis einschließlich Header des letzten Chunks. Ein früher Fehler lässt den Gast unverändert, ein später Fehler sperrt Frames bis zum Schließen. | Bitfehler, neu berechnete CRC mit ungültigen Feldern sowie erzwungene kurze VDP2-Lesung. Backup kopierbar, expliziter Abschluss und erneutes Öffnen geprüft. |
 
 ## Historischer P1-Befund
 

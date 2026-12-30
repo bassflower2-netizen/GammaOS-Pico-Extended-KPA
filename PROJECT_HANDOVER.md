@@ -41,26 +41,48 @@ Nach einem Kontextwechsel zählt der echte Git-Stand vor dieser Notiz.
   Nachweise, Grenzen und Run-IDs in
   `docs/autonomous-completion/VERIFICATION_REPORT.md`.
 
-## Aktueller Quellstand
+## Fortschritte bis P2.12
 
-**P2.8** liegt auf `5eb34db3f7ced7b2869c3e1a330e577f7412f5a4`.
-Ein späterer Dokumentationscommit ändert den getesteten Quellstand nicht.
-`SATCAP04` Build 3 ergänzt OM68 und den Laufwerkszustand in OSYS.
-Der Test mit laufendem 68000, dazwischen STOP und anschließendem Restore
-ergab zuerst einen stehen gebliebenen Zähler. Mit OM68 stimmen beide
-Richtungen und die aktive SCSP-Stimme in allen sechs Hostprofilen.
-Der Medienvergleich umfasst Geometrie und den beim Öffnen bereits geprüften
-ersten Datensektor. Er ist kein vollständiger Datenträger-Hash.
+Der letzte Codecommit ist `71a4377f077c453cf9f4b1fe4f78d19a12053d59`.
+Danach können reine Änderungen der Dokumentation folgen. Die Messwerte,
+Workflows und Quellstände stehen im Prüfbericht.
 
-## Offene Arbeit
+- P2.8 (`5eb34db3`) ergänzt OM68 und den Laufwerkszustand für laufenden
+  68000, STOP und CD-DA. Die Gesamtprüfungen für P2.7 und P2.8 sind grün.
+- P2.9 (`601caeb5`) speichert den fehlenden CD-Zeitzähler und die tatsächlichen
+  Filterwege in OCD2. Ein unterbrochener GET über zwei Sektoren läuft nach
+  HBlank-DMA bytegenau weiter. Ein Lesefehler im letzten VDP2-Block hält
+  die Sitzung mit weiterhin lesbarem, geändertem Backup an.
+- P2.10 (`3b7dc52f`) korrigiert die SCSP-Registerfenster für 32 Stimmen,
+  den Übergang inaktiver Stimmen und den SCU-Datenport. ODSP speichert die
+  Registerbänke des Sound-DSP. Der SCU-DSP führt ein eigenes Testprogramm aus.
+- P2.11 (`1e02b3a0`) ergänzt in OVID v2 das für die Zeichnung verwendete
+  Pixelformat und die RGB565-Ausgabe für Halbbilder. ICRC prüft den gesamten
+  Inhalt bis einschließlich des ICRC-Headers. Änderungen für Negativtests
+  mit `saturn_state_seal` neu versiegeln, wenn die Feldprüfung erreicht werden soll.
+- P2.12 (`71a4377f`) verwendet SATCAP04 Build 7 und OSYS v2. Die Geräteuhr
+  bleibt lokal. Zeitdifferenzen werden zur geladenen Gastzeit addiert.
+  Bei eingelegter CD vor einer wiederherstellbaren Aufnahme sowie nach
+  jedem Öffnen vor dem ersten Import `saturn_engine_measure_media()` ausführen.
+  Diese explizite Operation liest alle ISO/BIN-Dateien einmal. Erfolg wird
+  nur für die unveränderte Sitzung gespeichert. Leseabbruch erlaubt Retry.
+  Die Aufnahme und das Laden selbst lösen keine Medienlesevorgänge aus.
 
-P2 bleibt in Arbeit. Zuerst die beiden Läufe 52682841016 und 52682841153
-für den genannten Quellstand prüfen. Bei Fehlern den ersten fehlschlagenden
-Schritt untersuchen. Bei Erfolg als nächsten Test eine laufende SCU-DMA
-und eine unterbrochene CD-Datenübertragung wiederherstellen. Prüfungen
-für SCSP-Hüllkurven und DSP sowie einen erzwungenen späten Ladefehler ergänzen. Vor Freigabe fremder Bytes die inhaltliche
-Medienbindung, alle relevanten Feldgrenzen, Abhängigkeiten, Integrität und
-Fehlerpfade vervollständigen. Die native Testfunktion darf keine offenen
-Dateien entgegennehmen. Danach P3 für LK-ABI, Besitzer, Sitzung, Worker und
-begrenzte FAT-Pfade, P4 für zehn manuelle Slots und P5 für getrenntes
-Suspend/Resume. P6–P8 bleiben offen. Noch kein RC oder Hardwaretest.
+## Wiedereinstieg in die Entwicklung
+
+1. GitHub-Branch mit diesem Stand vergleichen. Die Läufe 52711339729 (KPA)
+   und 52711339701 (Geolith) gehören zum Quellstand 71a4377f. Ergebnis im
+   Prüfbericht abgleichen und bei Fehlern den ersten fehlschlagenden Schritt prüfen.
+2. P2 ist offen. Der aktuelle Import akzeptiert nur eigene, unveränderliche
+   Speicherabbilder im nativen Test. Vor einem öffentlichen Dateipfad die
+   ausstehenden Feldgrenzen und Laufzeitbindungen absichern. Insbesondere
+   CS2-Infoübertragungen an der Längengrenze, GET+DELETE und PUT, weitere
+   DMA-Zustände, SCSP-Stimmen und VDP-Moduswechsel mit echten Frames testen.
+   CRC-32 und FNV-1a sind keine Authentifizierung fremder Dateien.
+3. P3 umfasst die versionierte LK-Schnittstelle, Pairing-Prüfungen,
+   Owner, Sitzung und Worker. Den vollständigen Medienvergleich auf dem
+   pausierten Worker mit messbaren Kosten und Watchdog-Bedienung ausführen.
+   Den laufenden Emulator bei einem Fehler vor der Mutation erhalten.
+   Geprüfte FAT-Veröffentlichung, Remount und Fehlererholung durchtesten.
+4. P4 umfasst zehn manuelle Slots in beiden Menüs, P5 ein unabhängiges
+   Suspend/Resume. P6–P8 und Hardwaretests sind offen. Kein RC.
