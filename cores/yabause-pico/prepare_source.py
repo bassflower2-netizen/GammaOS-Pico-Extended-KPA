@@ -417,3 +417,34 @@ int SaturnAudioRestore(const void *src)
     return 0;
 }
 """)
+
+# SCSP already serializes the 68000 D/A registers, SR and PC. The pinned
+# Musashi SaveState and LoadState are empty. Append only the missing dynamic
+# scalar state, never m68ki_cpu_core's native cycle tables or callbacks.
+musashi = destination / "yabause/src/musashi/m68kcpu.c"
+musashi.write_bytes(musashi.read_bytes() + b"""
+void SaturnMusashiCapture(unsigned int *s)
+{
+    s[0]=REG_USP; s[1]=REG_ISP; s[2]=REG_MSP;
+    s[3]=m68ki_cpu.ppc; s[4]=m68ki_cpu.ir;
+    s[5]=m68ki_cpu.pref_addr; s[6]=m68ki_cpu.pref_data;
+    s[7]=m68ki_cpu.int_level; s[8]=CPU_INT_CYCLES;
+    s[9]=CPU_STOPPED; s[10]=CPU_INSTR_MODE; s[11]=CPU_RUN_MODE;
+}
+void SaturnMusashiRestore(const unsigned int *s)
+{
+    REG_USP=s[0]; REG_ISP=s[1]; REG_MSP=s[2];
+    m68ki_cpu.ppc=s[3]; m68ki_cpu.ir=s[4];
+    m68ki_cpu.pref_addr=s[5]; m68ki_cpu.pref_data=s[6];
+    m68ki_cpu.int_level=s[7]; CPU_INT_CYCLES=s[8];
+    CPU_STOPPED=s[9]; CPU_INSTR_MODE=s[10]; CPU_RUN_MODE=s[11];
+}
+void SaturnMusashiRestoreSR(unsigned int sr)
+{
+    /* Restoring SR must not swap the already loaded A7 or deliver an
+     * interrupt from the pre-restore session in the middle of import. */
+    m68ki_set_sr_noint_nosp(sr);
+}
+""")
+replace("yabause/src/scsp.c", b"M68K->SetSR (temp);",
+        b"extern void SaturnMusashiRestoreSR(unsigned int);\n  SaturnMusashiRestoreSR(temp);")

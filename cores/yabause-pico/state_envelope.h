@@ -11,21 +11,22 @@
  *
  * Upstream component payloads are opaque here: their header versions are
  * checked, but payload contents stay with the pinned core's LoadState.
- * Owned chunks (IDNT/CRAM/ORTC/OTIM/ONOI/OPAD/OSYS/OVID/OAUD/WRAM) are fully validated,
- * including cross-field consistency and encodable value ranges. SATCAP03
+ * Owned chunks (IDNT/CRAM/ORTC/OTIM/ONOI/OPAD/OSYS/OVID/OAUD/OM68/WRAM) are checked here,
+ * with exact video layout and live bindings checked in the engine. SATCAP03
  * captures are rejected: they predate the identity binding.
  *
  * Build-identity constant written by the capture's IDNT chunk. The
  * validator only requires it to be nonzero; import-time comparison against
  * the running build is a later restore phase. */
-#define SATURN_STATE_BUILD_ID 2u
+#define SATURN_STATE_BUILD_ID 3u
+#define SATURN_MUSASHI_WORDS 12u
 #define SATURN_STATE_CORE_CHUNKS 9u
 /* OSYS v1 contains only 32-bit words. Store the transfer partition
  * by index, never by its address in the old arena. */
 enum saturn_system_word {
     SYS_FRAMES, SYS_BOOTSTRAP, SYS_CLOCK, SYS_SH2_FRAC, SYS_USEC_FRAC,
     SYS_VBLANK, SYS_CENTICYCLES, SYS_SCSP_LINE, SYS_SCSP_FRAC,
-    SYS_CD_CYCLES, SYS_CD_PARTITION, SYS_BIOS_LO, SYS_BIOS_HI,
+    SYS_CD_CYCLES, SYS_CD_PARTITION, SYS_DRIVE, SYS_BIOS_LO, SYS_BIOS_HI,
     SATURN_SYSTEM_WORDS
 };
 struct saturn_core_chunk { size_t offset; uint32_t version, bytes; };
@@ -45,6 +46,7 @@ struct saturn_state_envelope {
     uint64_t noise_seed, media_fingerprint;
     struct saturn_core_chunk core[SATURN_STATE_CORE_CHUNKS];
     struct saturn_core_chunk video,audio;
+    uint32_t musashi[SATURN_MUSASHI_WORDS];
     uint32_t system[SATURN_SYSTEM_WORDS];
     size_t idnt_offset, cram_offset, ortc_offset, otim_offset, onoi_offset, opad_offset, wram_offset;
 };

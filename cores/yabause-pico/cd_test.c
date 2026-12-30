@@ -142,6 +142,35 @@ static void run_frame(void *memory,size_t bytes,struct disk *disk,struct saturn_
     assert(!saturn_engine_read32(0x06008000u,&n)&&n>0&&video_callbacks>first_video&&audio_callbacks>first_audio);
     assert(!saturn_engine_end()&&!saturn_engine_retained());disk->guard=0;
 }
+/* Keep file size, clusters and all track extents identical. Change
+ * only the product field of this synthetic disc between admissions. */
+static void replay_disc_identity(void *memory,size_t bytes,struct disk *d,
+                                 struct saturn_fat_cd *cd,size_t ip)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.cd=cd};
+    d->guard=1;
+    assert(!saturn_engine_begin(memory,bytes,&cfg));
+    assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+    assert(!saturn_engine_frame());
+    SaturnFatCD.SetStatus(CDCORE_OPEN);
+    unsigned reads=d->reads;
+    int n=saturn_engine_capture_size();assert(n>0);
+    uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
+    SaturnFatCD.SetStatus(CDCORE_NORMAL);
+    assert(!saturn_engine_restore_native(state,n) && d->reads==reads);
+    assert(SaturnFatCD.GetStatus()==CDCORE_OPEN);
+    assert(!saturn_engine_end());
+    d->bytes[ip+0x20]^=1;
+    assert(!saturn_engine_begin(memory,bytes,&cfg));
+    reads=d->reads;
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT && d->reads==reads);
+    assert(SaturnFatCD.GetStatus()==CDCORE_NORMAL);
+    assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+    assert(!saturn_engine_frame() && !saturn_engine_end());
+    d->bytes[ip+0x20]^=1;
+    d->guard=0;free(state);
+    printf("Saturn FAT%u same-geometry product mismatch rejected, tray restored without reads\n",d->fat32?32:16);
+}
 static void add_file(struct disk *d,uint32_t directory,unsigned slot,const char *name,const void *bytes,uint32_t size)
 {
     assert(slot<16&&size);uint32_t first=d->next,blocks=(size+511u)/512u;
@@ -468,6 +497,7 @@ int main(void)
         d.bytes[ip]='S';
         assert(!saturn_fat_cd_open(&vol,"/roms/saturn/original.iso",&cd));
         assert(cd.media.data.sectors==CD_SECTORS&&cd.media.data.mode==PS1_DISC_MODE1);
+        replay_disc_identity(memory,bytes,&d,&cd,ip);
         for(unsigned pal=0;pal<2;pal++) {
             memset(allocation,0xa5,32);memset(memory+bytes,0x5a,32);av=0;
             struct saturn_engine_config cfg={.size=sizeof cfg,.pal=pal,.bootstrap=1,.video=show,.audio=sound,.cd=&cd};

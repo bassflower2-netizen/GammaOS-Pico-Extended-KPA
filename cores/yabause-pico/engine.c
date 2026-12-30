@@ -200,10 +200,13 @@ int saturn_engine_reset(void)
 /* These two globals belong to the selected non-threaded SCSP path in
  * the pinned core. Never copy the ScspInternal breakpoint callbacks. */
 extern int saved_centicycles;
+extern CDInterface SaturnFatCD;
 extern u8 *vdp1frontframebuffer,*vdp1backframebuffer;
 extern void VIDSoftVdp2SetResolution(u16);
 extern int SaturnAudioCapture(void **);
 extern int SaturnAudioRestore(const void *);
+extern void SaturnMusashiCapture(uint32_t *);
+extern void SaturnMusashiRestore(const uint32_t *);
 #define FB_BYTES 0x40000u
 extern ScspInternal *ScspInternalVars;
 
@@ -222,7 +225,8 @@ static int machine_identity(struct saturn_state_restore_identity *id)
         .media_present=saturn_fat_cd_present(),.bios_present=saturn_bios_present(),
         .noise_seed=host.noise_seed,.bootstrap=host.bootstrap
     };
-    if(id->media_present && saturn_fat_cd_identity(&id->media_fingerprint))return -1;
+    if(id->media_present && (Cs2Area->cdi!=&SaturnFatCD ||
+       saturn_fat_cd_identity(&id->media_fingerprint)))return -1;
     /* Bind the actual resident ROM, including after withdrawal of its
      * source volume. FNV-1a is a compatibility check, not authentication. */
     if(id->bios_present) {
@@ -307,6 +311,7 @@ static int capture(void *out,size_t cap)
         [SYS_USEC_FRAC]=yabsys.UsecFrac,[SYS_VBLANK]=yabsys.VBlankLineCount,
         [SYS_CENTICYCLES]=saved_centicycles,[SYS_SCSP_LINE]=ScspInternalVars->scsptiming1,
         [SYS_SCSP_FRAC]=ScspInternalVars->scsptiming2,[SYS_CD_CYCLES]=Cs2Area->_periodiccycles,
+        [SYS_DRIVE]=id.media_present?(unsigned)SaturnFatCD.GetStatus():0u,
         [SYS_CD_PARTITION]=partition,[SYS_BIOS_LO]=(uint32_t)id.bios_fingerprint,
         [SYS_BIOS_HI]=(uint32_t)(id.bios_fingerprint>>32)
     };
@@ -322,6 +327,10 @@ static int capture(void *out,size_t cap)
     MemStateWrite(cell_scroll_data,1,sizeof cell_scroll_data,target);
     MemStateFinishHeader(target,offset);
     if(SaturnAudioCapture(target)<0){saturn_state_end();return SATURN_ENGINE;}
+    uint32_t musashi[SATURN_MUSASHI_WORDS];
+    SaturnMusashiCapture(musashi);
+    offset=MemStateWriteHeader(target,"OM68",1);
+    MemStateWrite(musashi,4,SATURN_MUSASHI_WORDS,target);MemStateFinishHeader(target,offset);
     offset=MemStateWriteHeader(target,"WRAM",1);
     MemStateWrite(BupRam,1,SATURN_BACKUP_BYTES,target);MemStateWrite(HighWram,1,0x100000,target);MemStateWrite(LowWram,1,0x100000,target);
     MemStateFinishHeader(target,offset);return saturn_state_end();
@@ -439,10 +448,12 @@ static int apply_core(const uint8_t *data,const struct saturn_state_envelope *en
         if(saturn_state_end()!=n || rc!=n)return -1;
     }
     const uint32_t *s=env->system;
+    SaturnMusashiRestore(env->musashi);
     YabauseChangeTiming((int)s[SYS_CLOCK]);
     yabsys.SH2CycleFrac=s[SYS_SH2_FRAC];yabsys.UsecFrac=s[SYS_USEC_FRAC];
     yabsys.VBlankLineCount=(int)s[SYS_VBLANK];saved_centicycles=(int)s[SYS_CENTICYCLES];
     ScspInternalVars->scsptiming1=s[SYS_SCSP_LINE];ScspInternalVars->scsptiming2=s[SYS_SCSP_FRAC];
+    if(env->media_present)SaturnFatCD.SetStatus((int)s[SYS_DRIVE]);
     Cs2Area->_periodiccycles=s[SYS_CD_CYCLES];
     Cs2Area->datatranspartition=s[SYS_CD_PARTITION]==255u?0:&Cs2Area->partition[s[SYS_CD_PARTITION]];
     frames=s[SYS_FRAMES];

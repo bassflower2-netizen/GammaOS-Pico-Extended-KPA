@@ -3,6 +3,7 @@
 #include "cdbase.h"
 #include <string.h>
 static struct saturn_fat_cd selected;
+static uint64_t ip_fingerprint;
 static unsigned bound,present,opened,faulted,drive_status;
 static int sector(u32,void *);
 static int apart(const void *p,size_t n,const void *q,size_t m)
@@ -104,19 +105,19 @@ int saturn_fat_cd_bind(const struct saturn_fat_cd *cd)
     if(cd && !valid(cd))return -1;
     memset(&selected,0,sizeof selected);
     if(cd)selected=*cd;
-    bound=1;present=cd!=0;opened=faulted=drive_status=0;return 0;
+    ip_fingerprint=0;bound=1;present=cd!=0;opened=faulted=drive_status=0;return 0;
 }
 void saturn_fat_cd_release(void)
-{memset(&selected,0,sizeof selected);bound=present=opened=faulted=drive_status=0;}
+{memset(&selected,0,sizeof selected);ip_fingerprint=0;bound=present=opened=faulted=drive_status=0;}
 int saturn_fat_cd_present(void) {return (int)present;}
 static uint64_t id_feed_u32(uint64_t h,uint32_t v)
 {for(unsigned i=0;i<4u;i++){h^=(uint8_t)(v>>(8u*i));h*=1099511628211ull;}return h;}
 static uint64_t id_feed_u8(uint64_t h,uint8_t v){h^=v;h*=1099511628211ull;return h;}
 int saturn_fat_cd_identity(uint64_t *out)
 {
-    if(!out || !bound || !present || !valid(&selected))return -1;
+    if(!out || !bound || !present || !opened || !valid(&selected))return -1;
     const struct ps1_media *m=&selected.media;
-    uint64_t h=14695981039346656037ull;
+    uint64_t h=ip_fingerprint;
     h=id_feed_u32(h,m->track_count);h=id_feed_u32(h,m->sectors);h=id_feed_u32(h,m->file_count);
     h=id_feed_u32(h,m->data.sectors);h=id_feed_u32(h,m->data.first_sector);
     h=id_feed_u32(h,m->data.mode);h=id_feed_u32(h,m->data.source_bytes);
@@ -154,6 +155,12 @@ static int init(const char *path)
     opened=1;drive_status=0;
     uint8_t raw[SATURN_CD_FRAME_BYTES];
     if(!sector(150,raw)){opened=0;return -1;}
+    /* The already admitted first Mode-1 sector carries the product and
+     * version fields. Bind its entire payload without any capture-time
+     * media I/O. Ignore container-specific headers and ECC. */
+    ip_fingerprint=UINT64_C(14695981039346656037);
+    for(unsigned i=0;i<SATURN_CD_DATA_BYTES;i++)
+        ip_fingerprint=id_feed_u8(ip_fingerprint,raw[16+i]);
     return 0;
 }
 static void deinit(void) {opened=0;}

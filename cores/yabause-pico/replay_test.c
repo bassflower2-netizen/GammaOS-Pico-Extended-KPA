@@ -17,7 +17,7 @@
 enum { STEPS=6 };
 struct observation {
     uint32_t cpu[2],pixels,pcm,video_calls,samples,cd_cycles,sh2_frac,usec_frac;
-    uint32_t ticks,noise,buttons,smpc;
+    uint32_t ticks,noise,buttons,smpc,m68k;
 };
 static struct observation obs;
 static unsigned step,inputs;
@@ -56,6 +56,7 @@ static void run(unsigned i,struct observation *out)
     assert(!saturn_engine_frame() && inputs==reads+1);
     assert(!saturn_engine_read32(0x06008000u,&obs.cpu[0]));
     assert(!saturn_engine_read32(0x06008004u,&obs.cpu[1]));
+    obs.m68k=MappedMemoryReadLongNocache(MSH2,0x05a00400u);
     obs.cd_cycles=Cs2Area->_periodiccycles;
     obs.sh2_frac=yabsys.SH2CycleFrac;obs.usec_frac=yabsys.UsecFrac;
     obs.ticks=(uint32_t)SaturnOwnedTicks();obs.noise=SaturnOwnedNoiseDigest();
@@ -117,7 +118,8 @@ static void rejection_tests(uint8_t *p,size_t n,void *memory)
         cpu+word(p+cpu-4)-4u, /* master cannot identify as slave */
         payload(p,n,"SSH2"),payload(p,n,"OPAD")+267u,
         sys+SYS_CLOCK*4u,sys+SYS_SH2_FRAC*4u+2u,sys+SYS_CD_PARTITION*4u,
-        payload(p,n,"OVID"),payload(p,n,"OAUD")+4u
+        payload(p,n,"OVID"),payload(p,n,"OAUD")+4u,
+        payload(p,n,"OM68")+9u*4u,payload(p,n,"OM68")+7u*4u
     };
     for(unsigned i=0;i<sizeof offsets/sizeof *offsets;i++) {
         p[offsets[i]]^=0x80;
@@ -137,13 +139,48 @@ static void rejection_tests(uint8_t *p,size_t n,void *memory)
     assert(inputs==reads && !saturn_engine_backup_dirty());
     free(before);free(after);
 }
+/* Exercise the selected Musashi backend through guest-visible sound RAM.
+ * SNDON resets from vectors 0 and 4. An intervening STOP must not survive
+ * restoring the earlier running snapshot (and vice versa). */
+static void sound_cpu(unsigned stop)
+{
+    static const uint16_t vectors[]={0x0007,0xff00,0x0000,0x0100};
+    /* MOVEQ #1,D0 / ADDQ.L #1,D0 / MOVE.L D0,$0400.W / BRA.S $102 */
+    static const uint16_t run_code[]={0x7001,0x5280,0x21c0,0x0400,0x60f8};
+    static const uint16_t stop_code[]={0x4e72,0x2700};
+    for(size_t i=0;i<4;i++)MappedMemoryWriteWordNocache(MSH2,0x05a00000u+2u*i,vectors[i]);
+    for(size_t i=0;i<(stop?2u:5u);i++)
+        MappedMemoryWriteWordNocache(MSH2,0x05a00100u+2u*i,stop?stop_code[i]:run_code[i]);
+    SmpcWriteByte(MSH2,0x1f,6);SmpcExec(100000);
+    assert(SmpcRegs->OREG[31]==6);
+}
+/* Non-musical test data with an odd loop length. A silent mixer or
+ * restarting the voice at sample zero cannot pass the PCM comparisons. */
+static void sound_slot(void)
+{
+    uint32_t x=0x5ca10001u;
+    for(unsigned i=0;i<1733;i++) {
+        x=x*1664525u+1013904223u;
+        MappedMemoryWriteWordNocache(MSH2,0x05a01000u+i*2u,(uint16_t)(x>>16));
+    }
+    const uint16_t setup[][2]={
+        {0x400,0x020f},{0x02,0x1000},{0x04,0},{0x06,1733},
+        {0x08,0x000e},{0x0a,0x001f},{0x0c,0x0000},{0x0e,0},
+        {0x10,0x0013},{0x12,0},{0x16,0xe000},{0x00,0x1820}
+    };
+    for(unsigned i=0;i<sizeof setup/sizeof *setup;i++)
+        MappedMemoryWriteWordNocache(MSH2,0x05b00000u+setup[i][0],setup[i][1]);
+}
 static void profile(unsigned pal,unsigned cart,void *memory,void *other)
 {
     struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=pal,.cart_ram_mib=cart,
         .video=video,.audio=sound,.context=&obs,.pad_ports=3,.digital_input=input,
         .diagnostic=diagnostic,.noise_seed=0x9b21a501u,.rtc_unix_seconds=951868799u};
     assert(!saturn_engine_begin(memory,SATURN_ENGINE_ARENA_MIN,&cfg));
-    boot();run(7,NULL);run(8,NULL);
+    boot();sound_cpu(0);sound_slot();run(7,NULL);run(8,NULL);
+    assert(obs.m68k>0);
+    if(cart==1){sound_cpu(1);run(9,NULL);}
+    uint32_t previous=obs.m68k;
     /* Issue INTBACK but let the scheduler finish it after capture. */
     SmpcWriteByte(MSH2,0x01,1);SmpcWriteByte(MSH2,0x03,0);SmpcWriteByte(MSH2,0x1f,0x10);
     assert(SmpcRegs->OREG[31]!=0x10);
@@ -156,11 +193,18 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
     for(unsigned i=0;i<STEPS;i++) {
         run(i,&want[i]);
         assert(SmpcRegs->OREG[31]==0x10);
+        if(cart==1)assert(want[i].m68k==previous);
+        else assert(want[i].m68k>previous);
+        previous=want[i].m68k;
         assert(want[i].video_calls && want[i].samples);
         if(i)assert(want[i].cpu[0]>want[i-1].cpu[0] && want[i].cpu[1]>want[i-1].cpu[1]);
     }
     assert(want[0].pixels!=want[1].pixels);
+    assert(want[0].pcm!=want[1].pcm);
     if(!cart)rejection_tests(p,n,memory);
+    sound_cpu(cart!=1);
+    MappedMemoryWriteWordNocache(MSH2,0x05b00000u,0x1000); /* Key off before restore. */
+    run(10,NULL);
     MappedMemoryWriteByteNocache(MSH2,0x00180100u,BupRam[0x101]^0x55u);
     assert(saturn_engine_backup_dirty()==1);
     unsigned reads=inputs;
@@ -178,7 +222,7 @@ static void profile(unsigned pal,unsigned cart,void *memory,void *other)
     replay(want);
     assert(!saturn_engine_end());
     assert(raw[0]==0xcb && raw[n+1]==0xcb);free(raw);
-    printf("Saturn dual SH-2 replay in-session and relocated arena passed: PAL=%u cart=%u MiB bytes=%d\n",pal,cart,n);
+    printf("Saturn dual SH-2 + M68K STOP + active SCSP replay in-session and relocated arena passed: PAL=%u cart=%u MiB bytes=%d\n",pal,cart,n);
 }
 int main(void)
 {

@@ -100,6 +100,9 @@ static size_t build_capture(uint8_t *cram_ram)
     { size_t at=g_len;
       memcpy(g_buf+at,"OAUD",4); put32(at+4,1u); put32(at+8,12u);
       memset(g_buf+at+12,0,12); g_len=at+24; }
+    { size_t at=g_len; uint32_t n=SATURN_MUSASHI_WORDS*4u;
+      memcpy(g_buf+at,"OM68",4); put32(at+4,1u); put32(at+8,n);
+      memset(g_buf+at+12,0,n); g_len=at+12+n; }
     /* WRAM: BupRam 64KiB + HighWram/LowWram 1MiB each */
     { size_t at = g_len; uint32_t wsize = 0x10000u + 2u * 0x100000u;
       memcpy(g_buf + at, "WRAM", 4); put32(at + 4, 1u); put32(at + 8, wsize);

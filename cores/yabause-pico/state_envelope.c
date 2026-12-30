@@ -58,6 +58,7 @@ static const struct expected_chunk sequence[] = {
     {{"OSYS"}, 1u, 1},
     {{"OVID"}, 1u, 1},
     {{"OAUD"}, 1u, 1},
+    {{"OM68"}, 1u, 1},
     {{"WRAM"}, 1u, 1},
 };
 
@@ -143,6 +144,7 @@ static int validate_system(const uint8_t *p, uint32_t size,
     if(s[SYS_BOOTSTRAP]>1u || s[SYS_CLOCK]>1u ||
        s[SYS_SH2_FRAC]>0x1fffffu || s[SYS_USEC_FRAC]>0xfffffu ||
        s[SYS_VBLANK]<225u || s[SYS_VBLANK]>273u || (s[SYS_VBLANK]-225u)%16u ||
+       s[SYS_DRIVE]>(env->media_present?3u:0u) ||
        s[SYS_CENTICYCLES]>=100u || s[SYS_SCSP_LINE]>=(env->pal?313u:263u) ||
        s[SYS_SCSP_FRAC]>0xffffu || s[SYS_CD_CYCLES]>=50000u ||
        (s[SYS_CD_PARTITION]!=255u && s[SYS_CD_PARTITION]>=24u) ||
@@ -232,6 +234,16 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
                    pending>10u*(tmp.pal?882u:735u) || chunk_size!=12u+cd+8u*pending)
                     return SATURN_ENVELOPE_OWNED;
                 tmp.audio=(struct saturn_core_chunk){(size_t)(payload-data),version,chunk_size};
+            } else if(name_is(data + pos, "OM68")) {
+                if(chunk_size!=SATURN_MUSASHI_WORDS*4u)return SATURN_ENVELOPE_OWNED;
+                for(unsigned j=0;j<SATURN_MUSASHI_WORDS;j++)
+                    tmp.musashi[j]=rd32(payload+4u*j);
+                /* 68000 IR, IRQ level, cycle debt, STOP/HALT bits,
+                 * instruction mode and reset/error mode. */
+                const uint32_t *m=tmp.musashi;
+                if(m[4]>65535u || (m[7]&~0x700u) || m[8]>65535u ||
+                   m[9]>3u || (m[10]!=0 && m[10]!=8u) || m[11]>1u)
+                    return SATURN_ENVELOPE_OWNED;
             } else if(name_is(data + pos, "WRAM")) {
                 tmp.wram_offset = (size_t)(payload - data);
                 rc = validate_wram(payload, chunk_size);
