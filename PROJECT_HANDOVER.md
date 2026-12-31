@@ -1,9 +1,24 @@
 # Übergabe: GammaOS Pico Extended KPA — Saturn Restore / Slots / Suspend
 
-Stand: 31.12.2026. Branch `work/glimmer-completion`. Ausgangscommit
-`690b7f48ff6e099fbf06190d63dc5b8e7db20474`; der neue Stand ist der Commit,
-der diese Übergabe enthält. Kein Merge nach `extended/lynx`, kein Force-Push,
-kein Flashen. Fremde Datei `dev/lcm/H070D_18DM/h070d_18dm.c` unangetastet.
+Stand 31.12.2026 auf `work/glimmer-completion`. Der Software-Build gehört zu
+`23dc692ed648f9df4b47c42dd708752721ef6d4a`. Die nachfolgende Übergabe ändert
+nur Nachweise, Testplan und Paketwerkzeuge. Kein Merge nach `extended/lynx`,
+kein Force-Push, kein Flashen. Die fremde Datei
+`dev/lcm/H070D_18DM/h070d_18dm.c` bleibt unangetastet.
+
+## Aktueller Prüfstand
+- [Neo Geo](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335428) ist grün.
+  [Extended KPA](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393)
+  hat sechs erfolgreiche Vorprüfungen einschließlich beider Saturn-Jobs.
+  Beim Abgleich lief der abschließende Build. Das ZIP ist noch nicht geliefert.
+- Bei Ordner-Lesefehlern und doppelten Einträgen verweigert die Software
+  das Überschreiben des betroffenen Saturn-Slots. Neue FAT16/32-Tests decken
+  auch verlorene Schreibbestätigungen und unterbrochenes Verzeichniswachstum ab.
+- Die gemeinsame Saturn-Oberfläche zeigt frei, belegt oder unbekannt.
+  Erneutes A bestätigt das Überschreiben, B oder Richtungswechsel brechen
+  ab. Die Anzeigen für Speichern, Prüfen und Spielpause gibt es auf Deutsch.
+- 423 deutsche Einträge lokal ohne Breitenwarnung. Der SD-Build kopiert
+  beide zusätzlichen PS1-Quellhinweise mit.
 
 ## Erreicht
 - P2.16: Der alte Mode-Switch-Replay-Fehler lag an bereits vorbereiteten
@@ -44,36 +59,21 @@ kein Flashen. Fremde Datei `dev/lcm/H070D_18DM/h070d_18dm.c` unangetastet.
   KPA-Build prüft neues Objekt und SD-State-README. SD-Paket enthält getrennte
   `/states/saturn/` und `/saves/saturn/`, mit Platz-/Kompatibilitätshinweisen.
 
-## Was tatsächlich geprüft wurde
-Lokaler x86_64-Host: gepinnte Yabause-Quellen (211 zum Hostbuild benötigte
-exakt verifizierte Git-Blobs; nicht die vollständige 1226-Dateien-Inventarliste),
-UBSan beim nativen Core, vollständige Host-Produktionssuite mit realem Flat
-Module, Besitzer/Worker/FAT16/32/Slot/Resume-Fixtures; Replay, Kapazitäts- und
-Datei-Fehlerfälle. Letztes Hostimage 6.556.352 Bytes, CRC 4b25bdcf, nur
-`saturn_lk_get_api` exportiert, keine nicht aufgelösten Imports/DT_NEEDED/CRT-Hooks.
-**64-Bit-Hostimage ist NICHT zum Flashen.** Alle 12 Rewind/Owner-Szenarien,
-Neo Geo FAT16/32-Scanner, Moduspersistenz und Legacy-NES-Isolation bestanden.
-Eingabe ASan/UBSan bestanden (LeakSanitizer wegen ptrace-Umgebung deaktiviert).
-PS1-Frontend-Lifecycle (Slots, Suspend, beide Menüs, Fehler) bestand, vollständige
-PS1-Suite hier wegen fehlender AVB-Quelldateien nicht ausgeführt. PC Engine
-FAT-Regression benötigt dosfstools/mtools, hier nicht verfügbar.
+## Nachweise und nächster Schritt
+Der vollständige lokale Saturn-Hostlauf mit 1.226 geprüften Upstream-Dateien
+und die lokalen PS1-, Neo-Geo- und Eingabetests bestanden. Der ARM-Lauf
+prüfte unter QEMU den geladenen Core. Alle 159 Projektdateien im
+ARM-Quellarchiv entsprachen dem lokalen Quellstand. Die Paketprüfung wies
+38 fehlerhafte Eingaben zurück und ließ vorige Ausgaben intakt.
+Die neue 32-Bit-Core-ID ist `12997892`. Die vorherige ID `ca29e15d`
+gehört zu `4fd3728`. Alte Stände und beide Generationen getrennt sichern.
 
-## Nächster Schritt
-1. GitHub Actions für exakt den neuen Commit prüfen: Saturn ARM/QEMU,
-   Geolith, PS1 und vollständiger KPA-Build samt SD-Paket.
-2. Falls rot: den tatsächlichen Fehler anhand der Job-Logs korrigieren,
-   nie Tests abschwächen/überspringen. Insbesondere ARM-Pointerbreite,
-   LK-Minimalheader, Menü-Compile, native Quellinventar/Archiv,
-   QEMU-Laufzeit und Pakettest prüfen.
-3. P6 erst als vollständig abgeschlossen markieren, wenn alle Pflichtjobs
-   grün für exakt denselben SHA sind. P7 die dazu gehörenden Artefakte
-   nach `delivery/final/` liefern, Hashes/Anleitungen/Lizenzen prüfen.
-   P8 Manifest/Prüfbericht/Handover synchronisieren.
-4. Physische Hardware, echte Spiele, Performance, SD-Latenz und
-   Watchdog-Verhalten: HARDWARE_PENDING. Testplan:
-   `docs/autonomous-completion/KPA_HARDWARE_TESTPLAN.md`.
-
-Zustandsdateien sind nur innerhalb des exakten Build-/BIOS-/Medien-/
-Launchprofils kompatibel. Frühere SATCAP04-Inkubationsstände sind inkompatibel;
-ein 64-KiB-Backup ist kein vollständiger Spielstand. Beide Banken gemeinsam
-sichern; genügend freien FAT16/32-Platz einplanen; exFAT ist nicht freigegeben.
+1. Zuerst den [KPA-Job](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164037902427)
+   prüfen. Bei einem Fehler den tatsächlichen Fehler anhand des Logs beheben.
+2. Nach Erfolg anhand von `delivery/final/README.md` die vier ZIPs desselben
+   Laufs prüfen, das Testpaket erzeugen, zweimal vergleichen und testen.
+3. Manifest, ZIP-Hash, Bericht und Übergabe erst nach erfolgreicher Prüfung
+   auf den ausgelieferten Stand setzen. Den Code-SHA vom Dokumentationscommit
+   unterscheiden. Kein automatischer Firmware-Eingriff.
+4. Echte Hardware, Spiele, Leistung, Audio, SD-Latenz und Watchdog bleiben
+   HARDWARE_PENDING. Testplan in `docs/autonomous-completion/KPA_HARDWARE_TESTPLAN.md`.

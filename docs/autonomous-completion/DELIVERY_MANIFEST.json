@@ -1,18 +1,120 @@
 {
-  "template_only": true,
-  "source_sha": null,
+  "template_only": false,
+  "source_sha": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+  "branch": "work/glimmer-completion",
   "target_device": "KONKR Pocket Advance (KPA)",
-  "status": "NOT_DELIVERED",
+  "status": "PENDING_FINAL_KPA_BUILD",
+  "hardware": "HARDWARE_PENDING",
   "packages": [],
-  "runs": [],
+  "runs": [
+    {
+      "id": 52979335393,
+      "url": "https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393",
+      "head_sha": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "status": "in_progress",
+      "jobs": [
+        {
+          "id": 164034354983,
+          "name": "PS1 CPU, GPU, SPU, HLE, SIO, MDEC, CD and ISO (native)",
+          "status": "success"
+        },
+        {
+          "id": 164034355445,
+          "name": "Saturn owned interpreter, software VDP and SCSP (arm-linux)",
+          "status": "success"
+        },
+        {
+          "id": 164034355510,
+          "name": "PS1 CPU, GPU, SPU, HLE, SIO, MDEC, CD and ISO (host)",
+          "status": "success"
+        },
+        {
+          "id": 164034355563,
+          "name": "geolith / native-engine",
+          "status": "success"
+        },
+        {
+          "id": 164034355635,
+          "name": "Saturn owned interpreter, software VDP and SCSP (host)",
+          "status": "success"
+        },
+        {
+          "id": 164034355636,
+          "name": "PS1 CPU, GPU, SPU, HLE, SIO, MDEC, CD and ISO (arm-linux)",
+          "status": "success"
+        },
+        {
+          "id": 164034357101,
+          "name": "geolith / runtime",
+          "status": "skipped"
+        },
+        {
+          "id": 164037902427,
+          "name": "build",
+          "status": "in_progress"
+        }
+      ]
+    },
+    {
+      "id": 52979335428,
+      "url": "https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335428",
+      "head_sha": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "status": "success",
+      "jobs": [
+        {
+          "id": 164034355263,
+          "name": "runtime (host)",
+          "status": "success"
+        },
+        {
+          "id": 164034355682,
+          "name": "runtime (arm-linux-soft)",
+          "status": "success"
+        },
+        {
+          "id": 164034357916,
+          "name": "native-engine",
+          "status": "skipped"
+        }
+      ]
+    }
+  ],
+  "verified_inputs": [
+    {
+      "name": "Geolith-native-engine-inventory-NOT-FOR-FLASHING",
+      "id": 18336026893,
+      "sha256": "01b0884c4f5c63194940ab3e0dd738daf1c52d48316fe7aaee3c0b4a8f5d4f0f",
+      "bytes": 367615
+    },
+    {
+      "name": "PCSX-native-CPU-inventory-NOT-FOR-FLASHING",
+      "id": 18335493776,
+      "sha256": "fa2c89283b306718582875ad8c9a66e8a313b8afeafda9470192c0a903f0c273",
+      "bytes": 3292103
+    },
+    {
+      "name": "Saturn-native-arm-linux-NOT-FOR-FLASHING",
+      "id": 18335079608,
+      "sha256": "515c2d98c6ab6cccf51dea221970e6a1d0361405040a921b6c263d9bfe524b3a",
+      "bytes": 9728842
+    }
+  ],
+  "saturn": {
+    "api": 2,
+    "format": "SATCAP04 Build 8 / SATSLT02",
+    "identity_crc32": "12997892",
+    "image_bytes": 1105876,
+    "image_sha256": "45bec44f63d5de8c277399343e011c1b13616ed0ea2bce216fb0504ade578c9c",
+    "source_sha256": "43391e80da9c66f84e00259fb8d7b255012ea7403245fac2a6266d2966a2b33a"
+  },
   "criteria_A_to_H": {
-    "A": "PENDING",
-    "B": "PENDING",
-    "C": "PENDING",
-    "D": "PENDING",
-    "E": "PENDING",
-    "F": "PENDING",
-    "G": "PENDING",
-    "H": "PENDING"
+    "A": "SOFTWARE_PASS",
+    "B": "HOST_ARM_PASS",
+    "C": "FRONTEND_PASS_KPA_PENDING",
+    "D": "FRONTEND_PASS_KPA_PENDING",
+    "E": "IN_PROGRESS",
+    "F": "PENDING_KPA_BUILD",
+    "G": "PACKAGING_PREPARED",
+    "H": "PENDING_DELIVERY"
   }
 }

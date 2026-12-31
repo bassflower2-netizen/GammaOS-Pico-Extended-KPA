@@ -1,0 +1,315 @@
+{
+  "repository": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+  "source_sha": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+  "submodules": [
+    {
+      "path": "cores/armGBA-pico",
+      "repository": "TheGammaSqueeze/armGBA-pico",
+      "sha": "f6bb04b56a43beb55765e801904646447a1ea71f"
+    },
+    {
+      "path": "cores/armNES-pico",
+      "repository": "TheGammaSqueeze/armNES-pico",
+      "sha": "6ed55e459737934e0881a54fb51f5efe5ecee7b1"
+    },
+    {
+      "path": "cores/armSNES-pico",
+      "repository": "TheGammaSqueeze/armSNES-pico",
+      "sha": "5e2901a24ac9093c9567670a65c881617b21b6a6"
+    },
+    {
+      "path": "cores/gambatte-pico",
+      "repository": "TheGammaSqueeze/gambatte-pico",
+      "sha": "788e088a3b9715f0e80fb7e3cf72b2a630c1edea"
+    },
+    {
+      "path": "cores/genesis-plus-gx-pico",
+      "repository": "TheGammaSqueeze/genesis-plus-gx-pico",
+      "sha": "aae9c892bd06014ecb187845fa3aa54f99bf91fe"
+    },
+    {
+      "path": "cores/gpsp-pico",
+      "repository": "TheGammaSqueeze/gpsp-pico",
+      "sha": "c3c909554a1b9a968c527b1f8153bba2fc57b0d1"
+    },
+    {
+      "path": "cores/snes9x-pico",
+      "repository": "TheGammaSqueeze/snes9x-pico",
+      "sha": "4effee060aad56e26be770595680abc0d8a36729"
+    },
+    {
+      "path": "cores/armGBA-pico/upstream",
+      "repository": "MagnominusGit/armGBA",
+      "sha": "fad6c4b0c0176a76e10667f4aa071a8feb4425c0"
+    },
+    {
+      "path": "cores/armGBA-pico/upstream/armulators",
+      "repository": "MagnominusGit/Armulators",
+      "sha": "3dc61ccb0cd2ebc46db91e1df873e51e7422f99b"
+    },
+    {
+      "path": "cores/armNES-pico/upstream",
+      "repository": "MagnominusGit/armNES",
+      "sha": "219911eee2e6bc5772c93f2bb41f931615cba161"
+    },
+    {
+      "path": "cores/armNES-pico/zlib",
+      "repository": "madler/zlib",
+      "sha": "51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf"
+    },
+    {
+      "path": "cores/armNES-pico/upstream/armulators",
+      "repository": "MagnominusGit/Armulators",
+      "sha": "2b6e621a765d39aa97514f6ee276114776e3934f"
+    },
+    {
+      "path": "cores/armSNES-pico/upstream",
+      "repository": "MagnominusGit/armSNES",
+      "sha": "c62cac5bc3f519815a9ecadab9d4c0e75f1075ea"
+    },
+    {
+      "path": "cores/armSNES-pico/upstream/armulators",
+      "repository": "MagnominusGit/Armulators",
+      "sha": "1823632460764119c0453fda1427a054a3a8ef2b"
+    },
+    {
+      "path": "cores/gambatte-pico/upstream",
+      "repository": "libretro/gambatte-libretro",
+      "sha": "d9d6cd06382d1ced30de34d56d3609452323dab1"
+    },
+    {
+      "path": "cores/genesis-plus-gx-pico/upstream",
+      "repository": "libretro/Genesis-Plus-GX",
+      "sha": "4fd32efe1fec3537d11f7aaa24cb961c6ff57fdd"
+    },
+    {
+      "path": "cores/gpsp-pico/upstream",
+      "repository": "libretro/gpsp",
+      "sha": "300d0c0028e400eabd81dc718ee8cd8c6459b256"
+    },
+    {
+      "path": "cores/snes9x-pico/upstream",
+      "repository": "libretro/snes9x",
+      "sha": "fae2fea08f74180759ef540ee94259213f503480"
+    }
+  ],
+  "files": [
+    {
+      "repository_full_name": "TheGammaSqueeze/armGBA-pico",
+      "ref": "f6bb04b56a43beb55765e801904646447a1ea71f",
+      "path": "LICENSE",
+      "sha": "d0a1fa1482eea82e19510e7920cbe3a03e41f691",
+      "name": "armGBA-pico/LICENSE"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/armGBA-pico",
+      "ref": "f6bb04b56a43beb55765e801904646447a1ea71f",
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha": "277e88e7face683ad77f31b65f44374b5a782d74",
+      "name": "armGBA-pico/THIRD_PARTY_NOTICES.md"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/armNES-pico",
+      "ref": "6ed55e459737934e0881a54fb51f5efe5ecee7b1",
+      "path": "LICENSE",
+      "sha": "d511905c1647a1e311e8b20d5930a37a9c2531cd",
+      "name": "armNES-pico/LICENSE"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/armNES-pico",
+      "ref": "6ed55e459737934e0881a54fb51f5efe5ecee7b1",
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha": "09ff0ff19bc3a4f3b3c32ab596b05e2772b33bc4",
+      "name": "armNES-pico/THIRD_PARTY_NOTICES.md"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/armSNES-pico",
+      "ref": "5e2901a24ac9093c9567670a65c881617b21b6a6",
+      "path": "LICENSE",
+      "sha": "d511905c1647a1e311e8b20d5930a37a9c2531cd",
+      "name": "armSNES-pico/LICENSE"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/armSNES-pico",
+      "ref": "5e2901a24ac9093c9567670a65c881617b21b6a6",
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha": "5a557986294b97ff22857b89b017a3713b14a239",
+      "name": "armSNES-pico/THIRD_PARTY_NOTICES.md"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "tools/ayaneo/pico_current/art/fonts/OFL.txt",
+      "sha": "21f6aff961064c2e429f570995e446bcdd555422",
+      "name": "fonts/Inter-OFL.txt"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "tools/ayaneo/pico_current/art/fonts/OFL-Noto.txt",
+      "sha": "769553d499077a48f3c7cb5d4ee25bfac001013a",
+      "name": "fonts/Noto-OFL.txt"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/gambatte-pico",
+      "ref": "788e088a3b9715f0e80fb7e3cf72b2a630c1edea",
+      "path": "LICENSE",
+      "sha": "d511905c1647a1e311e8b20d5930a37a9c2531cd",
+      "name": "gambatte-pico/LICENSE"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/gambatte-pico",
+      "ref": "788e088a3b9715f0e80fb7e3cf72b2a630c1edea",
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha": "f23ce9b392afd7112462dc057330df812497c942",
+      "name": "gambatte-pico/THIRD_PARTY_NOTICES.md"
+    },
+    {
+      "name": "GammaOS/CREDITS-Slate.md",
+      "path": "tools/ayaneo/pico_current/art/logos/CREDITS-Slate.md",
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "sha": "8ce2d57ef468d762a62fe6fd6919468ef06d5e23"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "tools/ayaneo/pico_current/CREDITS.md",
+      "sha": "0824ff85c3b4fdcb57e1e31bebc8e865e41d21a3",
+      "name": "GammaOS/CREDITS.md"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "LICENSE",
+      "sha": "35105a5807d5dab4e4593419d9f1fb0ce930a0c0",
+      "name": "GammaOS/LICENSE"
+    },
+    {
+      "name": "GammaOS/LICENSE-Slate",
+      "path": "tools/ayaneo/pico_current/art/logos/LICENSE-Slate",
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "sha": "a44965c0396b25b34f285fbb0b1d63087e405734"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "LICENSES.md",
+      "sha": "2f788a019f38c7680eecb2ff9bcfe0d991c00960",
+      "name": "GammaOS/LICENSES.md"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "NOTICE",
+      "sha": "3e393f5b60377a66a4913de54941dfa78617dd7a",
+      "name": "GammaOS/NOTICE"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/genesis-plus-gx-pico",
+      "ref": "aae9c892bd06014ecb187845fa3aa54f99bf91fe",
+      "path": "LICENSE",
+      "sha": "a985ba6843a2e46096454a2af6f892006255244a",
+      "name": "genesis-plus-gx-pico/LICENSE"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/genesis-plus-gx-pico",
+      "ref": "aae9c892bd06014ecb187845fa3aa54f99bf91fe",
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha": "2ce8b4226ec7a6f10fe11f667a4dce6a5a4ed18f",
+      "name": "genesis-plus-gx-pico/THIRD_PARTY_NOTICES.md"
+    },
+    {
+      "repository_full_name": "libretro/geolith-libretro",
+      "ref": "846c5b541b42c122105b2a1bb29830ba03e93058",
+      "path": "LICENSE",
+      "sha": "5455da3c35edeace0b54002293de64a731522576",
+      "name": "geolith-pico/LICENSE"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "cores/geolith-pico/README.md",
+      "sha": "209e1b7d3760e59b600f98a0845023ebf84a453e",
+      "name": "geolith-pico/PORT.md"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/gpsp-pico",
+      "ref": "c3c909554a1b9a968c527b1f8153bba2fc57b0d1",
+      "path": "LICENSE",
+      "sha": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+      "name": "gpsp-pico/LICENSE"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/gpsp-pico",
+      "ref": "c3c909554a1b9a968c527b1f8153bba2fc57b0d1",
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha": "0aa62d096f2063dd07ff4f839d2e6aa36ac01b4a",
+      "name": "gpsp-pico/THIRD_PARTY_NOTICES.md"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "cores/handy-pico/README.md",
+      "sha": "f808bcbd0918a55b6cc4483b6bc0de865259ba76",
+      "name": "handy-pico/PORT.md"
+    },
+    {
+      "repository_full_name": "libretro/libretro-handy",
+      "ref": "bc55d462f0b2d6b073ea93dc552ebd73cec60fd1",
+      "path": "README.md",
+      "sha": "a3d12c1dbb8d40b5bad93726ae0e3f6f7415669d",
+      "name": "handy-pico/README.md"
+    },
+    {
+      "repository_full_name": "libretro/libretro-handy",
+      "ref": "bc55d462f0b2d6b073ea93dc552ebd73cec60fd1",
+      "path": "lynx/system.h",
+      "sha": "79c673515258bfb5c3cf4e0be9fcf6d59a91b492",
+      "name": "handy-pico/system.h"
+    },
+    {
+      "repository_full_name": "libretro/beetle-pce-fast-libretro",
+      "ref": "4cf066e22533186d0cfad85a0fec2aced93e4e29",
+      "path": "COPYING",
+      "sha": "afd5a9471ab054bf72bb0d2403f417a5fa1b6f75",
+      "name": "pce-fast-pico/COPYING"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "cores/pce-fast-pico/README.md",
+      "sha": "fdeb170db0f2c961df5bd9b1523b1abe2d1fc42a",
+      "name": "pce-fast-pico/PORT.md"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "cores/ra-pico/rcheevos/LICENSE",
+      "sha": "5f1faf3dc4e00f66418bd1f67fb5b55f8d932faa",
+      "name": "ra-pico/LICENSE-rcheevos"
+    },
+    {
+      "repository_full_name": "bassflower2-netizen/GammaOS-Pico-Extended-KPA",
+      "ref": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
+      "path": "cores/ra-pico/README.md",
+      "sha": "d7fbb8d2e5cb96a0d399f44d9a659a7fe1c7a395",
+      "name": "ra-pico/README.md"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/snes9x-pico",
+      "ref": "4effee060aad56e26be770595680abc0d8a36729",
+      "path": "LICENSE",
+      "sha": "ca6de271bfa00242bf0aba756733754c94d50f1f",
+      "name": "snes9x-pico/LICENSE"
+    },
+    {
+      "repository_full_name": "TheGammaSqueeze/snes9x-pico",
+      "ref": "4effee060aad56e26be770595680abc0d8a36729",
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha": "314a3c89a0daa8af871d0033a8686a0622445371",
+      "name": "snes9x-pico/THIRD_PARTY_NOTICES.md"
+    }
+  ]
+}

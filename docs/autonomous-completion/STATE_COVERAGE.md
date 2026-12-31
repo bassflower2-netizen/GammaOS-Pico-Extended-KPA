@@ -4,8 +4,9 @@
 
 Der aktuelle Entwicklungsstand verwendet SATCAP04 **Build 8**; LK-ABI v2
 enthält Measure/Restore. Vorherige Entwicklungsstände sind inkompatibel.
-Diese Tabelle beschreibt den lokalen Hostnachweis am gepinnten Yabause-Core;
-ARM/QEMU und vollständiger Firmwarebuild sind noch erforderlich.
+Host und ARM/QEMU sind für `23dc692ed648f9df4b47c42dd708752721ef6d4a`
+bestanden. Die ARM-Image-ID lautet `12997892`. Die letzte KPA-Integration
+war beim Abgleich noch im Lauf. Die Tabelle trennt Software und Gerätetest.
 
 | Bereich | Gespeicherter Zustand und Wiederaufbau | Prüfung und Grenze |
 |---|---|---|

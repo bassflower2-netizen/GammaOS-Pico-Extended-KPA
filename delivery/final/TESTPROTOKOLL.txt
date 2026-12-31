@@ -1,0 +1,37 @@
+KONKR Pocket Advance · Gerätetest GammaOS Pico Extended
+Quellstand @SOURCE_SHA@
+Vor Beginn eine Kopie dieser Vorlage außerhalb des Pakets anlegen.
+
+Datum und Uhrzeit
+Tester
+Gerät / Panel
+SHA256 des ZIPs
+Prüfung des entpackten Pakets und der SD-Karte
+SD-Karte / Kapazität / FAT-Format / freier Speicher
+Menü und Sprache
+Titel / Format / Anzahl Tracks
+Eigener BIOS-Dateiname / Region / RAM-Modul / interner Speicher
+Startbedingungen und Einstellungen für den Wiederanlauf
+
+Für jeden Schritt Ergebnis und Beobachtungen ergänzen.
+„Offen“ bleibt stehen, solange der Schritt nicht ausgeführt wurde.
+
+S01  Speichern und Laden auf Platz 0                offen
+S02  Wechsel zwischen 0 und 9                       offen
+S03  Automatische Spielpause nach Spielende          offen
+S04  Speichern und Fortsetzen über Powertaste        offen
+S05  Beide Menüwege und frischer Start mit B         offen
+S06  Abweichende Medien oder Build                   offen
+S07  Fehlermeldung bei Schreibproblemen              offen
+S08  PAL, RAM-Module und CUE mit Audio               offen
+S09  Wechsel der Systeme und bisherige Spielstände   offen
+S10  Freier und belegter Speicherplatz               offen
+S11  Überschreiben abbrechen und bestätigen          offen
+S12  Lange BIOS-Namen und deutsche Beschriftungen    offen
+
+Messungen pro Testlauf
+Zeit bis zum ersten Bild
+Zeit zum Speichern und Laden
+Bildrate / Tonaussetzer / Eingabeverzögerung
+Fehlercode und reproduzierbare Tastenfolge
+Beobachtung nach dem Neustart

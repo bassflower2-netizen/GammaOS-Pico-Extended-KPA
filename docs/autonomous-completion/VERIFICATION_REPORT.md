@@ -154,7 +154,7 @@ verfügbar. Der Produktionsbuild enthält keinen freigegebenen Import über
 die LK-Schnittstelle. P3–P8 und physische KPA-Tests stehen aus.
 
 
-## Aktueller Hostnachweis P2.16–P6 (31.12.2026)
+## Historischer Hostnachweis P2.16–P6 (31.12.2026)
 
 Die älteren Aussagen über offenen P2-/Produktionsrestore sind historische
 Stände. Ausgangscommit des neuen Änderungssatzes:
@@ -190,3 +190,37 @@ Stände. Ausgangscommit des neuen Änderungssatzes:
   ARM-Quellarchiv, Pakettest und KPA-Firmware erst auf GitHub nachzuweisen.
   Keine vollständige CI für den neuen Commit behauptet. P7/P8 offen,
   kein Hardwaretest, keine Flash-Freigabe.
+
+## Abgleich vom 31.12.2026
+
+Der vorherige Stand `4fd37284efeb51f6edfdea843116e8a7b8112329` bestand
+[Extended 52930944676](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52930944676)
+und [Geolith 52930944654](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52930944654).
+Diese Ergebnisse gelten ausschließlich für diesen früheren Commit.
+
+Aktueller Quellstand `23dc692ed648f9df4b47c42dd708752721ef6d4a`
+
+| Prüfung | Ergebnis beim Abgleich | Beleg |
+|---|---|---|
+| Saturn Host mit 1.226 Pin-Dateien, Produktionsmodul, FAT und Menü | success | [Job 164034355635](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164034355635) |
+| Saturn ARM Linux, QEMU, ABI v2, Replay und Pakettest | success | [Job 164034355445](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164034355445) |
+| PS1 Host, ARM, natives Overlay und Geolith-Engine | 4 × success | [Extended](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393) |
+| Geolith Host und ARM | 2 × success | [Geolith](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335428) |
+| Firmware, Menüpacks und komplettes SD-Artefakt | in_progress | [Job 164037902427](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164037902427) |
+
+Die beiden bedingten Gegenjobs liefen jeweils im anderen Workflow. Sie zählen
+als übersprungen. ARM erzielte bytegenau 15.389.760 Bytes im Titan-Maximaltest.
+VDP2 320×224 auf 704×512, SH-2-Watchdog, Slot-/Suspend-Wiederanlauf, doppelte
+Einträge und Verzeichnisfehler auf FAT16/32 bestanden. `package_test.py` lehnte
+38 ungültige Pakete ab. Die lokal erneut geprüfte ARM-Datei hat 1.105.876 Bytes
+und die Core-ID `12997892`. SHA256-Werte der drei heruntergeladenen ZIPs und des
+Images stehen in `DELIVERY_MANIFEST.json`. Das Quellarchiv enthält 1.226
+Upstream-Dateien und 159 unverändert abgeglichene Projektdateien.
+
+Lokal jeweils Exit 0 für `build_native.sh <upstream> <out> host`, die
+Frontend-Tests von Saturn, PS1 und Geolith, `package_test.py <ARM-Bundle>`
+sowie `ASAN_OPTIONS=detect_leaks=0 bash emu/gba/pico_input_test.sh`.
+Die Breitenprüfung des deutschen Packs maß 423 Texte ohne Warnung.
+Der lokale Kartenprüfer akzeptierte synthetische Slots 0, 9 und Suspend,
+erkannte veränderte Kopf- und Nutzdaten sowie eine fremde Core-ID.
+Der Paketbau und der Endtest des neuen KPA-ZIPs stehen noch aus.

@@ -1,0 +1,97 @@
+GammaOS Pico Extended für KONKR Pocket Advance (KPA)
+Testpaket ALPHA · Hardwaretest ausstehend
+Quellstand @SOURCE_SHA@
+
+Zuerst prüfen
+-------------
+Vergleiche den SHA256-Wert des ZIPs mit dem im Projekt unter
+delivery/final/SHA256SUMS. In PowerShell zeigt Get-FileHash mit dem
+ZIP-Dateinamen den Wert an. Entpacke die Datei vollständig.
+
+Wechsle ins entpackte Verzeichnis. Python 3.9 oder neuer genügt.
+    python PRUEFEN.py
+
+Die Prüfung liest die Paketdateien und kontrolliert die Ordnerstruktur.
+Sie verändert keine Dateien. Unter Linux geht auch sha256sum -c SHA256SUMS
+für die Dateien. Die Prüfliste selbst ist durch den externen ZIP-Hash erfasst.
+
+Was wohin gehört
+----------------
+sdcard/ enthält das Menü, die Cores, Sprachpakete und Lizenzen. Auf eine leere
+FAT32-Testkarte kommt der Inhalt von sdcard/ direkt ins Stammverzeichnis.
+Die Ordner cores, bios, gammaos, licences, roms, saves und states liegen dann
+nebeneinander. Für Saturn sind FAT16 und FAT32 geprüft. Kein exFAT verwenden.
+Sichere deine bisherige Karte vollständig und bewahre sie separat auf.
+
+Wenn die neue Karte unter Windows z. B. als Laufwerk E eingebunden ist,
+kannst du sie vor dem ersten Start im entpackten Paket prüfen.
+    python PRUEFEN.py --sd E:\
+
+Zusätzlich kannst du die Saturn-Spielstände auf der Testkarte prüfen.
+    python PRUEFEN.py --sd E:\ --staende
+
+Die Zusatzprüfung liest nur die Dateiköpfe, Größen und Prüfsummen beider
+Generationen. Sie meldet abweichende Core-Kennungen. Ob ein Spielstand mit
+dem gewählten BIOS und Spiel geladen werden kann, prüft der Core im Gerät.
+Die Prüfung meldet fehlende und veränderte Paketdateien. Zusätzliche eigene
+Dateien sind zulässig. Nach dem ersten Start kann sich boot.cfg ändern.
+
+firmware/lk_a_kpa_signed.img ist das separate KPA-Testabbild. Es gehört
+nicht auf die SD-Karte. Es gibt keinen automatischen Installer und keine
+Flash-Freigabe. Dieses Paket ist nur für das KONKR Pocket Advance vorgesehen.
+Das Kopieren der Karte installiert keine Firmware. Bei unbekanntem Gerät,
+fehlendem Originalabbild oder ungeklärtem Wiederherstellungsweg hier stoppen.
+Ein Wechsel der SD-Karte setzt keinen geänderten Bootloader zurück.
+Die Gerätedokumentation steht im verlinkten Projekt unter
+documentation/konkr-pocket-advance.md.
+
+Saturn testen
+-------------
+1. Eigene 512-KiB-BIOS-Datei als .bin nach bios/ legen. Bis zu 16 BIOS-Dateien
+   sind auswählbar. Eigene ISO-, BIN- oder CUE-Dateien direkt in roms/saturn/
+   ablegen. CUE und Tracks bleiben zusammen. Archive und CHD sind deaktiviert.
+2. BIOS, PAL oder NTSC, RAM-Modul und internen Speicher auswählen.
+   „Leer starten“ kann das bisherige 64-KiB-Backup beim Speichern oder Beenden
+   ersetzen. Vorhandene .bkr-Dateien unter saves/saturn/ vorher sichern.
+3. Im Pausenmenü „Spielstand speichern / laden“ öffnen. In der ersten Zeile
+   mit links und rechts Platz 0 bis 9 auswählen. „Belegt“ zeigt eine vorhandene
+   Datei an. Erst beim Laden werden Inhalt und Kompatibilität geprüft.
+4. Zum Überschreiben zweimal A drücken. B oder ein Richtungswechsel hebt die
+   Bestätigung auf. Bei einer Fehlermeldung im Menü bleiben und erneut prüfen.
+   „Verwerfen“ kann ungesicherte Änderungen verlieren. Die Karte während des
+   Schreibens im Gerät lassen und die Stromversorgung aufrechterhalten.
+5. Die automatische Spielpause ist unabhängig von den zehn Plätzen. Classic
+   zeigt die Suspend-Karte, Current die Fortsetzen-Ansicht („Weiter“).
+   B beim Start erzwingt die frische Auswahl. Spielstände nur mit exakt
+   passendem Core, BIOS, Medienpfad, Medieninhalt und Startprofil verwenden.
+
+Die vollständigen Spielstände liegen in states/saturn/. Beide Generationen
+zusammen sichern. Ausreichend Platz für 22 Dateien und eine temporäre Kopie
+vorhalten. 370 MiB je Spiel zuzüglich Reserve für FAT, Backups und weitere
+Daten sind ein sinnvoller Richtwert. Wenn „Unbekannt“ stehen bleibt oder
+ein Slot trotz freiem Speicher Schreibfehler meldet, die Karte separat sichern
+und prüfen. Keine einzelne .sts-Datei auf Verdacht löschen.
+
+Weitere Systeme
+---------------
+Für Neo Geo liegen AES und MVS getrennt. Für PS1-CD sind die Speicherkarten
+und das Startprofil Teil des Wiederanlaufs. PS1-EXE hat keine automatische
+Spielpause. Hinweise zu eigenen Dateien stehen in sdcard/bios/README.txt,
+sdcard/saves/ps1/README.txt und sdcard/saves/saturn/README.txt.
+Spiele und Konsolen-BIOS sind nicht enthalten. Die Dateien in bios/connsys/
+gehören zu WLAN und Bluetooth.
+
+Test und Rückkehr
+-----------------
+KPA-HARDWARETEST.md enthält die Testreihenfolge. Für jeden Lauf eine Kopie
+von TESTPROTOKOLL.txt außerhalb des Pakets ausfüllen. Bei Auffälligkeiten
+geordnet beenden, Ergebnisse sichern und auf dem bereits passend eingerichteten
+Gerät die unveränderte bisherige Karte verwenden. Keine ungetesteten Stände
+mit einer produktiv genutzten Karte vermischen.
+
+BUILD.json nennt die GitHub-Läufe und Originalartefakte. Die Quellhinweise
+liegen in sdcard/licences/GammaOS/QUELLEN.json und den Core-Unterordnern.
+Die zugehörigen Saturn-Quellen liegen unter sdcard/licences/yabause-pico/.
+Die Komponenten haben eigene Lizenzbedingungen. Das Paket dient dem privaten
+Gerätetest. Die Softwaretests belegen keine allgemeine Spielekompatibilität,
+Bildrate, Akkulaufzeit oder Zuverlässigkeit auf einem physischen KPA.
