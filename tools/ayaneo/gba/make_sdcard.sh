@@ -132,7 +132,7 @@ if [ -n "${PS1_BLOB:-}" ]; then
     ps1_bundle="$(dirname "$PS1_BLOB")"
     ps1_notices="$ROOT/out/sdcard/licences/pcsx-rearmed-pico"
     mkdir -p "$ps1_notices"
-    for notice in COPYING Shinonome-font-source-and-notice.h zlib-license-and-api.h upstream.json; do
+    for notice in COPYING Shinonome-font-source-and-notice.h zlib-license-and-api.h SHA256-header-and-notice.h SHA256-source-and-notice.c upstream.json; do
         [ -s "$ps1_bundle/$notice" ] || { echo "!! PS1 notice missing: $notice" >&2; exit 1; }
         cp "$ps1_bundle/$notice" "$ps1_notices/$notice"
     done

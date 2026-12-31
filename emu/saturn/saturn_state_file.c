@@ -38,6 +38,41 @@ static void filename(char name[25],uint64_t game,unsigned slot,unsigned bank)
 }
 static void filepath(char path[48],const char *name)
 {memcpy(path,SATURN_SLOT_DIR "/",sizeof SATURN_SLOT_DIR);strcpy(path+sizeof SATURN_SLOT_DIR,name);}
+/* Keep two bits per slot. After a power loss between publishing the new
+ * directory entry and retiring its predecessor, duplicate names must
+ * not authorize freeing an unverified chain. Reads remain available. */
+static int scan_slots(fat_vol *v,uint64_t game,unsigned *ambiguous)
+{
+    fat_dir dir;fat_dirent e;char name[25];unsigned seen=0;
+    *ambiguous=0;
+    if(!v||!v->mounted||v->is_exfat||!v->rd||!game)return -1;
+    int rc=fat_opendir(v,SATURN_SLOT_DIR,&dir);
+    if(rc)return rc==-2?0:-5;
+    filename(name,game,0,0);
+    while(fat_readdir(&dir,&e)) {
+        if(strlen(e.name)!=23u)continue;
+        unsigned slot=(unsigned)(e.name[17]-'0');
+        if(e.name[17]=='s'||e.name[17]=='S')slot=SATURN_SLOT_SUSPEND;
+        else if(slot>=SATURN_SLOT_MANUAL_COUNT)continue;
+        unsigned bank=e.name[18]=='b'||e.name[18]=='B';
+        name[17]=slot==SATURN_SLOT_SUSPEND?'s':(char)('0'+slot);
+        name[18]=(char)('a'+bank);
+        if(!fat_name_eq(name,e.name))continue;
+        unsigned bit=1u<<(2u*slot+bank);
+        if((seen&bit)||e.is_dir)*ambiguous|=1u<<slot;
+        seen|=bit;
+    }
+    return dir.end==FAT_DIR_ERROR?-5:(int)seen;
+}
+int saturn_slot_inventory(fat_vol *v,uint64_t game)
+{
+    unsigned ambiguous,mask=0;
+    int seen=scan_slots(v,game,&ambiguous);
+    if(seen<0)return seen;
+    for(unsigned i=0;i<SATURN_SLOT_MANUAL_COUNT;i++)
+        if(((unsigned)seen>>(2u*i))&3u)mask|=1u<<i;
+    return (int)mask;
+}
 static int arguments(fat_vol *v,uint64_t game,unsigned slot,void *buffer,size_t cap)
 {
     return v && v->mounted && !v->is_exfat && v->rd && game && slot<=SATURN_SLOT_SUSPEND &&
@@ -144,7 +179,8 @@ static int probe(fat_vol *v,uint64_t game,uint32_t image,unsigned slot,unsigned 
                  uint8_t *scratch,struct record *r,const uint8_t *compare,size_t compare_bytes)
 {
     char name[25],path[48];filename(name,game,slot,bank);filepath(path,name);
-    fat_file f;if(fat_open(v,path,&f))return 0;
+    fat_file f;int found=fat_open(v,path,&f);
+    if(found)return found==-3?0:-5;
     if(f.size<SATURN_SLOT_HEADER+68u||f.size>SATURN_SLOT_HEADER+SATURN_LK_CAPTURE_MAX)return -6;
     int chain=chain_check(&f,0,0);if(chain)return chain;
     uint8_t h[SATURN_SLOT_HEADER];
@@ -188,7 +224,12 @@ int saturn_slot_file_write(fat_vol *v,uint64_t game,uint32_t image,unsigned slot
     uint32_t crc=saturn_state_crc32(raw,bytes-4u);
     if(!raw_head(raw)||!raw_tail(raw+bytes-16u,crc))return -3;
     if(fat_wr_mkpath(v,SATURN_SLOT_DIR))return -5;
+    unsigned ambiguous;
+    int seen=scan_slots(v,game,&ambiguous);
+    if(seen<0||(ambiguous&(1u<<slot)))return -5;
     int status[2];for(unsigned i=0;i<2;i++)status[i]=probe(v,game,image,slot,i,scratch,r+i,0,0);
+    for(unsigned i=0;i<2;i++)
+        if((((unsigned)seen>>(2u*slot+i))&1u)!=(unsigned)(status[i]!=0))return -5;
     if(status[0]==-5||status[1]==-5||status[0]==-6||status[1]==-6)return -5;
     /* An otherwise well-formed old chain can still share clusters
      * with the other copy. Never replace/free either bank in that case.

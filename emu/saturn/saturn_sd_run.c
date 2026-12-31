@@ -5,6 +5,7 @@
 #include "saturn_state_file.h"
 #include "../gba/pico_input.h"
 #include "../gba/pico_igm.h"
+#include "../gba/pico_i18n.h"
 #include "../gba/pico_clock.h"
 #include "../gba/rom_archive.h"
 #include "../gba/fat_wr.h"
@@ -33,6 +34,8 @@ static struct {
     unsigned bios_count,bios_choice,pal,cart,backup;
     uint8_t seed[65536];
     unsigned menu,fault,power,controls,states,slot,done,row,suspend_saved;
+    unsigned confirm;
+    int inventory;
     uint32_t deadline,remainder;
 } game;
 #define HELD_KEY(raw,key) (((raw)&(1u<<(key)))!=0)
@@ -49,48 +52,79 @@ static unsigned keys(unsigned raw)
 }
 static void note(const char *text,int rc)
 {if(rc)snprintf(game.status,sizeof game.status,"%s (%d)",text,rc);else snprintf(game.status,sizeof game.status,"%s",text);}
+/* The legacy canvas uses a byte font. Keep all labels printable ASCII. */
+static const char *words(const char *en,const char *de)
+{return pico_lang()==LANG_DE?de:en;}
 static void line(unsigned *b,unsigned pitch,int x,int y,const char *title,const char *value,unsigned selected)
 {
-    if(selected)ayaneo_fill(b,pitch,x-8,y-3,720,32,0xff304c70u);
-    ayaneo_text(b,pitch,x,y,2,0xffffffffu,title);
-    if(value)ayaneo_text(b,pitch,x+290,y,1,0xffa0c8ffu,value);
+    char clipped[45];
+    if(selected)ayaneo_fill(b,pitch,x-8,y-3,720,34,0xff304c70u);
+    if(value&&*value) {
+        snprintf(clipped,sizeof clipped,"%.44s",title);
+        ayaneo_text(b,pitch,x,y,strlen(title)>22?1:2,0xffffffffu,clipped);
+        snprintf(clipped,sizeof clipped,"%.43s",value);
+        ayaneo_text(b,pitch,x+368,y+6,1,0xffa0c8ffu,clipped);
+    } else {
+        snprintf(clipped,sizeof clipped,"%.44s",title);
+        ayaneo_text(b,pitch,x,y,2,0xffffffffu,clipped);
+    }
 }
 static void paint(unsigned cold)
 {
     unsigned pitch,w,h,*b=ayaneo_canvas_back(&pitch,&w,&h);
     if(b) {
-        int x=((int)w-740)/2,y=((int)h-470)/2;
+        int x=((int)w-740)/2,y=((int)h-470)/2,de=pico_lang()==LANG_DE;
         ayaneo_fill(b,pitch,0,0,(int)w,(int)h,0xff10141cu);
-        ayaneo_text(b,pitch,x,y,3,0xffffffffu,cold?"Saturn launch options":"Saturn");
+        ayaneo_text(b,pitch,x,y,3,0xffffffffu,cold?words("Saturn launch options","Saturn-Startoptionen"):"Saturn");
+        const char *help=words("A Select   B Back   Discard loses unsaved backup changes",
+                               "A Auswaehlen   B Zurueck   Verwerfen loescht ungesicherte Aenderungen");
         if(cold) {
-            static const char *names[]={"BIOS","Region","RAM cartridge","Internal backup","Start game"};
-            static const char *backups[]={"Off","Load saved","New blank (overwrites on save)"};
-            const char *values[]={game.bios_count?game.bios[game.bios_choice]:"No 512 KiB .bin in /bios",
-                game.pal?"PAL":"NTSC",game.cart==2?"4 MiB":game.cart?"1 MiB":"Off",backups[game.backup],""};
-            char bios_label[64];snprintf(bios_label,sizeof bios_label,"%.52s",values[0]);values[0]=bios_label;
-            for(unsigned i=0;i<5;i++)line(b,pitch,x,y+58+(int)i*48,names[i],values[i],game.row==i);
-            ayaneo_text(b,pitch,x,y+334,1,0xffffffffu,"New blank replaces the saved backup when changed data is saved or the game exits.");
+            static const char *names[][5]={{"BIOS","Region","RAM cartridge","Internal backup","Start game"},
+                {"BIOS","Region","RAM-Modul","Interner Speicher","Spiel starten"}};
+            static const char *backups[][3]={{"Off","Load saved","New blank (overwrites on save)"},
+                {"Aus","Laden","Leer starten (ersetzt beim Speichern)"}};
+            const char *values[]={game.bios_count?game.bios[game.bios_choice]:words("No 512 KiB .bin in /bios","Keine 512-KiB-.bin in /bios"),
+                game.pal?"PAL":"NTSC",game.cart==2?"4 MiB":game.cart?"1 MiB":words("Off","Aus"),backups[de][game.backup],""};
+            char label[48];
+            if(game.bios_count) {
+                const char *bios=values[0];size_t len=strlen(bios);
+                if(len>34)snprintf(label,sizeof label,"%u/%u %.15s...%s",game.bios_choice+1,game.bios_count,bios,bios+len-16);
+                else snprintf(label,sizeof label,"%u/%u %.34s",game.bios_choice+1,game.bios_count,bios);
+                values[0]=label;
+            }
+            for(unsigned i=0;i<5;i++)line(b,pitch,x,y+58+(int)i*48,names[de][i],values[i],game.row==i);
+            ayaneo_text(b,pitch,x,y+334,1,0xffffffffu,words(
+                "New blank replaces the saved backup when changed data is saved or the game exits.",
+                "Leer starten kann beim Speichern oder Beenden das bisherige Backup ersetzen."));
+            help=words("Left/Right Change   A Select   B Cancel","Links/Rechts Aendern   A Auswaehlen   B Abbrechen");
         } else if(game.controls) {
             unsigned n=(unsigned)pico_input_rows(),first=game.row>=8?game.row-7:0;
             for(unsigned i=first;i<n&&i<first+8;i++)line(b,pitch,x,y+55+(int)(i-first)*36,
                 pico_input_row_title((int)i),pico_input_row_value((int)i),game.row==i);
         } else if(game.states) {
-            char slot[24];snprintf(slot,sizeof slot,"%u / 9",game.slot);
-            line(b,pitch,x,y+58,"State slot",slot,game.row==0);
-            line(b,pitch,x,y+106,"Save game state",game.volume->wr?"":"Read-only card",game.row==1);
-            line(b,pitch,x,y+154,"Load game state","",game.row==2);
-            ayaneo_text(b,pitch,x,y+218,1,0xffffffffu,"Left/Right changes slot. Loading replaces the running game state.");
-            ayaneo_text(b,pitch,x,y+250,1,0xffffffffu,"Game states require the same core build, BIOS, disc and launch options.");
+            const char *state=game.inventory<0?words("Unknown","Unbekannt"):
+                (game.inventory&(1<<game.slot))?words("Occupied","Belegt"):words("Empty","Frei");
+            char slot[32];snprintf(slot,sizeof slot,"%u / 9     %s",game.slot,state);
+            line(b,pitch,x,y+58,words("State slot","Speicherplatz"),slot,game.row==0);
+            line(b,pitch,x,y+106,words("Save game state","Spielstand speichern"),game.volume->wr?"":words("Read-only card","Schreibgeschuetzt"),game.row==1);
+            line(b,pitch,x,y+154,words("Load game state","Spielstand laden"),"",game.row==2);
+            ayaneo_text(b,pitch,x,y+218,1,0xffffffffu,words("Loading replaces the running game state.",
+                "Laden ersetzt den laufenden Spielstand."));
+            ayaneo_text(b,pitch,x,y+250,1,0xffffffffu,words("Use the same core build, BIOS, disc and launch options.",
+                "Gleiche Core-Version, gleiches BIOS, gleiche Disc und Startoptionen verwenden."));
+            help=game.confirm?words("A Overwrite   B Cancel","A Ueberschreiben   B Abbrechen"):
+                words("Left/Right Slot   A Select   B Back","Links/Rechts Platz wechseln   A Auswaehlen   B Zurueck");
         } else {
-            static const char *names[]={"Resume","Save internal backup","Controls","Brightness","Volume","Exit game","Discard backup and exit","Reset game (keeps backup)","Save / load game state"};
+            static const char *names[][9]={{"Resume","Save internal backup","Controls","Brightness","Volume","Exit game","Discard backup and exit","Reset game (keeps backup)","Save / load game state"},
+                {"Weiter","Backup speichern","Steuerung","Helligkeit","Lautstaerke","Spiel beenden","Backup verwerfen und beenden","Neustart (Backup bleibt)","Spielstand speichern / laden"}};
             for(unsigned i=0;i<9;i++) {
-                char value[24]="";if(i==1&&!game.backup)strcpy(value,"Off");if(i==3)snprintf(value,sizeof value,"%d%%",ayaneo_brightness_pct());
+                char value[24]="";if(i==1&&!game.backup)strcpy(value,words("Off","Aus"));if(i==3)snprintf(value,sizeof value,"%d%%",ayaneo_brightness_pct());
                 if(i==4)snprintf(value,sizeof value,"%d%%",ayaneo_gbc_audio_get_volume());
-                line(b,pitch,x,y+54+(int)i*36,names[i],value,game.row==i);
+                line(b,pitch,x,y+54+(int)i*36,names[de][i],value,game.row==i);
             }
         }
-        ayaneo_text(b,pitch,x,y+380,1,0xffa0e0a0u,game.status);
-        ayaneo_text(b,pitch,x,y+414,1,0xffffffffu,cold?"Left/Right Change   A Select   B Cancel":game.states?"Left/Right Slot   A Select   B Back":"A Select   B Back   Discard loses unsaved backup changes");
+        ayaneo_text(b,pitch,x,y+380,1,game.confirm?0xffffc461u:0xffa0e0a0u,game.status);
+        ayaneo_text(b,pitch,x,y+414,1,0xffffffffu,help);
         ayaneo_canvas_present();
     }
     priamry_display_wait_for_vsync();mtk_wdt_restart();
@@ -105,12 +139,12 @@ static int bios_list(void)
         if(game.bios_count==16)return -1;
         strcpy(game.bios[game.bios_count++],e.name);
     }
-    return game.bios_count?0:-1;
+    return game.bios_count&&dir.end!=FAT_DIR_ERROR?0:-1;
 }
 static int options(void)
 {
     unsigned prev=~0u;
-    if(bios_list()){game.bios_count=0;note("Place up to 16 owned 512 KiB BIOS .bin files in /bios",0);}
+    if(bios_list()){game.bios_count=0;note(words("Place up to 16 owned 512 KiB BIOS .bin files in /bios","Bis zu 16 eigene BIOS-Dateien mit je 512 KiB (.bin) in /bios ablegen."),0);}
     for(;;) {
         ayaneo_joypad_poll();unsigned k=keys(pico_input_raw()),edge=k&~prev;prev=k;
         if(edge&IGM_K_B)return 0;
@@ -142,22 +176,48 @@ static int save(void *context,const uint8_t *bytes,size_t n)
     return 0;
 }
 static void open_menu(void)
-{game.menu=1;game.controls=0;game.states=0;game.row=0;(void)saturn_lk_pause(1);ayaneo_menu_audio_silence();}
+{game.menu=1;game.confirm=0;game.controls=0;game.states=0;game.row=0;(void)saturn_lk_pause(1);ayaneo_menu_audio_silence();}
+static void refresh_inventory(void)
+{
+    card_writer_flush();
+    game.inventory=card_writer_pending()?-5:saturn_slot_inventory(game.volume,saturn_slot_game_key(game.path));
+}
 static void slot_command(unsigned load)
 {
-    if(game.fault){note("Game fault; state unavailable",0);return;}
-    if(!load&&!game.volume->wr){note("Read-only card; cannot save",0);return;}
+    unsigned confirmed=game.confirm;game.confirm=0;
+    if(game.fault){note(words("Game fault, state unavailable","Spielfehler, Spielstand nicht verfuegbar"),0);return;}
+    if(!load&&!game.volume->wr){note(words("Read-only card, cannot save","SD-Karte ist schreibgeschuetzt"),0);return;}
+    /* The displayed mask is a hint. Recheck before writing and after any
+     * error. Never read the directory on each display refresh. */
+    if(!load||game.inventory<0)refresh_inventory();
+    if(game.inventory<0){note(words("SD read failed. Press A to retry.","SD-Lesefehler. Mit A erneut versuchen."),0);return;}
+    int occupied=game.inventory&(1<<game.slot);
+    if(load&&!occupied){note(words("This slot is empty.","Dieser Speicherplatz ist frei."),0);return;}
+    if(!load&&occupied&&!confirmed) {
+        game.confirm=1;
+        snprintf(game.status,sizeof game.status,words("Overwrite slot %u?","Speicherplatz %u ueberschreiben?"),game.slot);
+        return;
+    }
+    note(load?words("Loading and checking...","Lade und pruefe..."):words("Saving and checking...","Speichere und pruefe..."),0);
+    paint(0);
     int rc=load?saturn_lk_load_slot(game.slot):saturn_lk_save_slot(game.slot);
     if(rc==-3)game.fault=1;
     if(!rc&&load)game.suspend_saved=0;
-    if(rc)snprintf(game.status,sizeof game.status,"Slot %u %s failed (%d)",game.slot,load?"load":"save",rc);
-    else snprintf(game.status,sizeof game.status,"Slot %u %s; Resume to continue",game.slot,load?"loaded":"saved");
+    if(rc) {
+        game.inventory=-1;
+        const char *why=rc==-5?words("SD error","SD-Fehler"):rc==-1?words("Incompatible state or settings","Spielstand oder Optionen unpassend"):
+            words("Operation failed","Vorgang fehlgeschlagen");
+        snprintf(game.status,sizeof game.status,"Slot %u - %s (%d)",game.slot,why,rc);
+    } else {
+        game.inventory|=1<<game.slot;
+        snprintf(game.status,sizeof game.status,"Slot %u %s",game.slot,load?words("loaded","geladen"):words("saved","gespeichert"));
+    }
 }
 static void resume(void)
 {
     if(game.done||game.fault)return;
     game.power=game.suspend_saved=0;
-    int rc=saturn_lk_pause(0);if(rc){game.fault=1;note("Resume failed",rc);return;}
+    int rc=saturn_lk_pause(0);if(rc){game.fault=1;note(words("Resume failed","Fortsetzen fehlgeschlagen"),rc);return;}
     game.menu=0;game.deadline=gpt4_get_current_tick();game.remainder=0;pico_input_hold_back();
 }
 static void finish(unsigned discard)
@@ -166,18 +226,20 @@ static void finish(unsigned discard)
      * On failure leave the paused lease alive for retry, resume or discard. */
     if(!discard&&!game.suspend_saved) {
         if(!game.fault&&game.volume->wr) {
+            note(words("Saving suspend state. Keep the card inserted.","Sichere Spielpause. Karte eingesteckt lassen."),0);
+            paint(0);
             int state=saturn_lk_save_slot(SATURN_SLOT_SUSPEND);
             if(state) {
                 if(state==-3)game.fault=1;
-                open_menu();note("Suspend failed; Exit retries / B cancels",state);return;
+                open_menu();note(words("Suspend failed. Exit retries / B cancels","Spielpause fehlgeschlagen. Beenden versucht es erneut, B bricht ab."),state);return;
             }
             game.suspend_saved=1;
         } else if(game.power) {
-            open_menu();note("Suspend unavailable; discard to power off",0);return;
+            open_menu();note(words("Suspend unavailable. discard to power off","Spielpause nicht verfuegbar. Zum Abschalten Verwerfen waehlen."),0);return;
         }
     }
     int rc=saturn_lk_end(discard);
-    if(rc||saturn_lk_retained()>0){open_menu();note("Close failed; retry or explicitly discard",rc?rc:-2);return;}
+    if(rc||saturn_lk_retained()>0){open_menu();note(words("Close failed. retry or explicitly discard","Beenden fehlgeschlagen. Erneut versuchen oder Verwerfen waehlen."),rc?rc:-2);return;}
     pico_input_game_end();card_writer_flush();
     if(game.power&&game.suspend_saved&&!discard)ayaneo_resume_mark(game.resume_name);
     else ayaneo_resume_clear();
@@ -196,7 +258,7 @@ static void frame(void)
     while((int32_t)(game.deadline-now)>0) {thread_sleep(1);mtk_wdt_restart();now=gpt4_get_current_tick();}
     unsigned fps=game.pal?50u:60u;game.remainder+=13000000u;game.deadline+=game.remainder/fps;game.remainder%=fps;
     int rc=saturn_lk_frame(pads(pico_input_pad()),0);
-    if(rc){game.fault=1;open_menu();note("Frame failed; save backup and exit",rc);}
+    if(rc){game.fault=1;open_menu();note(words("Frame failed. save backup and exit","Bildfehler. Backup speichern und beenden."),rc);}
     else ayaneo_fps_tick();
     now=gpt4_get_current_tick();if((int32_t)(now-game.deadline)>260000)game.deadline=now;
 }
@@ -236,7 +298,7 @@ static int try_resume(void)
         }
         if(saturn_lk_retained()>0&&saturn_lk_end(1))return -3;
     }
-    game.pal=game.cart=game.backup=0;note("Suspend unavailable; choose fresh launch options",0);
+    game.pal=game.cart=game.backup=0;note(words("Suspend unavailable. choose fresh launch options","Spielpause nicht verfuegbar. Startoptionen neu waehlen."),0);
     return -1;
 }
 static void run(const gba_rom_entry *rom)
@@ -256,7 +318,7 @@ static void run(const gba_rom_entry *rom)
     }
     if(rc&&saturn_lk_retained()<=0){gba_rom_set_error(RA_ERR_START);return;}
     gba_punch_ready=0;ayaneo_resume_clear();pico_input_game(game.volume,GBA_CONSOLE_SATURN,rom->name,0,-1);pico_input_hold_back();
-    if(rc){game.fault=1;open_menu();note("Start failed; retry exit",rc);}
+    if(rc){game.fault=1;open_menu();note(words("Start failed. retry exit","Start fehlgeschlagen. Erneut beenden."),rc);}
     unsigned prev=~0u,prev_raw=~0u;game.deadline=gpt4_get_current_tick();
     while(!game.done) {
         ayaneo_joypad_poll();unsigned raw=pico_input_raw(),k=keys(raw),edge=k&~prev;prev=k;pico_input_frame((int)game.menu);
@@ -269,6 +331,10 @@ static void run(const gba_rom_entry *rom)
             unsigned n=game.controls?(unsigned)pico_input_rows():game.states?3u:9u;
             if(game.controls&&pico_input_busy())pico_input_listen();
             else {
+                if(game.states&&(edge&(IGM_K_UP|IGM_K_DOWN|IGM_K_LEFT|IGM_K_RIGHT))) {
+                    game.confirm=0;game.status[0]=0;
+                    edge&=~IGM_K_A;
+                }
                 if(edge&IGM_K_UP)game.row=(game.row+n-1)%n;
                 if(edge&IGM_K_DOWN)game.row=(game.row+1)%n;
                 int direction=edge&IGM_K_LEFT?-1:edge&IGM_K_RIGHT?1:0;
@@ -277,21 +343,23 @@ static void run(const gba_rom_entry *rom)
                     if(edge&IGM_K_B){game.controls=0;game.row=0;}
                 } else if(game.states) {
                     if(game.row==0&&direction)game.slot=(game.slot+SATURN_SLOT_MANUAL_COUNT+(unsigned)direction)%SATURN_SLOT_MANUAL_COUNT;
-                    if((edge&IGM_K_A)&&game.row>0)slot_command(game.row==2);
-                    if(edge&IGM_K_B){game.states=0;game.row=8;}
+                    if(edge&IGM_K_B) {
+                        if(!game.confirm){game.states=0;game.row=8;}
+                        game.confirm=0;game.status[0]=0;
+                    } else if((edge&IGM_K_A)&&game.row>0)slot_command(game.row==2);
                 } else {
                     if(game.row==3&&direction){ayaneo_brightness_step(direction);ayaneo_menu_settings_persist();}
                     if(game.row==4&&direction){ayaneo_gbc_audio_set_volume(ayaneo_gbc_audio_get_volume()+direction*5);ayaneo_menu_settings_persist();}
                     if(edge&IGM_K_A) {
                         if(game.row==0)resume();
-                        if(game.row==1){if(game.backup)note("Backup save",saturn_lk_backup_flush());else note("Internal backup storage is Off",0);}
+                        if(game.row==1){if(game.backup)note(words("Backup save","Backup speichern"),saturn_lk_backup_flush());else note(words("Internal backup storage is Off","Interner Speicher ist aus."),0);}
                         if(game.row==2){game.controls=1;game.row=0;pico_input_page_open();}
                         if(game.row==5)finish(0);
                         if(game.row==6)finish(1);
-                        if(game.row==8){game.states=1;game.row=0;game.status[0]=0;}
+                        if(game.row==8){game.states=1;game.confirm=0;game.row=0;game.status[0]=0;refresh_inventory();}
                         else if(game.row==7) {
                             int reset=saturn_lk_reset();if(reset)game.fault=1;else game.suspend_saved=0;
-                            note(reset?"Reset failed; save backup and exit":"Reset complete; Resume to continue",reset);
+                            note(reset?words("Reset failed. save backup and exit","Neustart fehlgeschlagen. Backup speichern und beenden."):words("Reset complete. Resume to continue","Neustart abgeschlossen. Weiter waehlen."),reset);
                         }
                     }
                     if(edge&IGM_K_B)resume();

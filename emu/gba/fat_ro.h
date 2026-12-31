@@ -287,10 +287,35 @@ int fat_opendir_entry(fat_vol *v, const fat_dirent *e, fat_dir *d);
 /* Attach a sector-write callback so the volume can be modified via fat_wr.c. */
 void fat_set_writer(fat_vol *v, fat_write_fn wr);
 
+/* FAT16/32: distinguish an interrupted directory scan from an absent
+ * name. An ambiguous lookup must never be treated as a free save slot.
+ * fat_readdir keeps its boolean contract and the on-device layout is unchanged. */
+#define FAT_LOOKUP_IO (-4)
+#define FAT_DIR_ERROR 2u
+
+static inline uint8_t fat_lfn_checksum(const uint8_t *name)
+{
+	uint8_t sum = 0;
+	for (unsigned i = 0; i < 11; i++)
+		sum = (uint8_t)((sum >> 1) + ((sum & 1u) << 7) + name[i]);
+	return sum;
+}
+
+/* A VFAT name starts with N|LAST and counts down to one. Never consume a
+ * detached continuation or access an ordinal outside 1..20. */
+static inline int fat_lfn_part(const uint8_t *rec, int expected, uint8_t checksum)
+{
+	unsigned seq = rec[0] & 31u;
+	if (!seq || seq > 20 || (rec[0] & 0xa0u) || rec[12] || rec[26] || rec[27]) return 0;
+	if ((rec[0] & 0x40u) || ((int)seq == expected && rec[13] == checksum)) return (int)seq;
+	return 0;
+}
+
 /* Open the directory at `path` ("/", "/roms/gba", case-insensitive). 0 on ok. */
 int fat_opendir(fat_vol *v, const char *path, fat_dir *d);
 /* Fetch the next real entry (skips volume-label/deleted/. and ..). Returns 1 if
- * `e` was filled, 0 at end. */
+ * `e` was filled, 0 at end. On FAT16/32 d->end == FAT_DIR_ERROR means I/O
+ * failure or an invalid chain. fat_open/fat_opendir propagate FAT_LOOKUP_IO. */
 int fat_readdir(fat_dir *d, fat_dirent *e);
 
 /* Open a file by full path. 0 on ok, negative if not found / is a dir. */

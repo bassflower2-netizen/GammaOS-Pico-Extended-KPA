@@ -23,6 +23,9 @@
 struct saturn_slot_profile {char bios[256];uint32_t pal,cart_ram_mib,backup;};
 int saturn_slot_resume_peek(fat_vol *,uint64_t,unsigned candidate,struct saturn_slot_profile *);
 uint64_t saturn_slot_game_key(const char *media_path);
+/* One directory scan, no payload I/O. Bit n means a file exists for
+ * manual slot n, not that it can be restored. Negative means unknown. */
+int saturn_slot_inventory(fat_vol *,uint64_t);
 int saturn_slot_file_write(fat_vol *,uint64_t,uint32_t,unsigned,void *,size_t,size_t,const struct saturn_slot_profile *);
 int saturn_slot_file_read(fat_vol *,uint64_t,uint32_t,unsigned,void *,size_t,size_t *,const struct saturn_slot_profile *);
 #endif

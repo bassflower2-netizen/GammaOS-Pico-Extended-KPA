@@ -19,21 +19,20 @@ static int read_sec(fat_vol *v, uint32_t lba, uint8_t *buf)
 static uint32_t clus_lba(fat_vol *v, uint32_t n)
 { return v->data_start + (n - 2) * v->sec_per_clus; }
 
-/* next cluster in the chain, or 0 on end-of-chain / error */
+/* Only directory traversal uses this reader. Keep true EOC separate
+ * from a failed lookup, an early free cluster or a reserved link. */
 static uint32_t next_cluster(fat_vol *v, uint32_t n)
 {
-	uint32_t byteoff = v->is_fat32 ? n * 4u : n * 2u;
-	uint32_t sec = v->fat_start + byteoff / 512u;
-	uint32_t off = byteoff % 512u;
-	uint32_t val;
+	uint32_t width = v->is_fat32 ? 4u : 2u;
+	uint32_t sec = n / (512u / width), off = (n % (512u / width)) * width;
+	uint32_t reserved = v->is_fat32 ? 0x0ffffff0u : 0xfff0u;
 	uint8_t fatb[512];
-	if (v->rd(v->ctx, sec, 1, fatb) != 1) return 0;
-	if (v->is_fat32) {
-		val = rd32(fatb + off) & 0x0FFFFFFFu;
-		return (val >= 0x0FFFFFF8u) ? 0 : val;
-	}
-	val = rd16(fatb + off);
-	return (val >= 0xFFF8u) ? 0 : val;
+	if (sec >= v->fat_sectors || sec + v->fat_start < sec ||
+		v->rd(v->ctx, v->fat_start + sec, 1, fatb) != 1) return 1;
+	uint32_t val = v->is_fat32 ? rd32(fatb + off) & 0x0fffffffu : rd16(fatb + off);
+	if (val >= reserved + 8u) return 0; /* EOC */
+	if (val < 2 || val == n || val >= reserved || val - 2u >= v->total_clusters) return 1;
+	return val;
 }
 
 static int parse_bpb(fat_vol *v, const uint8_t *b, uint32_t part_lba)
@@ -243,10 +242,10 @@ static int next_raw(fat_dir *d, uint8_t out[32])
 			if (d->root_left == 0) { d->end = 1; return 0; }
 			lba = d->root_sec;
 		} else {
-			if (d->cluster < 2 || d->cluster >= v->total_clusters + 2) { d->end = 1; return 0; }
+			if (d->cluster < 2 || d->cluster - 2u >= v->total_clusters) { d->end = FAT_DIR_ERROR; return 0; }
 			lba = clus_lba(v, d->cluster) + d->sec_in_clus;
 		}
-		if (read_sec(v, lba, sb) != 0) { d->end = 1; return 0; }
+		if (read_sec(v, lba, sb) != 0) { d->end = FAT_DIR_ERROR; return 0; }
 		{
 			uint8_t *rec = sb + d->ent_in_sec * 32;
 			d->ent_in_sec++;
@@ -258,11 +257,13 @@ static int next_raw(fat_dir *d, uint8_t out[32])
 					if (d->sec_in_clus >= v->sec_per_clus) {
 						d->sec_in_clus = 0;
 						d->cluster = next_cluster(v, d->cluster);
-						if (d->cluster == 0 || ++d->hops > v->total_clusters) d->end = 1;
+						if (d->cluster == 0) d->end = 1;
+						else if (d->cluster == 1 || ++d->hops >= v->total_clusters ||
+								 d->hops >= 4096u / v->sec_per_clus) d->end = FAT_DIR_ERROR;
 					}
 				}
 			}
-			if (rec[0] == 0x00) { d->end = 1; return 0; }   /* end of dir */
+			if (rec[0] == 0x00) { if (!d->end) d->end = 1; return 0; }   /* end of dir */
 			fr_memcpy(out, rec, 32);
 			return 1;
 		}
@@ -298,10 +299,12 @@ int fat_opendir(fat_vol *v, const char *path, fat_dir *d)
 		if (n == 0) break;
 		while (fat_readdir(&cur, &e)) {
 			if (e.is_dir && fat_name_eq(comp, e.name)) {
+				if (e.first_clus < 2 || e.first_clus - 2u >= v->total_clusters ||
+					e.first_clus >= (v->is_fat32 ? 0x0ffffff0u : 0xfff0u)) return FAT_LOOKUP_IO;
 				dir_init(v, &cur, e.first_clus); found = 1; break;
 			}
 		}
-		if (!found) return -2;
+		if (!found) return cur.end == FAT_DIR_ERROR ? FAT_LOOKUP_IO : -2;
 	}
 	*d = cur;
 	return 0;
@@ -320,24 +323,28 @@ int fat_readdir(fat_dir *d, fat_dirent *e)
 {
 	uint8_t rec[32];
 	uint16_t lfn[261];                             /* the long name's UTF-16 units, 0 after its end */
-	int have_lfn = 0, i;
+	int have_lfn = 0, expected = 0, i;
+	uint8_t checksum = 0;
 	if (d->v && d->v->is_exfat) return exfat_readdir(d, e);
 	lfn[0] = 0;
 	while (next_raw(d, rec)) {
 		uint8_t attr = rec[11];
-		if (rec[0] == 0xE5) { have_lfn = 0; lfn[0] = 0; continue; }   /* deleted */
+		if (rec[0] == 0xE5) { expected = have_lfn = 0; lfn[0] = 0; continue; }   /* deleted */
 		if (attr == 0x0F) {                            /* LFN record */
-			int seq = (rec[0] & 0x1F);
-			if (seq >= 1 && seq <= 20) {
-				lfn_chunk(rec, lfn + (seq - 1) * 13);
-				if ((seq - 1) * 13 + 13 > have_lfn) have_lfn = (seq - 1) * 13 + 13;
+			int seq = fat_lfn_part(rec, expected, checksum);
+			if (!seq) { expected = have_lfn = 0; continue; }
+			if (rec[0] & 0x40) {
+				have_lfn = seq * 13;
 				lfn[have_lfn] = 0;
+				checksum = rec[13];
 			}
+			lfn_chunk(rec, lfn + (seq - 1) * 13);
+			expected = seq - 1;
 			continue;
 		}
-		if (attr & 0x08) { have_lfn = 0; lfn[0] = 0; continue; }      /* volume label */
+		if (attr & 0x08) { expected = have_lfn = 0; lfn[0] = 0; continue; }      /* volume label */
 		/* short entry: build the name */
-		if (have_lfn && lfn[0]) {
+		if (have_lfn && !expected && lfn[0] && checksum == fat_lfn_checksum(rec)) {
 			fat_u16_name(lfn, have_lfn, e->name, 256);
 		} else {
 			char nm[13]; int k = 0;
@@ -357,7 +364,7 @@ int fat_readdir(fat_dir *d, fat_dirent *e)
 		e->first_clus = ((uint32_t)rd16(rec + 20) << 16) | rd16(rec + 26);
 		/* skip "." and ".." */
 		if (e->name[0] == '.' && (e->name[1] == 0 || (e->name[1] == '.' && e->name[2] == 0))) {
-			have_lfn = 0; lfn[0] = 0; continue;
+			expected = have_lfn = 0; lfn[0] = 0; continue;
 		}
 		return 1;
 	}
@@ -376,7 +383,8 @@ int fat_open(fat_vol *v, const char *path, fat_file *f)
 	if (dn >= 256) return -1;
 	for (p = path; p < path + dn; p++) dirpath[p - path] = *p;
 	dirpath[dn] = 0;
-	if (fat_opendir(v, dn ? dirpath : "/", &d) != 0) return -2;
+	int opened = fat_opendir(v, dn ? dirpath : "/", &d);
+	if (opened != 0) return opened == FAT_LOOKUP_IO ? opened : -2;
 	{
 		const char *fname = slash ? slash + 1 : path;
 		while (fat_readdir(&d, &e)) {
@@ -385,7 +393,7 @@ int fat_open(fat_vol *v, const char *path, fat_file *f)
 			}
 		}
 	}
-	return -3;
+	return d.end == FAT_DIR_ERROR ? FAT_LOOKUP_IO : -3;
 }
 
 /* next_cluster with a caller-held one-sector FAT cache: a sequential chain walk
@@ -417,7 +425,7 @@ uint32_t fat_read(fat_file *f, uint32_t off, void *buf, uint32_t len)
 	uint8_t fatb[512]; uint32_t fatb_sec = 0xFFFFFFFFu;   /* local FAT-sector cache */
 	uint32_t inclus;
 	if (off >= f->size) return 0;
-	if (off + len > f->size) len = f->size - off;
+	if (len > f->size - off) len = f->size - off;
 	skip = off / cbytes;                              /* clusters to skip */
 	for (i = 0; i < skip && clus; i++) clus = nextc_cached(v, clus, fatb, &fatb_sec);
 	if (!clus) return 0;

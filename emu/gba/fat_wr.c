@@ -15,7 +15,6 @@ static int wsec(fat_vol *v, uint32_t lba, const uint8_t *b) { return v->wr(v->ct
 static uint32_t clus_lba(fat_vol *v, uint32_t n) { return v->data_start + (n - 2) * v->sec_per_clus; }
 static uint32_t eoc(fat_vol *v) { return v->is_fat32 ? 0x0FFFFFFFu : 0xFFFFu; }
 
-/* raw FAT entry (masked); EOC returned as-is (>= eoc threshold) */
 /* --- write-back cache of one FAT#0 sector (see fat_vol.fatw_*) ------------- */
 /* Flush the cached FAT sector to ALL FAT copies (they are mirrors). */
 static int fatw_flush(fat_vol *v)
@@ -39,12 +38,19 @@ static int fatw_load(fat_vol *v, uint32_t abssec)
 	v->fatw_sec = abssec; v->fatw_valid = 1;
 	return 0;
 }
+/* A link value of 1 is reserved on both filesystems. It cannot be
+ * mistaken for either a free cluster or a clean end of chain. */
 static uint32_t get_fat(fat_vol *v, uint32_t n)
 {
-	uint32_t bo = v->is_fat32 ? n * 4u : n * 2u;
-	uint32_t off = bo % 512u;
-	if (fatw_load(v, v->fat_start + bo / 512u) != 0) return eoc(v);
+	uint32_t width = v->is_fat32 ? 4u : 2u;
+	uint32_t sector = n / (512u / width), off = (n % (512u / width)) * width;
+	if (sector >= v->fat_sectors || v->fat_start + sector < sector ||
+		fatw_load(v, v->fat_start + sector) != 0) return 1;
 	return v->is_fat32 ? (rd32(v->fatw_buf + off) & 0x0FFFFFFFu) : rd16(v->fatw_buf + off);
+}
+static int data_cluster(fat_vol *v, uint32_t c)
+{
+	return c >= 2 && c - 2u < v->total_clusters && c < (v->is_fat32 ? 0x0ffffff0u : 0xfff0u);
 }
 
 /* update a FAT entry: modify only the cached FAT#0 sector; fatw_flush mirrors
@@ -60,7 +66,6 @@ static int set_fat(fat_vol *v, uint32_t n, uint32_t val)
 	return 0;
 }
 
-/* claim a free cluster (FAT==0), mark EOC, optionally link prev->new. 0 = full. */
 /* Claim a free cluster (FAT==0), mark EOC, optionally link prev->new. 0 = full.
  * hint (optional): scan starts there and is advanced past the claimed cluster so
  * a run of allocations is linear instead of rescanning from cluster 2 each time
@@ -70,8 +75,10 @@ static int set_fat(fat_vol *v, uint32_t n, uint32_t val)
 static uint32_t alloc_clus_h(fat_vol *v, uint32_t prev, uint32_t *hint)
 {
 	uint32_t n = (hint && *hint >= 2u) ? *hint : 2u;
-	for (; n < v->total_clusters + 2u; n++) {
-		if (get_fat(v, n) == 0) {
+	for (; data_cluster(v, n); n++) {
+		uint32_t entry = get_fat(v, n);
+		if (entry == 1) return 0;
+		if (entry == 0) {
 			if (set_fat(v, n, eoc(v)) != 0) return 0;
 			if (prev >= 2 && set_fat(v, prev, n) != 0) return 0;
 			if (hint) *hint = n + 1u;
@@ -85,9 +92,9 @@ static uint32_t alloc_clus(fat_vol *v, uint32_t prev) { return alloc_clus_h(v, p
 static void free_chain(fat_vol *v, uint32_t c)
 {
 	uint32_t hops = 0;
-	while (c >= 2 && c < v->total_clusters + 2u) {
+	while (data_cluster(v, c)) {
 		uint32_t nx = get_fat(v, c);
-		set_fat(v, c, 0);
+		if (nx == 1 || set_fat(v, c, 0) != 0) break;
 		if (nx < 2 || nx >= v->total_clusters + 2u) break;
 		/* guard against a corrupt/cyclic FAT chain: at most total_clusters hops,
 		 * else this would spin forever (kicking the watchdog on every FAT I/O, so
@@ -138,7 +145,7 @@ typedef struct {
 	uint32_t root_sec, root_left;
 	uint32_t sec_in_clus;
 	int e;                    /* 0..15 within the current sector */
-	int have;                 /* sbuf holds cur_lba */
+	int failed;               /* interrupted scan: never treat as full/absent */
 	uint32_t cur_lba;
 	uint32_t hops;            /* cluster hops taken (loop guard vs a corrupt chain) */
 	uint8_t sbuf[512];
@@ -147,7 +154,7 @@ typedef struct {
 static void di_init(dir_iter *it, fat_vol *v, uint32_t cluster, uint32_t root_sec, uint32_t root_left)
 {
 	it->v = v; it->cluster = cluster; it->root_sec = root_sec; it->root_left = root_left;
-	it->sec_in_clus = 0; it->e = 16; it->have = 0; it->cur_lba = 0; it->hops = 0;
+	it->sec_in_clus = 0; it->e = 16; it->failed = 0; it->cur_lba = 0; it->hops = 0;
 }
 
 /* fetch the next physical slot; returns 1 with (lba,off,rec) or 0 at end of dir */
@@ -160,28 +167,56 @@ static int di_next(dir_iter *it, uint32_t *lba, uint32_t *off, uint8_t **rec)
 			if (it->root_left == 0) return 0;
 			nl = it->root_sec; it->root_sec++; it->root_left--;
 		} else {
-			if (it->cluster < 2 || it->cluster >= v->total_clusters + 2u) return 0;
+			if (it->cluster >= eoc(v) - 7u) return 0;
+			if (!data_cluster(v, it->cluster)) { it->failed = 1; return 0; }
 			nl = clus_lba(v, it->cluster) + it->sec_in_clus;
 			it->sec_in_clus++;
 			if (it->sec_in_clus >= v->sec_per_clus) {
 				it->sec_in_clus = 0;
-				it->cluster = get_fat(v, it->cluster);
-				if (++it->hops > v->total_clusters) return 0;
+				uint32_t next = get_fat(v, it->cluster);
+				if (next == it->cluster || (next < eoc(v) - 7u && !data_cluster(v, next)) ||
+					++it->hops > v->total_clusters || it->hops > 4096u / v->sec_per_clus) {
+					it->failed = 1;
+					return 0;
+				}
+				it->cluster = next;
 			}
 		}
-		if (rsec(v, nl, it->sbuf) != 0) return 0;
-		it->cur_lba = nl; it->e = 0; it->have = 1;
+		if (rsec(v, nl, it->sbuf) != 0) { it->failed = 1; return 0; }
+		it->cur_lba = nl; it->e = 0;
 	}
 	*lba = it->cur_lba; *off = (uint32_t)it->e * 32u; *rec = it->sbuf + it->e * 32;
 	it->e++;
 	return 1;
 }
 
-static uint8_t lfn_checksum(const uint8_t n11[11])
+/* Extend only a fully scanned directory ending in a real EOC. Limit
+ * FAT16/32 directories to 65536 entries and never follow a cycle here. */
+static uint32_t grow_directory(fat_vol *v, uint32_t first)
 {
-	uint8_t s = 0; int i;
-	for (i = 0; i < 11; i++) s = (uint8_t)(((s & 1) ? 0x80 : 0) + (s >> 1) + n11[i]);
-	return s;
+	uint32_t limit = 4096u / v->sec_per_clus;
+	for (uint32_t count = 1; count < limit && count <= v->total_clusters; ++count) {
+		if (!data_cluster(v, first)) return 0;
+		uint32_t next = get_fat(v, first);
+		if (next >= eoc(v) - 7u) {
+			/* Never expose the previous contents of a recycled cluster
+			 * as directory entries if a sector write is interrupted. */
+			uint8_t zero[512] = {0};
+			uint32_t fresh = alloc_clus(v, 0);
+			if (!fresh) return 0;
+			for (unsigned i = 0; i < v->sec_per_clus; ++i) {
+				if (wsec(v, clus_lba(v, fresh) + i, zero) != 0) {
+					free_chain(v, fresh);
+					return 0;
+				}
+			}
+			if (fatw_flush(v) || set_fat(v, first, fresh) || fatw_flush(v)) return 0;
+			return fresh;
+		}
+		if (next == first) return 0;
+		first = next;
+	}
+	return 0;
 }
 
 /* mark a single slot's first byte = 0xE5 (deleted) */
@@ -204,7 +239,7 @@ static void n11_to_name(const uint8_t n11[11], char *out)
 }
 
 /* Build a unique short 8.3 (BASE~N.EXT) for a long name, avoiding existing shorts. */
-static void mangle_short(fat_vol *v, uint32_t cluster, uint32_t root_sec, uint32_t root_left,
+static int mangle_short(fat_vol *v, uint32_t cluster, uint32_t root_sec, uint32_t root_left,
 			 const char *name, uint8_t out[11])
 {
 	int i, dot = -1, L = 0, bl = 0;
@@ -242,49 +277,61 @@ static void mangle_short(fat_vol *v, uint32_t cluster, uint32_t root_sec, uint32
 			if (rec[0] == 0xE5 || rec[11] == 0x0F || (rec[11] & 0x08)) continue;
 			{ int m = 1, j; for (j = 0; j < 11; j++) if (rec[j] != out[j]) { m = 0; break; } if (m) { taken = 1; break; } }
 		}
-		if (!taken) return;
+		if (it.failed) return -1;
+		if (!taken) return 0;
 	}
+	return -1;
 }
 
 /* Delete the entries (LFN parts + short entry) named `name` in a directory and free their
  * chains: every one but the file starting at cluster `clus` (only = 0, a replace), or that file
  * alone (only = 1, a delete of the file a listing found). `name` is UTF-8, as fat_readdir gives
  * it. */
-static void drop_entries(fat_vol *v, uint32_t cluster, uint32_t root_sec, uint32_t root_left,
+static int drop_entries(fat_vol *v, uint32_t cluster, uint32_t root_sec, uint32_t root_left,
 			 const char *name, uint32_t clus, int only)
 {
 	dir_iter it; uint32_t lba, o; uint8_t *rec;
 	uint32_t g_lba[24], g_off[24]; int gn = 0;
-	uint16_t lfnacc[300]; int lfnlen = 0;
+	uint16_t lfnacc[260]; int lfnlen = 0, expected = 0;
+	uint8_t checksum = 0;
 	static const int lo[13] = { 1,3,5,7,9, 14,16,18,20,22,24, 28,30 };
 	di_init(&it, v, cluster, root_sec, root_left);
 	while (di_next(&it, &lba, &o, &rec)) {
 		if (rec[0] == 0x00) break;
-		if (rec[0] == 0xE5) { gn = 0; lfnlen = 0; continue; }
-		if (rec[11] == 0x0F) {                       /* LFN part */
-			int seq = rec[0] & 0x1F, cb = (seq - 1) * 13, k;
-			if (gn < 24) { g_lba[gn] = lba; g_off[gn] = o; gn++; }
-			for (k = 0; k < 13; k++) {
-				unsigned u = rec[lo[k]] | (rec[lo[k] + 1] << 8);
-				if (cb + k < 299) lfnacc[cb + k] = u == 0xFFFF ? 0 : (uint16_t)u;
+		if (rec[0] == 0xE5) { gn = lfnlen = expected = 0; continue; }
+		if (rec[11] == 0x0F) {
+			int seq = fat_lfn_part(rec, expected, checksum);
+			if (!seq) { gn = lfnlen = expected = 0; continue; }
+			if (rec[0] & 0x40) {
+				gn = 0;
+				lfnlen = seq * 13;
+				checksum = rec[13];
 			}
-			if (cb + 13 > lfnlen) lfnlen = cb + 13;
+			expected = seq - 1;
+			g_lba[gn] = lba; g_off[gn] = o; gn++;
+			for (int k = 0; k < 13; k++) {
+				uint16_t u = rd16(rec + lo[k]);
+				lfnacc[expected * 13 + k] = u == 0xFFFF ? 0 : u;
+			}
 			continue;
 		}
-		if (rec[11] & 0x08) { gn = 0; lfnlen = 0; continue; }   /* volume label */
-		{
-			char eff[13]; int k, match;
+		if (!(rec[11] & 0x18)) { /* never replace a directory or volume label */
+			char eff[13]; int match;
 			uint32_t of = ((uint32_t)rd16(rec + 20) << 16) | rd16(rec + 26);
-			if (gn > 0) match = fat_u16_is(name, lfnacc, lfnlen);
-			else { n11_to_name(rec, eff); match = fat_name_eq(name, eff); }
+			if (gn && !expected && lfnacc[0] && checksum == fat_lfn_checksum(rec))
+				match = fat_u16_is(name, lfnacc, lfnlen);
+			else { gn = 0; n11_to_name(rec, eff); match = fat_name_eq(name, eff); }
 			if (match && (only ? of == clus : of != clus)) {
-				for (k = 0; k < gn; k++) slot_del(v, g_lba[k], g_off[k]);
-				slot_del(v, lba, o);
+				/* Do not free data still referenced by an on-disk short entry. */
+				if (slot_del(v, lba, o) != 0) return -1;
+				for (int k = 0; k < gn; k++)
+					if (slot_del(v, g_lba[k], g_off[k]) != 0) return -1;
 				if (of >= 2) free_chain(v, of);
 			}
-			gn = 0; lfnlen = 0;
 		}
+		gn = lfnlen = expected = 0;
 	}
+	return it.failed ? -1 : 0;
 }
 
 /* FAT32: the FSINFO free-cluster count is stale after clusters were freed or taken */
@@ -295,7 +342,8 @@ static void fsinfo_stale(fat_vol *v)
 		uint8_t bs[512];
 		if (rsec(v, v->part_lba, bs) == 0) {
 			uint16_t fsi = rd16(bs + 0x30);
-			if (fsi != 0 && fsi != 0xFFFF && rsec(v, v->part_lba + fsi, bs) == 0) {
+			if (fsi != 0 && fsi < rd16(bs + 0x0e) && rsec(v, v->part_lba + fsi, bs) == 0 &&
+				rd32(bs) == 0x41615252u && rd32(bs + 484) == 0x61417272u && rd32(bs + 508) == 0xaa550000u) {
 				wr32(bs + 488, 0xFFFFFFFFu);   /* free count unknown */
 				wr32(bs + 492, 0xFFFFFFFFu);   /* next-free hint unknown */
 				wsec(v, v->part_lba + fsi, bs);
@@ -370,7 +418,7 @@ int fat_wr_delete(fat_vol *v, const char *dirpath, const char *name, uint32_t fi
 	if (v->is_exfat) r = exfat_wr_delete(v, dirpath, name, first_clus);
 	else if (dir_head(v, dirpath, &cluster, &root_sec, &root_left) != 0) r = -3;
 	else {
-		drop_entries(v, cluster, root_sec, root_left, name, first_clus, 1);
+		if (drop_entries(v, cluster, root_sec, root_left, name, first_clus, 1)) r = -9;
 		fsinfo_stale(v);
 		if (fatw_flush(v) != 0) r = -9;
 	}
@@ -404,10 +452,10 @@ static int fat_wr_put_i(fat_vol *v, const char *dirpath, const char *name,
 	is83 = (make_8_3(name, short11) == 0);
 	nlfn = is83 ? 0 : (int)((nlen + 12u) / 13u);          /* 13 chars per LFN entry */
 	need_slots = nlfn + 1;
-	if (!is83) mangle_short(v, cluster, root_sec, root_left, name, short11);
+	if (!is83 && mangle_short(v, cluster, root_sec, root_left, name, short11)) return -7;
 
 	/* allocate + write the data chain (linear scan via hint, not O(n^2)) */
-	need_clus = len ? (len + cbytes - 1u) / cbytes : 0u;
+	need_clus = len ? 1u + (len - 1u) / cbytes : 0u;
 	{
 		uint32_t ahint = 2u;
 		for (i = 0; i < need_clus; i++) {
@@ -420,7 +468,7 @@ static int fat_wr_put_i(fat_vol *v, const char *dirpath, const char *name,
 	off = 0;
 	{
 		uint32_t c = first;
-		while (off < len && c >= 2) {
+		while (off < len && data_cluster(v, c)) {
 			uint32_t remain = len - off;
 			if (remain >= cbytes) {
 				/* Coalesce a run of physically CONTIGUOUS clusters into ONE big
@@ -465,11 +513,15 @@ static int fat_wr_put_i(fat_vol *v, const char *dirpath, const char *name,
 		}
 	}
 
+	if (off != len) { free_chain(v, first); return -5; }
+	/* Make the data chain durable before publishing its directory entry. */
+	if (fatw_flush(v) != 0) { free_chain(v, first); return -5; }
+
 	/* Find need_slots consecutive free slots and write LFN entries + short entry. */
 	{
 		dir_iter it; uint32_t lba, o; uint8_t *rec;
 		uint32_t rl[24], ro[24]; int run = 0, found = 0, idx = 0, k;
-		uint8_t cks = lfn_checksum(short11);
+		uint8_t cks = fat_lfn_checksum(short11);
 		static const int lo[13] = { 1,3,5,7,9, 14,16,18,20,22,24, 28,30 };
 		if (need_slots > 24) { free_chain(v, first); return -7; }
 		for (;;) {                                    /* extend the dir if it is full */
@@ -484,16 +536,8 @@ static int fat_wr_put_i(fat_vol *v, const char *dirpath, const char *name,
 			if (found) break;
 			/* Full: grow the dir by one zeroed cluster (cluster-chain dirs only; the
 			 * FAT16 fixed root cannot grow) and rescan. */
-			if (cluster == 0) { free_chain(v, first); return -7; }
-			{
-				uint32_t last = cluster, nx, nc; unsigned zi; uint8_t zb[512];
-				while ((nx = get_fat(v, last)) >= 2 && nx < v->total_clusters + 2u) last = nx;
-				nc = alloc_clus(v, last);
-				if (!nc) { free_chain(v, first); return -7; }   /* disk full */
-				for (k = 0; k < 512; k++) zb[k] = 0;
-				for (zi = 0; zi < v->sec_per_clus; zi++)
-					if (wsec(v, clus_lba(v, nc) + zi, zb) != 0) { free_chain(v, first); return -7; }
-			}
+			if (it.failed || cluster == 0) { free_chain(v, first); return -7; }
+			if (!grow_directory(v, cluster)) { free_chain(v, first); return -7; }
 		}
 
 		for (s = nlfn; s >= 1; s--) {                 /* LFN entries, highest seq first */
@@ -522,7 +566,9 @@ static int fat_wr_put_i(fat_vol *v, const char *dirpath, const char *name,
 			wr16(r + 20, (uint16_t)(first >> 16));
 			wr16(r + 26, (uint16_t)(first & 0xFFFF));
 			wr32(r + 28, len);
-			if (wsec(v, rl[idx], db) != 0) { free_chain(v, first); return -9; }
+			/* A card can persist this sector yet report failure. The
+			 * new short entry might already reference the chain. */
+			if (wsec(v, rl[idx], db) != 0) return -9;
 		}
 	}
 
@@ -532,7 +578,7 @@ static int fat_wr_put_i(fat_vol *v, const char *dirpath, const char *name,
 	 * (before the new dirent lands) or both entries valid (after) - the save is
 	 * never lost to a mid-write crash. The just-written entry is identified by
 	 * its data chain head `first` and skipped so we do not delete ourselves. */
-	drop_entries(v, cluster, root_sec, root_left, name, first, 0);
+	if (drop_entries(v, cluster, root_sec, root_left, name, first, 0)) return -9;
 	fsinfo_stale(v);
 	return 0;
 }
@@ -556,16 +602,8 @@ static int put_dir_slot(fat_vol *v, uint32_t pcluster, uint32_t proot_sec,
 				return wsec(v, lba, db);
 			}
 		}
-		if (pcluster == 0) return -2;             /* FAT16 fixed root cannot grow */
-		{
-			uint32_t last = pcluster, nx, nc; unsigned zi; uint8_t zb[512]; int k;
-			while ((nx = get_fat(v, last)) >= 2 && nx < v->total_clusters + 2u) last = nx;
-			nc = alloc_clus(v, last);
-			if (!nc) return -3;
-			for (k = 0; k < 512; k++) zb[k] = 0;
-			for (zi = 0; zi < v->sec_per_clus; zi++)
-				if (wsec(v, clus_lba(v, nc) + zi, zb) != 0) return -3;
-		}
+		if (it.failed || pcluster == 0) return -2;             /* FAT16 fixed root cannot grow */
+		if (!grow_directory(v, pcluster)) return -3;
 	}
 }
 
@@ -603,6 +641,7 @@ static int mkdir_in(fat_vol *v, uint32_t pcluster, uint32_t proot_sec,
 		wr16(rec + 26, (uint16_t)(c & 0xFFFF));
 		wr32(rec + 28, 0);                     /* dirs carry size 0 */
 	}
+	if (fatw_flush(v) != 0) return -3;
 	return put_dir_slot(v, pcluster, proot_sec, proot_left, rec);
 }
 
@@ -641,9 +680,11 @@ static int fat_wr_mkpath_i(fat_vol *v, const char *path)
 		child[ci] = 0;
 		while (*p == '/') p++;
 		if (n == 0) break;
-		/* missing -> create it; looked for twice, so a read that failed once does not
-		 * make a second folder of the same name */
-		if (fat_opendir(v, child, &d) != 0 && fat_opendir(v, child, &d) != 0) {
+		/* A failed read is not permission to create a second directory. */
+		int found = fat_opendir(v, child, &d);
+		if (found && found != -2) return -2;
+		if (found == -2) {
+			if (n >= 64) return -2;
 			char comp[64]; int k = 0;
 			uint32_t pcl, prs, prl, parent_first;
 			for (i = ci - n; i < ci; i++) comp[k++] = child[i];

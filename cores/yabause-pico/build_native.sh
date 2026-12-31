@@ -273,7 +273,7 @@ for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gb
              'emu/saturn/saturn_cart_path.c','emu/saturn/saturn_cart_path.h',
              'emu/gba/sd_fat.c','emu/gba/sd_fat.h','emu/gba/pico_systems.h',
              'emu/gba/pico_input.c','emu/gba/pico_input.h','emu/gba/pico_input_test.c','emu/gba/pico_input_test.sh',
-             'emu/gba/pico_igm.h','emu/gba/pico_clock.h','emu/gba/rom_archive.h','emu/gba/gba_sd_save.h',
+             'emu/gba/pico_igm.h','emu/gba/pico_i18n.h','emu/gba/pico_clock.h','emu/gba/rom_archive.h','emu/gba/gba_sd_save.h',
              'emu/gba/fat_wr.c','emu/gba/fat_wr.h','emu/gba/pico_fold.c','emu/gba/pico_fold.h','emu/gba/pico_libmem.h',
              'emu/gba/pico_current.c','emu/gba/gba_snes_menu.c',
              'tools/ayaneo/pico_current/saturn_art.py','tools/ayaneo/pico_current/build_pack.py',
