@@ -1,16 +1,32 @@
 # Übergabe: GammaOS Pico Extended KPA — Saturn Restore / Slots / Suspend
 
 Stand 31.12.2026 auf `work/glimmer-completion`. Der Software-Build gehört zu
-`23dc692ed648f9df4b47c42dd708752721ef6d4a`. Die nachfolgende Übergabe ändert
-nur Nachweise, Testplan und Paketwerkzeuge. Kein Merge nach `extended/lynx`,
+`23dc692ed648f9df4b47c42dd708752721ef6d4a`; dieser Abgleich betrifft nur
+Nachweise, Testplan und Paketwerkzeuge. Kein Merge nach `extended/lynx`,
 kein Force-Push, kein Flashen. Die fremde Datei
 `dev/lcm/H070D_18DM/h070d_18dm.c` bleibt unangetastet.
 
+**P6/P7 abgeschlossen (31.12.2026, REST-API-Abgleich):** Beide Runs sind
+`completed/success` — Extended KPA [#245](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393)
+(7 Jobs erfolgreich inkl. abschließendem Build-Job 164037902427, 1 übersprungener
+Gegenjob) und Neo Geo Geolith Port Probes [#172](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335428)
+(2 Jobs erfolgreich, 1 übersprungener Gegenjob). Das Testpaket aus den vier
+Originalartefakten desselben Laufs wurde zweimal unabhängig gebaut und ist
+byte-identisch: `GammaOS-Pico-KPA-23dc692-ALPHA.zip`, SHA256
+`9524753c46f199968abb7350e7c63948847707ddbfc3bf0b76a02791211ee618`,
+62.001.373 Bytes, 159 Dateien; `test_package.py` PASS (Archiv- und SD-Prüfung,
+nested Sums, sechs Ablehnungen, Nutzer-Spielstand erhalten). Lokal gesichert
+unter `C:\GB\GammaOS-PackageWork\delivered\GammaOS-Pico-KPA-23dc692-ALPHA.zip`
+(außerhalb des Repos). Windows-Anpassungen an den Paketwerkzeugen (PATHEXT-
+Suche für `gh`, UTF-8-Kette in `test_package.py`/`PRUEFEN.py`) ohne geschwächte
+Prüfungen. Echte KPA-Hardwaretests bleiben HARDWARE_PENDING.
+
 ## Aktueller Prüfstand
-- [Neo Geo](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335428) ist grün.
+- [Neo Geo](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335428) und
   [Extended KPA](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393)
-  hat sechs erfolgreiche Vorprüfungen einschließlich beider Saturn-Jobs.
-  Beim Abgleich lief der abschließende Build. Das ZIP ist noch nicht geliefert.
+  sind vollständig grün (9 erfolgreich ausgeführte Jobs; die übersprungenen
+  Gegenjobs deckt jeweils der andere Workflow ab). Das abschließende Testpaket
+  liegt lokal geprüft vor, siehe oben.
 - Bei Ordner-Lesefehlern und doppelten Einträgen verweigert die Software
   das Überschreiben des betroffenen Saturn-Slots. Neue FAT16/32-Tests decken
   auch verlorene Schreibbestätigungen und unterbrochenes Verzeichniswachstum ab.
@@ -68,12 +84,14 @@ ARM-Quellarchiv entsprachen dem lokalen Quellstand. Die Paketprüfung wies
 Die neue 32-Bit-Core-ID ist `12997892`. Die vorherige ID `ca29e15d`
 gehört zu `4fd3728`. Alte Stände und beide Generationen getrennt sichern.
 
-1. Zuerst den [KPA-Job](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164037902427)
-   prüfen. Bei einem Fehler den tatsächlichen Fehler anhand des Logs beheben.
-2. Nach Erfolg anhand von `delivery/final/README.md` die vier ZIPs desselben
-   Laufs prüfen, das Testpaket erzeugen, zweimal vergleichen und testen.
-3. Manifest, ZIP-Hash, Bericht und Übergabe erst nach erfolgreicher Prüfung
-   auf den ausgelieferten Stand setzen. Den Code-SHA vom Dokumentationscommit
-   unterscheiden. Kein automatischer Firmware-Eingriff.
+1. Erledigt: [KPA-Job](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164037902427)
+   erfolgreich; Artefakt `Extended-KPA-LYNX-PCE-PCECD-NEOGEO-ALPHA-UNTESTED`
+   (ID 18336099667, SHA256 `bfaec81a01cd2a75e9c77e1bbcf8388e452f9aeb108ef0d439608fae36ee6ade`).
+2. Erledigt: Die vier ZIPs desselben Laufs wurden geprüft, das Testpaket
+   zweimal gebaut (byte-identisch) und mit `test_package.py` getestet (PASS).
+3. Diese Dokumentation setzt Manifest, ZIP-Hash, Bericht und Übergabe auf den
+   tatsächlich geprüften Stand. Der Code-SHA `23dc692…` ist vom
+   Dokumentationscommit zu unterscheiden; das Testpaket wurde nur aus Artefakten
+   dieses Software-Commits gebaut. Kein automatischer Firmware-Eingriff.
 4. Echte Hardware, Spiele, Leistung, Audio, SD-Latenz und Watchdog bleiben
    HARDWARE_PENDING. Testplan in `docs/autonomous-completion/KPA_HARDWARE_TESTPLAN.md`.

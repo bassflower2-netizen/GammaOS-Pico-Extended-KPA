@@ -2,6 +2,7 @@
 """Exercise the published archive through an isolated temporary extraction."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,11 +17,14 @@ def run(root, status=0, card=False):
     args = [sys.executable, "-I", root / "PRUEFEN.py"]
     if card:
         args += ["--sd", root / "sdcard"]
-    result = subprocess.run(args, cwd=root.parent, capture_output=True, timeout=60)
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    result = subprocess.run(args, cwd=root.parent, capture_output=True, timeout=60, env=env)
     if result.returncode != status:
         raise ValueError(f"{result.returncode} != {status}: {result.stdout!r} {result.stderr!r}")
     if not status:
-        print(result.stdout.decode(errors="replace").strip())
+        # PRUEFEN.py now always writes UTF-8; print through the raw buffer
+        # so a cp1252 console cannot reject umlauts or replacement chars.
+        sys.stdout.buffer.write(result.stdout.decode("utf-8", errors="replace").strip().encode("utf-8", "replace") + b"\n")
 
 
 def test(path):

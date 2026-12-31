@@ -5,8 +5,13 @@
 Der aktuelle Entwicklungsstand verwendet SATCAP04 **Build 8**; LK-ABI v2
 enthält Measure/Restore. Vorherige Entwicklungsstände sind inkompatibel.
 Host und ARM/QEMU sind für `23dc692ed648f9df4b47c42dd708752721ef6d4a`
-bestanden. Die ARM-Image-ID lautet `12997892`. Die letzte KPA-Integration
-war beim Abgleich noch im Lauf. Die Tabelle trennt Software und Gerätetest.
+bestanden. Die ARM-Image-ID lautet `12997892`. Die abschließende
+KPA-Integration ist nachträglich erfolgreich geprüft:
+[Extended-Run 52979335393](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393)
+completed/success (Build-Job 164037902427, Artefakt-ID 18336099667).
+Das Testpaket aus den vier Originalartefakten dieses Laufs ist gebaut
+und getestet (SHA256 `9524753c…`, `test_package.py` PASS). Die Tabelle
+trennt Software und Gerätetest; physische Hardwaretests bleiben offen.
 
 | Bereich | Gespeicherter Zustand und Wiederaufbau | Prüfung und Grenze |
 |---|---|---|
@@ -18,7 +23,7 @@ war beim Abgleich noch im Lauf. Die Tabelle trennt Software und Gerätetest.
 | OVID v2 / OTIT v1 | VDP1-Front-/Rückpuffer, aktives Pixelformat, Flags, Halbbild, VDP2-Zeilen/Scroll/RGB565 und exakt vorbereitete sechs Titan-Layer, Back-/drei Line-Screens, Sprite-Window, aktuelle Geometrie und Blending. Pointerfreies kompaktes Format mit Grenzen. | 16->8-Bit VDP1 und 320×224->704×512 VDP2 Interlace exakt, Captures 10.341.440/10.884.160 B. Synthetischer Kapazitäts-Roundtrip mit sechs Voll-Layern plus 4 MiB Cartridge 15.389.760 B, unter 16 MiB; kein Nachweis aller echten Spielkombinationen. |
 | CRAM, WRAM und Dienste | Cartridge, Arbeitsspeicher, Backup, Padleitungen, RTC, Gastzeit mit Bruchteil, Rauschzustand. | Externe Uhr, Überlauf/Rücksprung, beide Pads, Backup ohne implizite Schreiboperation. |
 | ICRC / FAT-Slot-Envelope | CRC bis zum ICRC-Header; Private Staging, Preflight vor Mutation, später Fehler parkt. SATSLT02 mit Build-/Spiel-/Profilbindung, 2 Banken, Generation und Readback; CRC ist keine Authentifizierung. | Beschädigte Payload/CRC, resealed falsche IDNT, FAT-Zyklen/Kreuzlinks der Banken, Schreibfehler, Fallback; echte Produktions-ABI/Worker und FAT16/32, ohne neue Arena. |
-| Menü / Suspend | Slots 0–9 und davon getrennter Slot 10, verifizierter Suspend vor Abschlussmarker. Cold Profile aus bounded Header, vollständiges geprüftes Restore vor erstem Frame. | Gemeinsames Saturn-IGM und Fehlerpfade, beide Menu-Eintrittspunkte. Classic-Suspend-Karte ohne Screenshot; tatsächlicher KPA-Build/HW noch offen. |
+| Menü / Suspend | Slots 0–9 und davon getrennter Slot 10, verifizierter Suspend vor Abschlussmarker. Cold Profile aus bounded Header, vollständiges geprüftes Restore vor erstem Frame. | Gemeinsames Saturn-IGM und Fehlerpfade, beide Menu-Eintrittspunkte. KPA-Build erfolgreich (Classic/Current-Menü kompiliert, Run 52979335393); Gerätetest auf physischem KPA noch offen (HARDWARE_PENDING). |
 
 ## Historischer P1-Befund
 

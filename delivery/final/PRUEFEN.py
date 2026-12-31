@@ -9,6 +9,14 @@ import struct
 import sys
 import zlib
 
+# German output must not depend on the host console code page (cp1252
+# would corrupt umlauts and break downstream UTF-8 decoding).
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 ROOT = Path(__file__).resolve().parent
 ROMS = "gb gbc gba snes genesis sms gg sg nes lynx pce pcecd neo ps1 saturn".split()
 DIRS = ["roms/" + name for name in ROMS]

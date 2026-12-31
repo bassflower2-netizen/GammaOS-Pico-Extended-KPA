@@ -1,10 +1,20 @@
 # KPA-Testpaket für GammaOS Pico Extended
 
-**Vorbereitet, noch kein ausgeliefertes ZIP.** Der Softwarestand ist
+**Geliefert und geprüft (31.12.2026).** Der Softwarestand ist
 [`23dc692ed648f9df4b47c42dd708752721ef6d4a`](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/commit/23dc692ed648f9df4b47c42dd708752721ef6d4a).
-Beim Abgleich war der [letzte Firmware-Job](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164037902427)
-noch im Lauf. Die Dateien in diesem Ordner bereiten die private Lieferung vor.
-Der physische Gerätetest steht aus. Keine Installation oder Flash-Aktion.
+Der abschließende [Firmware-Job](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164037902427)
+(Artefakt-ID 18336099667) ist erfolgreich; beide Workflows sind
+`completed/success` (Extended-Run 52979335393, Geolith-Run 52979335428).
+Das Testpaket `GammaOS-Pico-KPA-23dc692-ALPHA.zip` wurde zweimal unabhängig
+gebaut und byte-identisch verglichen: SHA256
+`9524753c46f199968abb7350e7c63948847707ddbfc3bf0b76a02791211ee618`,
+62.001.373 Bytes, 159 Dateien; `test_package.py` PASS (Archiv-/SD-Prüfung,
+nested Sums, sechs Ablehnungen, Nutzer-Spielstand erhalten). Es liegt privat
+als Rückfallstand unter
+`C:\GB\GammaOS-PackageWork\delivered\GammaOS-Pico-KPA-23dc692-ALPHA.zip`
+(außerhalb des Repos); `SHA256SUMS` in diesem Ordner belegt den Hash.
+Der physische Gerätetest steht aus (HARDWARE_PENDING). Keine Installation
+oder Flash-Aktion.
 
 ## Paket fertigstellen und verifizieren
 
@@ -36,10 +46,15 @@ Textbestand. Das separate Firmware-Abbild bleibt außerhalb der SD-Vorlage.
 Die ZIPs enthalten keine Spiele oder Konsolen-BIOS.
 
 Nach bestandenem Test das ZIP aus dem Ausgabeverzeichnis privat übergeben.
-Die Prüfsumme, Paketgröße und Nachweise in
-`docs/autonomous-completion/DELIVERY_MANIFEST.json` und der Übergabe ergänzen.
+Die Prüfsumme, Paketgröße und Nachweise sind in
+`docs/autonomous-completion/DELIVERY_MANIFEST.json` und der Übergabe eingetragen.
 Im Git-Repository bleiben die Werkzeuge und Nachweise. Keine Release-Freigabe
 und kein Hochladen der Binärdateien in den öffentlichen Quellbaum.
+
+Windows-Anpassungen an den Paketwerkzeugen (Prüfungen unverändert):
+`collect.py` löst `gh` über `shutil.which()` auf (PATHEXT), `test_package.py`
+erzwingt UTF-8 für das Kind und druckt über `sys.stdout.buffer`,
+`PRUEFEN.py` reconfigurt stdout/stderr auf UTF-8.
 
 Die Anwenderanleitung `LIESMICH.txt` und die Vorlage `TESTPROTOKOLL.txt`
 erhalten beim Bau den tatsächlichen Software-SHA. `PRUEFEN.py` benötigt im

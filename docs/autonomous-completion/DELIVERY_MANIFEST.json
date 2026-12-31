@@ -3,15 +3,27 @@
   "source_sha": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
   "branch": "work/glimmer-completion",
   "target_device": "KONKR Pocket Advance (KPA)",
-  "status": "PENDING_FINAL_KPA_BUILD",
+  "status": "PACKAGE_BUILT_AND_TESTED",
   "hardware": "HARDWARE_PENDING",
-  "packages": [],
+  "packages": [
+    {
+      "name": "GammaOS-Pico-KPA-23dc692-ALPHA.zip",
+      "sha256": "9524753c46f199968abb7350e7c63948847707ddbfc3bf0b76a02791211ee618",
+      "bytes": 62001373,
+      "files": 159,
+      "empty_directory_leaves": 21,
+      "built_twice_byte_identical": true,
+      "test_package": "PASS: archive and SD verification, nested sums, six rejections, user save preserved",
+      "sha256sums_entry": "delivery/final/SHA256SUMS",
+      "local_delivery_path": "C:/GB/GammaOS-PackageWork/delivered/GammaOS-Pico-KPA-23dc692-ALPHA.zip"
+    }
+  ],
   "runs": [
     {
       "id": 52979335393,
       "url": "https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393",
       "head_sha": "23dc692ed648f9df4b47c42dd708752721ef6d4a",
-      "status": "in_progress",
+      "status": "success",
       "jobs": [
         {
           "id": 164034354983,
@@ -51,7 +63,7 @@
         {
           "id": 164037902427,
           "name": "build",
-          "status": "in_progress"
+          "status": "success"
         }
       ]
     },
@@ -97,6 +109,12 @@
       "id": 18335079608,
       "sha256": "515c2d98c6ab6cccf51dea221970e6a1d0361405040a921b6c263d9bfe524b3a",
       "bytes": 9728842
+    },
+    {
+      "name": "Extended-KPA-LYNX-PCE-PCECD-NEOGEO-ALPHA-UNTESTED",
+      "id": 18336099667,
+      "sha256": "bfaec81a01cd2a75e9c77e1bbcf8388e452f9aeb108ef0d439608fae36ee6ade",
+      "bytes": 48174423
     }
   ],
   "saturn": {
@@ -113,8 +131,8 @@
     "C": "FRONTEND_PASS_KPA_PENDING",
     "D": "FRONTEND_PASS_KPA_PENDING",
     "E": "IN_PROGRESS",
-    "F": "PENDING_KPA_BUILD",
-    "G": "PACKAGING_PREPARED",
-    "H": "PENDING_DELIVERY"
+    "F": "KPA_BUILD_VERIFIED",
+    "G": "PACKAGE_BUILT_AND_TESTED",
+    "H": "DELIVERED_LOCAL_HARDWARE_PENDING"
   }
 }

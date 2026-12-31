@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -12,8 +13,13 @@ from build_package import HERE, PREFIX, require, safe, sha, notices
 RUNS = (52979335393, 52979335428)
 
 
+# Resolve the GitHub CLI through PATHEXT: on Windows subprocess does not
+# search PATHEXT for a bare "gh" (a gh.bat launcher is otherwise invisible).
+GH = shutil.which("gh") or "gh"
+
+
 def get(root, path):
-    return subprocess.check_output(["gh", "api", f"repos/{root}/{path}"])
+    return subprocess.check_output([GH, "api", f"repos/{root}/{path}"])
 
 
 def collect(dest):
@@ -41,7 +47,7 @@ def collect(dest):
     for item in pins["files"]:
         path = dest / "notices" / safe(item["name"])
         path.parent.mkdir(parents=True, exist_ok=True)
-        args = ["gh", "api", "-H", "Accept: application/vnd.github.raw+json",
+        args = [GH, "api", "-H", "Accept: application/vnd.github.raw+json",
                 f"repos/{item['repository_full_name']}/contents/{item['path']}?ref={item['ref']}"]
         buf = subprocess.check_output(args)
         header = f"blob {len(buf)}\0".encode()

@@ -18,8 +18,13 @@ daher Baseline in dieser Arbeitslinie neu geprüft (s. o.).
 BASELINE_VALIDATED_SHA: `36e2d36474e2dd74046fb2d3b1054789a3dde7ce`
 Historisch grün (Baustein 1): `b7123cca7aefd4d03bf0a9e4499dac7229b2ac18`
 (P2-Baustein 1 + Testfix; Runs s. u.).
-LAST_FULLY_GREEN_SHA / VALIDATED_SOURCE_SHA (RC): noch NICHT_ERMITTELT
-(nach P2–P6-Implementierung mit vollständiger CI neu zu bestimmen).
+LAST_FULLY_GREEN_SHA / VALIDATED_SOURCE_SHA (RC):
+`23dc692ed648f9df4b47c42dd708752721ef6d4a` — beide Workflows
+`completed/success`: Extended KPA
+[52979335393](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393)
+(7 Jobs, inkl. Build-Job 164037902427) und Geolith Port Probes
+[52979335428](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335428)
+(2 Jobs). Die jeweils übersprungenen Gegenjobs liefen im anderen Workflow.
 
 ## P1 — Saturn-Zustand auditieren
 
@@ -206,7 +211,7 @@ Aktueller Quellstand `23dc692ed648f9df4b47c42dd708752721ef6d4a`
 | Saturn ARM Linux, QEMU, ABI v2, Replay und Pakettest | success | [Job 164034355445](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164034355445) |
 | PS1 Host, ARM, natives Overlay und Geolith-Engine | 4 × success | [Extended](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393) |
 | Geolith Host und ARM | 2 × success | [Geolith](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335428) |
-| Firmware, Menüpacks und komplettes SD-Artefakt | in_progress | [Job 164037902427](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164037902427) |
+| Firmware, Menüpacks und komplettes SD-Artefakt | success | [Job 164037902427](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164037902427) — Artefakt-ID 18336099667, SHA256 `bfaec81a01cd2a75e9c77e1bbcf8388e452f9aeb108ef0d439608fae36ee6ade` (48.174.423 Bytes) |
 
 Die beiden bedingten Gegenjobs liefen jeweils im anderen Workflow. Sie zählen
 als übersprungen. ARM erzielte bytegenau 15.389.760 Bytes im Titan-Maximaltest.
@@ -223,4 +228,21 @@ sowie `ASAN_OPTIONS=detect_leaks=0 bash emu/gba/pico_input_test.sh`.
 Die Breitenprüfung des deutschen Packs maß 423 Texte ohne Warnung.
 Der lokale Kartenprüfer akzeptierte synthetische Slots 0, 9 und Suspend,
 erkannte veränderte Kopf- und Nutzdaten sowie eine fremde Core-ID.
-Der Paketbau und der Endtest des neuen KPA-ZIPs stehen noch aus.
+**P7 abgeschlossen (31.12.2026, lokal):** Die vier Originalartefakte
+von Run 52979335393 wurden per REST-API/`gh`-Shim gesammelt und
+geprüft (KPA `bfaec81a…`, ARM `515c2d98…`, PS1 `fa2c8928…`, Neo Geo
+`01b0884c…`; volle Hashes in `DELIVERY_MANIFEST.json`). `build_package.py`
+baute das Testpaket zweimal unabhängig; beide ZIPs sind byte-identisch
+(`cmp`-Exit 0): `GammaOS-Pico-KPA-23dc692-ALPHA.zip`, SHA256
+`9524753c46f199968abb7350e7c63948847707ddbfc3bf0b76a02791211ee618`,
+62.001.373 Bytes, 159 Dateien, 21 Ordnerblätter. `test_package.py`
+PASS (Archiv- und SD-Prüfung, nested Sums, sechs Ablehnungen,
+Nutzer-Spielstand erhalten). `delivery/final/SHA256SUMS` erzeugt.
+Paket dauerhaft lokal unter
+`C:\GB\GammaOS-PackageWork\delivered\GammaOS-Pico-KPA-23dc692-ALPHA.zip`
+gesichert (außerhalb des Repos, Rückfallstand). Windows-Anpassungen
+der Paketwerkzeuge ohne geschwächte Prüfungen: `collect.py` nutzt
+`shutil.which("gh")` (PATHEXT), `test_package.py` erzwingt UTF-8 für
+das Kind und druckt über `sys.stdout.buffer`, `PRUEFEN.py` reconfigurt
+stdout/stderr auf UTF-8. Echte KPA-Hardwaretests bleiben
+HARDWARE_PENDING (`docs/autonomous-completion/KPA_HARDWARE_TESTPLAN.md`).

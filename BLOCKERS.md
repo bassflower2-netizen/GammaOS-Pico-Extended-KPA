@@ -1,9 +1,19 @@
 # Noch offene Nachweise
 
-- Beim Abgleich für `23dc692ed648f9df4b47c42dd708752721ef6d4a` lief der
-  [KPA-Integrationsjob](https://github.com/bassflower2-netizen/GammaOS-Pico-Extended-KPA/actions/runs/52979335393/job/164037902427).
-  Die Saturn-, PS1- und Neo-Geo-Vorprüfungen sind bestanden.
-- Für die Lieferung fehlen das fertig geprüfte KPA-Artefakt, der ZIP-Vergleich
-  und die abschließenden Hashes. Fortsetzung in `delivery/final/README.md`.
-- Physischer KPA, Spielekompatibilität und Leistung bleiben ungeprüft.
-  Kein Flashen. Die fremde Datei `dev/lcm/H070D_18DM/h070d_18dm.c` bleibt unberührt.
+Software-seitig abgeschlossen (31.12.2026, Softwarestand
+`23dc692ed648f9df4b47c42dd708752721ef6d4a`): Extended-Run 52979335393 und
+Geolith-Run 52979335428 sind `completed/success`; das Testpaket
+`GammaOS-Pico-KPA-23dc692-ALPHA.zip` (SHA256
+`9524753c46f199968abb7350e7c63948847707ddbfc3bf0b76a02791211ee618`) wurde
+zweimal byte-identisch gebaut und besteht `test_package.py`. Die früheren
+Blocker „KPA-Integrationsjob läuft“ und „fertiges KPA-Artefakt / ZIP-Hashes
+fehlen“ sind damit erledigt.
+
+Verbleibend, nur am physischen Zielgerät entscheidbar (HARDWARE_PENDING):
+
+- Start, Menüführung Classic/Current, Saturn-/PS1-/Neo-Geo-/PCE-Laufzeit,
+  Suspend/Resume und Spielstände auf dem KPA.
+- Spielekompatibilität, Leistung (FPS), Audio-/Video-Synchronisation,
+  SD-Latenz und Watchdog-Verhalten mit echten Medien.
+
+Kein Flashen. Die fremde Datei `dev/lcm/H070D_18DM/h070d_18dm.c` bleibt unberührt.
