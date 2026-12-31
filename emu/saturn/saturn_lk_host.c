@@ -67,10 +67,11 @@ static int save(void *context,const uint8_t *p,size_t n)
 {(void)context;return host.save?host.save(host.user_context,p,n):-1;}
 static void diagnostic(void *context,const struct saturn_diagnostic *message)
 {(void)context;if(host.diagnostic)host.diagnostic(host.user_context,message);}
+static int prepare_slots(void *context)
+{(void)context;mtk_wdt_restart();card_writer_flush();return card_writer_pending()?-1:0;}
 static int prepare(void *context)
 {
-    (void)context;mtk_wdt_restart();card_writer_flush();
-    if(card_writer_pending())return -1;
+    if(prepare_slots(context))return -1;
     return host.prepare?host.prepare(host.prepare_context):0;
 }
 static void finish(void *context)
@@ -106,7 +107,7 @@ static int begin(const struct saturn_session_request *selected,unsigned from_car
     host.ports=q.config.pad_ports;host.pads[0]=host.pads[1]=0;host.fault=host.paused=host.clock_ready=0;
     q.config.context=&host;q.config.video=video;q.config.audio=audio;q.config.monotonic_us=ticks;
     q.config.digital_input=input;q.config.save_backup=host.save?save:0;q.config.diagnostic=host.diagnostic?diagnostic:0;
-    q.prepare=prepare;q.prepare_context=&host;q.finish=finish;
+    q.prepare=prepare;q.prepare_slots=prepare_slots;q.prepare_context=&host;q.finish=finish;
     int rc=from_card?saturn_worker_begin_card(&q):saturn_worker_begin(&q);
     if(!rc) {
         host.old_aspect=g_genesis_aspect;host.old_filter=g_genesis_filter;host.old_ratio=g_genesis_aspect_x1000;
@@ -154,6 +155,30 @@ static int capture(void *out,size_t bytes,unsigned measure)
 }
 int saturn_lk_capture_size(void) {return capture(0,0,1);}
 int saturn_lk_capture(void *out,size_t bytes) {return capture(out,bytes,0);}
+static int checkpoint(unsigned restore)
+{
+    if(lock())return -2;
+    if(!host.prepared)return unlock(-1);
+    if(host.fault)return unlock(-3);
+    if(!host.paused)return unlock(-2);
+    int rc=restore?saturn_worker_rollback():saturn_worker_checkpoint();
+    if(rc==-3)host.fault=1;
+    return unlock(rc);
+}
+int saturn_lk_checkpoint(void) {return checkpoint(0);}
+int saturn_lk_rollback(void) {return checkpoint(1);}
+static int slot(unsigned index,unsigned load)
+{
+    if(lock())return -2;
+    if(!host.prepared)return unlock(-1);
+    if(host.fault)return unlock(-3);
+    if(!host.paused)return unlock(-2);
+    int rc=load?saturn_worker_load_slot(index):saturn_worker_save_slot(index);
+    if(rc==-3)host.fault=1;
+    return unlock(rc);
+}
+int saturn_lk_save_slot(unsigned index) {return slot(index,0);}
+int saturn_lk_load_slot(unsigned index) {return slot(index,1);}
 int saturn_lk_pause(uint32_t on)
 {
     if(lock())return -2;

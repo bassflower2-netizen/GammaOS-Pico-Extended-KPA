@@ -28,8 +28,20 @@ GUIDE = ("Saturn experimental software integration: select a game from both menu
          "Menu: pause/resume, retained BIOS reset, controls, backup save, brightness/volume, checked exit or explicit discard.\n"
          "A failed save/close stays in the game menu for retry or discard; memory is retained until successful close.\n"
          "Reset keeps dirty internal backup in RAM; failed reset parks frames for backup/exit recovery.\n"
-         "Manual/automatic savestates are still pending. Backup is not a full game state.\n"
+         "Ten manual slots (0-9) and a separate suspend state use two checked FAT16/32 banks per game in /states/saturn.\n"
+         "Exit and power-off save suspend before closing; the resume settings can reopen it. Hold B for a fresh launch.\n"
+         "Classic offers the separate suspend card, Current the Resume tab; the common in-game menu has all ten slots.\n"
+         "State files require this exact core build, BIOS, disc and launch options. Backup is not a full game state.\n"
          "Corresponding source and notices: /licences/yabause-pico. Hardware/performance untested.\n")
+
+STATE_GUIDE = ("Full Saturn save states, not the separate 64 KiB internal backup.\n"
+               "The menu manages slots 0-9 and one independent suspend point per game.\n"
+               "Two alternating files retain the newest and previous generation; do not rename a single bank.\n"
+               "Keep both files when making a backup. A new game path has a different slot identity.\n"
+               "States are same-build only: keep the exact core, BIOS, disc and launch options.\n"
+               "A state may occupy up to 16 MiB plus a small header; allow at least 353 MiB per game for all 22 banks.\n"
+               "Saving a replacement needs free space for another complete state before the old bank is freed.\n"
+               "Do not remove the SD card or power off during a write. No BIOS or game media is included.\n")
 
 
 def require(ok, message):
@@ -124,6 +136,7 @@ def check_source(data, upstream, copying):
              'pack_image.py', 'image.c', 'image_fat.c', 'lk_api.c'} <= sdk and port, 'incomplete port source')
     require({'emu/saturn/saturn_session.c', 'emu/saturn/saturn_session.h',
              'emu/saturn/saturn_kpa_owner.c', 'emu/saturn/saturn_kpa_owner.h',
+             'emu/saturn/saturn_state_file.c', 'emu/saturn/saturn_state_file.h', 'emu/gba/fat_wr.c', 'emu/gba/fat_wr.h',
              'emu/gba/emu_ownership.c', 'emu/gba/core_file.c', 'include/stdint.h'} <= seen,
             'incomplete platform session source')
     return port
@@ -155,7 +168,7 @@ def prepare_saturn(bundle):
     require(upstream == pinned, 'different upstream revision/inventory')
     copying = read(bundle / 'COPYING', 128 * 1024)
     port = check_source(source, upstream, copying)
-    descriptor.update(elf_sha256=sha(elf), api_version=1, path='/cores/saturn.img',
+    descriptor.update(elf_sha256=sha(elf), api_version=2, path='/cores/saturn.img',
                       source_sha256=sha(source), upstream_commit=upstream['commit'])
     notices = 'licences/yabause-pico/'
     files = {'cores/saturn.img': data,
@@ -163,7 +176,8 @@ def prepare_saturn(bundle):
              notices + SOURCE: source, notices + 'COPYING': copying,
              notices + 'PORT.md': port, notices + 'upstream.json': upstream_bytes,
              notices + 'flat-layout.json': layout_bytes,
-             'saves/saturn/README.txt': GUIDE.encode()}
+             'saves/saturn/README.txt': GUIDE.encode(),
+             'states/saturn/README.txt': STATE_GUIDE.encode()}
     # Paths are relative to the SD root, so sha256sum -c works from that root.
     files[notices + 'SHA256SUMS'] = ''.join(f'{sha(content)}  {name}\n' for name, content in
                                           sorted(files.items())).encode()

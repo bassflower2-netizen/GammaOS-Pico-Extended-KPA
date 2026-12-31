@@ -3,7 +3,7 @@
 #include "../gba/emu_stack.h"
 #include <kernel/event.h>
 #include <string.h>
-enum { BEGIN=1,FRAME,RETAINED,DIRTY,COPY,FLUSH,READ32,END,BEGIN_CARD,RESET,CAPTURE_SIZE,CAPTURE };
+enum { BEGIN=1,FRAME,RETAINED,DIRTY,COPY,FLUSH,READ32,END,BEGIN_CARD,RESET,CAPTURE_SIZE,CAPTURE,CHECKPOINT,ROLLBACK,SAVE_SLOT,LOAD_SLOT };
 static int starting(int command) {return command==BEGIN||command==BEGIN_CARD;}
 static struct {
     thread_t *thread;
@@ -30,7 +30,7 @@ static int launch_live(void)
         (const void *)(uintptr_t)q->config.video,(const void *)(uintptr_t)q->config.audio,
         (const void *)(uintptr_t)q->config.monotonic_us,(const void *)(uintptr_t)q->config.digital_input,
         (const void *)(uintptr_t)q->config.save_backup,(const void *)(uintptr_t)q->config.diagnostic,
-        (const void *)(uintptr_t)q->prepare,(const void *)(uintptr_t)q->volume->rd,
+        (const void *)(uintptr_t)q->prepare,(const void *)(uintptr_t)q->prepare_slots,(const void *)(uintptr_t)q->volume->rd,
         (const void *)(uintptr_t)q->volume->wr,(const void *)(uintptr_t)q->finish};
     for(unsigned i=0;i<sizeof p/sizeof p[0];i++)if(p[i]&&!outside(p[i],i==2?q->config.backup_bytes:1))return -1;
     for(uint32_t i=0;i<q->live_count;i++)if(!q->live[i].bytes||!outside(q->live[i].base,q->live[i].bytes))return -1;
@@ -55,6 +55,10 @@ static int run(void *context)
             case RESET:rc=saturn_session_reset();break;
             case CAPTURE_SIZE:rc=saturn_session_capture_size();break;
             case CAPTURE:rc=saturn_session_capture(worker.out,worker.bytes);break;
+            case CHECKPOINT:rc=saturn_session_checkpoint();break;
+            case ROLLBACK:rc=saturn_session_rollback();break;
+            case SAVE_SLOT:rc=saturn_session_save_slot(worker.argument);break;
+            case LOAD_SLOT:rc=saturn_session_load_slot(worker.argument);break;
             case FRAME:rc=saturn_session_frame();break;
             case RETAINED:rc=saturn_session_retained();break;
             case DIRTY:rc=saturn_session_backup_dirty();break;
@@ -125,6 +129,10 @@ int saturn_worker_retained(void) {return call(RETAINED,0,0,0,0);}
 int saturn_worker_reset(void) {return call(RESET,0,0,0,0);}
 int saturn_worker_capture_size(void) {return call(CAPTURE_SIZE,0,0,0,0);}
 int saturn_worker_capture(void *p,size_t n) {return call(CAPTURE,0,0,p,n);}
+int saturn_worker_checkpoint(void) {return call(CHECKPOINT,0,0,0,0);}
+int saturn_worker_rollback(void) {return call(ROLLBACK,0,0,0,0);}
+int saturn_worker_save_slot(unsigned slot) {return call(SAVE_SLOT,0,slot,0,0);}
+int saturn_worker_load_slot(unsigned slot) {return call(LOAD_SLOT,0,slot,0,0);}
 int saturn_worker_frame(void) {return call(FRAME,0,0,0,0);}
 int saturn_worker_backup_dirty(void) {return call(DIRTY,0,0,0,0);}
 int saturn_worker_backup_copy(void *p,size_t n) {return call(COPY,0,0,p,n);}

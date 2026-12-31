@@ -2,6 +2,8 @@
 #include "state_cd.h"
 #include "cs2.h"
 #include <string.h>
+extern void SaturnCs2CaptureSubcode(uint32_t out[2]);
+extern void SaturnCs2RestoreSubcode(const uint32_t in[2]);
 
 /* The pinned CD block updates the filter pointer without always updating
  * its register (e.g. READ FILE). Save the actual route independently. */
@@ -25,13 +27,17 @@ int saturn_cd_capture(void **target)
     uint8_t meta[]={c->workblock.cn,c->workblock.fn,c->workblock.sm,c->workblock.ci,
                     c->mpegmode.vidplaymode,c->mpegmode.dectimingmode,
                     c->mpegmode.outmode,c->mpegmode.slmode};
-    int start=MemStateWriteHeader(target,"OCD2",1);
+    int start=MemStateWriteHeader(target,"OCD2",2);
     MemStateWrite(fields,1,sizeof fields,target);
     MemStateWrite(routes,1,sizeof routes,target);
     MemStateWrite(meta,1,sizeof meta,target);
     MemStateWrite(c->transscodeq,1,sizeof c->transscodeq,target);
     MemStateWrite(c->transscoderw,1,sizeof c->transscoderw,target);
     MemStateWrite(c->workblock.data,1,sizeof c->workblock.data,target);
+    uint32_t subcode[2];SaturnCs2CaptureSubcode(subcode);
+    MemStateWrite(subcode,4,2,target);
+    uint32_t playtype=(uint32_t)c->playtype;
+    MemStateWrite(&playtype,4,1,target);
     return MemStateFinishHeader(target,start)==12+(int)SATURN_CD_AUX_BYTES?0:-1;
 }
 
@@ -62,15 +68,31 @@ int saturn_cd_check(const uint8_t *data,const struct saturn_state_envelope *env)
     const uint8_t *filters=part+stride*MAX_SELECTORS;
     for(unsigned i=0;i<6;i++)if(sel[i]!=255u && sel[i]>=MAX_SELECTORS)return -1;
     if(word(sel+18)>MAX_BLOCKS)return -1;
+    uint8_t seen[MAX_BLOCKS]={0};
+    unsigned allocated=0;
     for(unsigned i=0;i<MAX_SELECTORS;i++) {
         const uint8_t *row=part+i*stride;
         const uint8_t *f=filters+i*sizeof(filter_struct);
         unsigned yes=f[offsetof(filter_struct,condtrue)],no=f[offsetof(filter_struct,condfalse)];
         if((yes!=255 && yes>=MAX_SELECTORS) || (no!=255 && no>=MAX_SELECTORS) ||
            row[4+MAX_BLOCKS]>MAX_BLOCKS)return -1;
-        for(unsigned j=0;j<MAX_BLOCKS;j++)
-            if(row[4+j]!=255u && row[4+j]>=MAX_BLOCKS)return -1;
+        unsigned used=row[4+MAX_BLOCKS];
+        uint32_t total=0;
+        for(unsigned j=0;j<MAX_BLOCKS;j++) {
+            unsigned index=row[4+j];
+            if(j>=used) { if(index!=255u)return -1;continue; }
+            if(index>=MAX_BLOCKS || seen[index])return -1;
+            seen[index]=1;allocated++;
+            uint32_t len=word(blocks+index*sizeof(block_struct));
+            if(!sector_size(len))return -1;
+            total+=len;
+        }
+        uint32_t size=word(row);
+        if(size!=total && (used || size!=UINT32_MAX))return -1;
     }
+    if(word(sel+18)!=MAX_BLOCKS-allocated)return -1;
+    for(unsigned i=0;i<MAX_BLOCKS;i++)
+        if(!seen[i] && word(blocks+i*sizeof(block_struct))!=UINT32_MAX)return -1;
     const uint8_t *modes=p+prefix+8u+102u*4u+8u;
     if(!sector_size(word(modes)) || !sector_size(word(modes+4)))return -1;
     uint32_t info=word(modes+12),type=word(modes+16);
@@ -80,36 +102,24 @@ int saturn_cd_check(const uint8_t *data,const struct saturn_state_envelope *env)
         if(info>=sizeof spans/sizeof *spans || (cursor&1u) || cursor>=spans[info])return -1;
     }
     if(type==UINT32_MAX)return 0;
-    /* GET, GET+DELETE and PUT. GET+DELETE does not update the shadow
-     * partition number in the pin. The actual route is stored in OSYS. */
+    /* GET, GET+DELETE and PUT. The prepared core keeps the active
+     * partition's number in sync with its live pointer. */
     unsigned route=env->system[SYS_CD_PARTITION];
     if((type!=0u && type!=2u && type!=3u) || route>=MAX_SELECTORS ||
-       (type!=2u && route!=sel[5]))return -1;
+       route!=sel[5])return -1;
     const uint8_t *row=part+route*stride;
     uint32_t offset=word(sel+6),current=word(sel+10);
     unsigned first=half(sel+14),count=half(sel+16),available=row[4+MAX_BLOCKS];
-    /* An active transfer always has at least one sector left: the
-     * read/write paths index block[current] unconditionally, so
-     * current==count would run past the request. PUT starts at
-     * sector 0 by definition (Cs2PutSectorData sets sectpos=0) and
-     * allocates exactly psdsectnum blocks before the transfer starts,
-     * so a genuine PUT capture always has available==count. */
-    if(count==0u || current>=count || first>available ||
-       count>available-first || (offset&3u) ||
-       (type==3u && (first!=0u || count!=available)))return -1; /* CDB_DATATRANSTYPE_PUTSECTOR */
-    uint8_t seen[MAX_BLOCKS]={0};
-    for(unsigned j=0;j<available;j++) {
-        unsigned index=row[4+j];
-        if(index>=MAX_BLOCKS || seen[index])return -1;
-        seen[index]=1;
-    }
+    /* The final word leaves a legal terminal cursor (current==count,
+     * offset==0) until the guest ends the transfer or performs the extra
+     * GET+DELETE read. PUT appends its new sectors, so first need not be 0. */
+    if(!count || current>count || first>available ||
+       count>available-first || (offset&3u) || (current==count && offset))return -1;
     const uint32_t putsize=word(modes+4);
     for(unsigned j=0;j<count;j++) {
-        /* Cs2ReadLong and Cs2RapidCopyT1/T2 use a zero-based data
-         * cursor (block[datanumsecttrans]); GET+DELETE additionally
-         * frees [first,first+count), already bounded above. PUT blocks
-         * are allocated with putsectsize by Cs2AllocateBlock. */
-        unsigned index=row[4+j];
+        /* All prepared CPU and DMA paths index first+current.
+         * GET+DELETE frees exactly this request; PUT blocks use putsize. */
+        unsigned index=row[4+first+j];
         uint32_t len=word(blocks+index*sizeof(block_struct));
         if(!sector_size(len) || (type==3u && len!=putsize) ||
            (j==current && offset>=len))return -1;
@@ -135,7 +145,9 @@ void saturn_cd_apply(const uint8_t *data,const struct saturn_state_envelope *env
     c->mpegmode.outmode=p[6];c->mpegmode.slmode=p[7];p+=8;
     memcpy(c->transscodeq,p,sizeof c->transscodeq);p+=sizeof c->transscodeq;
     memcpy(c->transscoderw,p,sizeof c->transscoderw);p+=sizeof c->transscoderw;
-    memcpy(c->workblock.data,p,sizeof c->workblock.data);
+    memcpy(c->workblock.data,p,sizeof c->workblock.data);p+=sizeof c->workblock.data;
+    const uint32_t subcode[]={word(p),word(p+4)};SaturnCs2RestoreSubcode(subcode);
+    c->playtype=(int)word(p+8);
     c->_periodiccycles=env->system[SYS_CD_CYCLES];
     unsigned partition=env->system[SYS_CD_PARTITION];
     c->datatranspartition=partition==255u?NULL:&c->partition[partition];

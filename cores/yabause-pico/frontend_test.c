@@ -7,7 +7,8 @@ static unsigned running,held,paused,frames,begins,ends,discards,close_fail,force
 static unsigned polls,release_key,tick=0xffff0000u,backup_choice;
 static uint8_t bytes[65536];
 static struct saturn_session_request selected;
-static unsigned resets,reset_failure;
+static unsigned resets,reset_failure,saved_slots,loaded_slots,slots_done;
+static unsigned want_resume,suspend_saves,suspend_loads,fail_suspend,fail_resume,marked,peek_missing;
 static unsigned rd(void *ctx,uint32_t lba,uint32_t n,void *out)
 {(void)ctx;assert(!fseek(disk,(long)lba*512,SEEK_SET));return (unsigned)fread(out,512,n,disk);}
 static unsigned wr(void *ctx,uint32_t lba,uint32_t n,const void *in)
@@ -37,6 +38,15 @@ void ayaneo_gbc_audio_set_volume(int v) {assert(v>=0&&v<=100);}
 void ayaneo_menu_settings_persist(void) {}
 void ayaneo_settings_persist_flush(void) {}
 void ayaneo_resume_clear(void) {}
+void ayaneo_resume_mark(const char *name) {assert(!held&&game.power&&game.suspend_saved&&!strcmp(name,"Own"));++marked;}
+int gba_launch_state(char *ext) {memcpy(ext,"sus",4);return (int)want_resume;}
+uint64_t saturn_slot_game_key(const char *path) {assert(fat_name_eq(path,"/roms/saturn/Own.cue"));return 123;}
+int saturn_slot_resume_peek(fat_vol *v,uint64_t key,unsigned candidate,struct saturn_slot_profile *profile)
+{
+    assert(v&&key==123&&candidate<2&&!held);
+    if(candidate||peek_missing)return -5;
+    *profile=(struct saturn_slot_profile){.bios="/bios/Own.bin",.pal=1,.cart_ram_mib=4,.backup=1};return 0;
+}
 void ayaneo_fps_tick(void) {}
 long long pico_clock_utc(void) {return 1797076800LL;}
 int ayaneo_power_hold(int menu,int enabled) {(void)menu;assert(enabled);return power&&frames>=1&&!game.power;}
@@ -70,11 +80,23 @@ unsigned pico_input_raw(void)
         return 1u<<PB_A;
     }
     if(!game.menu)return frames<2?0:1u<<PB_MENU;
+    if(game.states) {
+        if(saved_slots==1023u&&loaded_slots==1023u){slots_done=1;return 1u<<PB_B;}
+        unsigned bit=1u<<game.slot;
+        if(!saved_slots&&!loaded_slots&&game.slot==0&&game.row==0)return 1u<<PB_LEFT; /* wrap 0 to 9 */
+        if((saved_slots&bit)&&(loaded_slots&bit)) {
+            if(game.row)return 1u<<PB_DOWN;
+            return 1u<<PB_RIGHT; /* wrap 9 to 0, then 1..8 */
+        }
+        unsigned target=(saved_slots&bit)?2u:1u;
+        if(game.row!=target)return 1u<<PB_DOWN;
+        return 1u<<PB_A;
+    }
     if(game.controls) {
         if(game.row==0)return 1u<<PB_DOWN;
         return control_changes?1u<<PB_B:1u<<PB_A;
     }
-    unsigned target=choice==7&&!resets?7u:choice==2&&!controls?2u:close_fail||force_failure||backup_choice==0?6u:5u;
+    unsigned target=choice==8&&!slots_done?8u:choice==7&&!resets?7u:choice==2&&!controls?2u:close_fail||force_failure||backup_choice==0?6u:5u;
     if(game.row!=target)return 1u<<PB_DOWN;
     return 1u<<PB_A;
 }
@@ -85,11 +107,23 @@ int saturn_lk_begin_card(const struct saturn_session_request *q)
     assert(fat_name_eq(q->bios_path,"/bios/Own.bin")&&fat_name_eq(q->media_path,"/roms/saturn/Own.cue"));
     if(backup_choice==1)assert(q->config.backup_bytes==65536&&!memcmp(q->config.backup_ram,bytes,65536));
     else assert(!q->config.backup_ram&&!q->config.backup_bytes);
-    assert((q->config.save_backup!=0)==(backup_choice!=0));selected=*q;held=1;++begins;return force_failure?-3:0;
+    assert((q->config.save_backup!=0)==(backup_choice!=0));selected=*q;held=1;paused=0;++begins;return force_failure?-3:0;
 }
 int saturn_lk_retained(void) {return (int)held;}
 int saturn_lk_pause(uint32_t value) {assert(held&&value<2);paused=value;return 0;}
 int saturn_lk_reset(void) {assert(held&&paused);++resets;return reset_failure?-3:0;}
+int saturn_lk_save_slot(unsigned slot)
+{
+    assert(held&&paused);
+    if(slot==SATURN_SLOT_SUSPEND){++suspend_saves;if(fail_suspend){fail_suspend=0;return -5;}return 0;}
+    assert(slot<10&&game.states);saved_slots|=1u<<slot;return slot==4?-5:0;
+}
+int saturn_lk_load_slot(unsigned slot)
+{
+    assert(held&&paused);
+    if(slot==SATURN_SLOT_SUSPEND){++suspend_loads;if(fail_resume){fail_resume=0;return -1;}return 0;}
+    assert(slot<10&&game.states);loaded_slots|=1u<<slot;return slot==5?-1:0;
+}
 int saturn_lk_frame(uint16_t a,uint16_t b)
 {assert(held&&!paused&&!b&&a==(SATURN_PAD_A|SATURN_PAD_C|SATURN_PAD_Z|SATURN_PAD_L|SATURN_PAD_START));++frames;return 0;}
 int saturn_lk_backup_flush(void) {assert(held);return selected.config.save_backup?selected.config.save_backup(selected.config.context,bytes,sizeof bytes):-1;}
@@ -112,15 +146,21 @@ int main(int argc,char **argv)
     gba_rom_entry rom={.name="Own",.type=GBA_CONSOLE_SATURN,.first_clus=media.first_clus,.size=media.size};
     for(unsigned i=0;i<sizeof bytes;i++)bytes[i]=(uint8_t)(i*17u+37u);
     assert(pads(0xffff)==SATURN_PAD_ALL);
+    peek_missing=1;assert(!saturn_sd_resume_available(&v,&rom));peek_missing=0;
+    assert(saturn_sd_resume_available(&v,&rom)&&!begins&&!held);
+    gba_rom_entry wrong=rom;wrong.type=GBA_CONSOLE_PS1;assert(!saturn_sd_resume_available(&v,&wrong));
     cancel=1;saturn_sd_session(&v,&rom);assert(!begins&&!held);cancel=0;polls=release_key=0;
-    for(unsigned scenario=0;scenario<7;scenario++) {
-        choice=scenario>=5?7u:scenario==1?1u:scenario==2?2u:0;backup_choice=scenario==4?0u:scenario==3?1u:2u;
-        reset_failure=scenario==6;resets=0;force_failure=scenario==4;power=scenario==3;frames=paused=polls=release_key=close_fail=controls=control_changes=0;
-        unsigned before=begins;saturn_sd_session(&v,&rom);assert(begins==before+1&&!held&&!running&&!requested);
-        assert(fat_name_eq(game.backup_name,"Own.bkr"));if(scenario==1)assert(close_fail&&discards);if(scenario==2)assert(controls&&control_changes);if(scenario==3)assert(powered);if(scenario>=5)assert(resets==1);if(scenario==6)assert(game.fault&&frames==2);
+    for(unsigned scenario=0;scenario<11;scenario++) {
+        choice=scenario==7?8u:scenario==5||scenario==6?7u:scenario==1?1u:scenario==2?2u:0;backup_choice=scenario==4?0u:scenario==3?1u:2u;
+        reset_failure=scenario==6;resets=saved_slots=loaded_slots=slots_done=0;force_failure=scenario==4;power=scenario==3||scenario==8;want_resume=scenario>=9;fail_suspend=scenario==8;fail_resume=scenario==10;
+        suspend_saves=suspend_loads=0;frames=paused=polls=release_key=close_fail=controls=control_changes=0;
+        unsigned before=begins;saturn_sd_session(&v,&rom);assert(begins==before+(scenario==10?2u:1u)&&!held&&!running&&!requested);
+        assert(fat_name_eq(game.backup_name,"Own.bkr"));if(scenario==1)assert(close_fail&&discards);if(scenario==2)assert(controls&&control_changes);if(scenario==3)assert(powered);if(scenario==5||scenario==6)assert(resets==1);if(scenario==7)assert(saved_slots==1023u&&loaded_slots==1023u&&slots_done&&!game.fault);if(scenario==6)assert(game.fault&&frames==2);
+        if(scenario==8)assert(suspend_saves==2&&marked==2&&powered==2);
+        if(scenario>=9)assert(suspend_loads==1);
     }
     assert(!errors&&ends>=begins);fat_file saved;assert(!fat_open(&v,"/saves/saturn/Own.bkr",&saved)&&saved.size==65536);
     uint8_t copy[65536];assert(fat_read(&saved,0,copy,sizeof copy)==sizeof copy&&!memcmp(copy,bytes,sizeof copy));
     assert(!fat_open(&v,"/roms/saturn/Own.cue",&media)&&media.size==sizeof cue);char check[sizeof cue];assert(fat_read(&media,0,check,sizeof check)==sizeof check&&!memcmp(check,cue,sizeof cue));
-    fclose(disk);puts("Saturn real FAT frontend lifecycle passed: explicit BIOS/PAL/cart/backup, mapped pads, timer wrap, pause/controls, retained reset/failure parking, saved-backup readback, dirty close/discard, failed start, power cleanup and media preservation");return 0;
+    fclose(disk);puts("Saturn real FAT frontend lifecycle passed: explicit BIOS/PAL/cart/backup, mapped pads, timer wrap, pause/controls, all ten slots with wrap and failure handling, suspend retry and automatic/fallback startup, retained reset/failure parking, saved-backup readback, dirty close/discard, failed start, power cleanup and media preservation");return 0;
 }

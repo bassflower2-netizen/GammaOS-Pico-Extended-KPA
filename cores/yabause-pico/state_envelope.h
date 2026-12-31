@@ -11,24 +11,29 @@
  *
  * Upstream component payloads are opaque here: their header versions are
  * checked, but payload contents stay with the pinned core's LoadState.
- * Owned chunks (IDNT/CRAM/ORTC/OTIM/ONOI/OPAD/OSYS/OVID/OAUD/OM68/OCD2/ODSP/WRAM/ICRC) are checked here,
+ * Owned chunks (IDNT/CRAM/ORTC/OTIM/ONOI/OPAD/OSYS/OVID/OTIT/OAUD/OM68/OCD2/ODSP/WRAM/ICRC) are checked here,
  * with exact video layout and live bindings checked in the engine. SATCAP03
  * captures are rejected: they predate the identity binding.
  *
  * Build-identity constant written by the capture's IDNT chunk. The
  * validator only requires it to be nonzero; import-time comparison against
  * the running build is a later restore phase. */
-#define SATURN_STATE_BUILD_ID 7u
+#define SATURN_STATE_BUILD_ID 8u
 /* OVID v2 carries the retained RGB565 field as well as both VDP1 banks.
  * The pinned display allocation is 704 x 512 regardless of current mode. */
 #define SATURN_DISPLAY_BYTES (704u*512u*2u)
 #define SATURN_VIDEO_MIN_BYTES (20u+0x80000u+SATURN_DISPLAY_BYTES)
+/* OTIT v1: mode, blend and six-bit layer mask; fixed backdrop, line
+ * screens and sprite window; one five-byte pixel array per marked layer. */
+#define SATURN_TITAN_FIXED_BYTES (12u+704u*512u/32u*4u+3u*512u*4u+704u*512u/8u)
+#define SATURN_TITAN_LAYER_MAX_BYTES (704u*256u*5u)
+#define SATURN_TITAN_MAX_BYTES (SATURN_TITAN_FIXED_BYTES+6u*SATURN_TITAN_LAYER_MAX_BYTES)
 /* ODSP v1: SCSP DSP coefficient, address and microprogram banks.
  * These are independent of SCU's DSP and of the SCSP register shadow. */
 #define SATURN_DSP_BANK_BYTES (64u*2u+32u*2u+128u*8u)
-/* OCD2 v1: seven words, five routes, eight metadata bytes, Q/RW subcodes
- * and a full working sector with subchannel data. */
-#define SATURN_CD_AUX_BYTES (28u+5u+8u+10u+24u+2448u)
+/* OCD2 v2: seven words, five routes, eight metadata bytes, Q/RW subcodes,
+ * a full working sector, then the R-W subcode's last FAD, group index and play type. */
+#define SATURN_CD_AUX_BYTES (28u+5u+8u+10u+24u+2448u+12u)
 #define SATURN_MUSASHI_WORDS 12u
 #define SATURN_STATE_CORE_CHUNKS 9u
 /* OSYS v2 contains only 32-bit words. Store the transfer partition
@@ -55,7 +60,7 @@ struct saturn_state_envelope {
     unsigned media_present, bios_present;
     uint64_t noise_seed, media_fingerprint;
     struct saturn_core_chunk core[SATURN_STATE_CORE_CHUNKS];
-    struct saturn_core_chunk video,audio;
+    struct saturn_core_chunk video,titan,audio;
     uint32_t musashi[SATURN_MUSASHI_WORDS];
     uint32_t system[SATURN_SYSTEM_WORDS];
     size_t cd_offset,dsp_offset;

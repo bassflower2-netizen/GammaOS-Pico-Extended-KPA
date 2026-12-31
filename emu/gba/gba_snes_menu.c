@@ -25,6 +25,7 @@
 #ifdef KONKR_KPA
 #include "../neo/geo_state_menu.h"
 #include "../neo/geo_options.h"
+#include "../saturn/saturn_sd_run.h"
 #endif
 #include "pico_fold.h"              /* names in the themes' ASCII fonts */
 #include "pico_names.h"             /* names in any script: the card's names pack */
@@ -591,6 +592,10 @@ static int theme_id(const char *id, const char *pfx, int *nn, const char **name)
  * extension: "sus" the suspend point, "st0".."st2" a save slot. 1 carry on, 0 start fresh. */
 static int s_launch_resumes;
 static char s_launch_ext[4];   /* the card picked in the Suspend Point List, "" none */
+#ifdef KONKR_KPA
+/* Current's explicit Saturn Resume selection must override Resume on Open. */
+void gba_launch_saturn_suspend(void) { s_launch_resumes = 1; s_launch_ext[0] = 0; }
+#endif
 int gba_launch_state(char *ext)
 {
 	extern int ayaneo_get_resume_on_open(void);
@@ -1418,10 +1423,19 @@ static void classic_points(snes_menu *m, int vi)
 #endif
 	int k;
 	if (vi < 0 || vi >= s_vn || !v || !s_pt_roms) return;
-	if (!s_boxart_mapped) return;	/* their memory is not there: the cards show no pictures */
 	r = &s_pt_roms[s_vmap[vi]];
-	/* PS1 capsules expire on close; they are not card suspend files. */
-	if (r->type == GBA_CONSOLE_PS1 || r->type == GBA_CONSOLE_SATURN) { memset(m->point, 0, sizeof m->point); return; }
+#ifdef KONKR_KPA
+    if (r->type == GBA_CONSOLE_SATURN) {
+        /* Only the independent suspend record appears on the Classic
+         * home card. All ten manual slots remain in the common Saturn IGM. */
+        memset(m->point, 0, sizeof m->point);
+        if (saturn_sd_resume_available(v, r)) m->point[0].used = 1;
+        return;
+    }
+#endif
+    if (!s_boxart_mapped) return; /* their memory is not there: the cards show no pictures */
+    /* PS1 capsules expire on close; they are not card suspend files. */
+    if (r->type == GBA_CONSOLE_PS1 || r->type == GBA_CONSOLE_SATURN) { memset(m->point, 0, sizeof m->point); return; }
 	dir = gba_state_dir_of(r->type);
 	state_base = r->name;
 #ifdef KONKR_KPA

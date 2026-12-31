@@ -26,7 +26,7 @@ static int sync_image(void *context,void *base,size_t bytes)
     __builtin___clear_cache(base,(char *)base+bytes);
     if(d->mode>=2) {
         const struct saturn_lk_api *(*getter)(uint32_t,uint32_t)=(const struct saturn_lk_api *(*)(uint32_t,uint32_t))((uintptr_t)base+d->entry);
-        struct saturn_lk_api *api=(void *)getter(1,sizeof *api);assert(api);
+        struct saturn_lk_api *api=(void *)getter(SATURN_LK_VERSION,sizeof *api);assert(api);
         api->frame=d->mode==2?0:(int (*)(void))(uintptr_t)1;
     }
     return 0;

@@ -2385,7 +2385,15 @@ int pico_current_run(const gba_rom_entry *roms, int nrom, int start_sel, int do_
 				else if (S.tab == TAB_RESUME) {
 					if (up && S.res_sel > 0) S.res_sel--;
 					if (dn && S.res_sel < S.nrec - 1) S.res_sel++;
-					if ((ea || est) && S.nrec) rom = launch_check(S.rec[S.res_sel]);
+					if ((ea || est) && S.nrec) {
+                        rom = launch_check(S.rec[S.res_sel]);
+#ifdef KONKR_KPA
+                        if (rom >= 0 && s_roms[rom].type == GBA_CONSOLE_SATURN) {
+                            extern void gba_launch_saturn_suspend(void);
+                            gba_launch_saturn_suspend();
+                        }
+#endif
+                    }
 #if PICO_LINK
 					else if (ex && S.nrec) {	/* Link for this game, as from the library */
 						lui_open_home_game(s_roms, s_nrom, S.rec[S.res_sel]);

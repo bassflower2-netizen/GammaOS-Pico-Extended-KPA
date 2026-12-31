@@ -237,6 +237,10 @@ timeout 120 "${runner[@]}" "$out/saturn-cd-test"
   cores/yabause-pico/lk_api_test.c \
   -L"$out" -l:yabause-native-NOT-FOR-FLASHING.so '-Wl,-rpath,$ORIGIN' "${supportlibs[@]}" -o "$out/saturn-lk-api-test"
 timeout 60 "${runner[@]}" "$out/saturn-lk-api-test"
+"$compiler" "${flags[@]}" -DFAT_WR_LINUX_TEST -pthread -fsanitize=undefined \
+  cores/yabause-pico/state_file_test.c emu/saturn/saturn_state_file.c \
+  emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c "${supportlibs[@]}" -o "$out/saturn-state-file-test"
+timeout 120 "${runner[@]}" "$out/saturn-state-file-test"
 bash cores/yabause-pico/build_production.sh "$source_dir" "$out/production" "$mode"
 # Deliver corresponding source and notices with the native inventory. Upstream
 # yabauseut disc/boot binaries are not engine dependencies and are not packaged.
@@ -263,6 +267,7 @@ for name in ['emu/gba/fat_ro.c','emu/gba/fat_ro.h','emu/gba/fat_exfat.c','emu/gb
              'emu/gba/core_file.c','emu/gba/core_file.h','emu/gba/emu_ownership.c','emu/gba/emu_ownership.h',
              'emu/ayaneo_rewind.h','emu/pico.mk','emu/saturn/saturn_kpa_owner.c','emu/saturn/saturn_kpa_owner.h',
              'emu/saturn/saturn_session.c','emu/saturn/saturn_session.h',
+             'emu/saturn/saturn_state_file.c','emu/saturn/saturn_state_file.h',
              'emu/saturn/saturn_lk_host.c','emu/saturn/saturn_lk_host.h','emu/gba/card_writer.h',
              'emu/saturn/saturn_sd_run.c','emu/saturn/saturn_sd_run.h',
              'emu/saturn/saturn_cart_path.c','emu/saturn/saturn_cart_path.h',

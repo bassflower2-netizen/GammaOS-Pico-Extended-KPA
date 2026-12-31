@@ -13,7 +13,7 @@
  * At most eight combined adapter/caller live spans fit; no implicit persistence.
  * This adapter retains no framebuffer pointer. The existing renderer's borrowed
  * picture is forgotten by resizer restore before the session releases memory.
- * Menu repaint/snapshots and full save/load are not provided here.
+ * Menu repaint is owned by the caller; full slots use only owner-private staging.
  * Explicit reset is dispatched only while paused and keeps the lease. */
 int saturn_lk_begin(const struct saturn_session_request *);
 /* Menu-facing variant: packaged card descriptor selects CRC under admission.
@@ -23,10 +23,17 @@ int saturn_lk_frame(uint16_t,uint16_t);
 int saturn_lk_pause(uint32_t);
 /* Paused owned session only. Reset keeps the memory lease and remains paused. */
 int saturn_lk_reset(void);
-/* Capture-only bring-up, never a full save slot or an import. Requires a
+/* Diagnostic capture export, never a caller-controlled import. Requires a
  * healthy paused session; remains paused and retains common admission. */
 int saturn_lk_capture_size(void);
 int saturn_lk_capture(void *,size_t);
+/* Internal paused-only staged checkpoint/rollback; no caller bytes accepted.
+ * Both commands retain the lease and stay paused. */
+int saturn_lk_checkpoint(void);
+int saturn_lk_rollback(void);
+/* Paused application-owned slots; 0..9 manual, 10 suspend. */
+int saturn_lk_save_slot(unsigned);
+int saturn_lk_load_slot(unsigned);
 int saturn_lk_retained(void);
 int saturn_lk_backup_dirty(void);
 int saturn_lk_backup_copy(void *,size_t);

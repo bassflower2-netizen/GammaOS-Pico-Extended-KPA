@@ -2,6 +2,7 @@
 #include "state_envelope.h"
 #include "state_crc.h"
 #include "rtc.h"
+#include "lk_api.h"
 
 #define SATURN_STATE_HEADER_BYTES 16u
 #define SATURN_STATE_CHUNK_HEADER_BYTES 12u
@@ -44,8 +45,8 @@ static const struct expected_chunk sequence[] = {
     {{"IDNT"}, 1u, 1},
     {{"CART"}, 1u, 0},
     {{"CS2 "}, 2u, 0},
-    {{"MSH2"}, 1u, 0},
-    {{"SSH2"}, 1u, 0},
+    {{"MSH2"}, 2u, 0},
+    {{"SSH2"}, 2u, 0},
     {{"SCSP"}, 2u, 0},
     {{"SCU "}, 1u, 0},
     {{"SMPC"}, 3u, 0},
@@ -58,9 +59,10 @@ static const struct expected_chunk sequence[] = {
     {{"OPAD"}, 1u, 1},
     {{"OSYS"}, 2u, 1},
     {{"OVID"}, 2u, 1},
+    {{"OTIT"}, 1u, 1},
     {{"OAUD"}, 1u, 1},
     {{"OM68"}, 1u, 1},
-    {{"OCD2"}, 1u, 1},
+    {{"OCD2"}, 2u, 1},
     {{"ODSP"}, 1u, 1},
     {{"WRAM"}, 1u, 1},
     {{"ICRC"}, 1u, 1},
@@ -170,7 +172,7 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
     size_t pos;
     unsigned idx;
 
-    if(!data) return SATURN_ENVELOPE_ARGUMENT;
+    if(!data || size>SATURN_LK_CAPTURE_MAX || size>UINTPTR_MAX-(uintptr_t)data) return SATURN_ENVELOPE_ARGUMENT;
     if(size < SATURN_STATE_HEADER_BYTES) return SATURN_ENVELOPE_TRUNCATED;
     if(!magic_is(data)) return SATURN_ENVELOPE_HEADER;
     if(rd32(data + 8) != 4u) return SATURN_ENVELOPE_HEADER;
@@ -233,6 +235,23 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
                 for(unsigned j=0;j<4;j++)if(rd32(payload+4u*j)>1u)
                     return SATURN_ENVELOPE_OWNED;
                 tmp.video=(struct saturn_core_chunk){(size_t)(payload-data),version,chunk_size};
+            } else if(name_is(data + pos, "OTIT")) {
+                if(chunk_size<SATURN_TITAN_FIXED_BYTES || chunk_size>SATURN_TITAN_MAX_BYTES)
+                    return SATURN_ENVELOPE_OWNED;
+                uint32_t mode=rd32(payload),blend=rd32(payload+4),mask=rd32(payload+8);
+                if((mode&~0xf3u) || (mode&0x30u)==0x30u ||
+                   ((mode&0xc0u)!=0 && (mode&0xc0u)!=0xc0u) || blend>3u || mask>63u)
+                    return SATURN_ENVELOPE_OWNED;
+                static const unsigned widths[]={320u,352u,640u,704u};
+                unsigned layers=0;
+                for(unsigned j=0;j<6;j++)layers+=(mask>>j)&1u;
+                unsigned pixels=widths[mode&3u]*(224u+16u*((mode>>4)&3u));
+                if(chunk_size!=SATURN_TITAN_FIXED_BYTES+layers*pixels*5u)
+                    return SATURN_ENVELOPE_OWNED;
+                /* Two shadow bits encode none/normal/MSB only. */
+                for(size_t j=SATURN_TITAN_FIXED_BYTES+4u;j<chunk_size;j+=5u)
+                    if(((payload[j]>>5)&3u)==3u)return SATURN_ENVELOPE_OWNED;
+                tmp.titan=(struct saturn_core_chunk){(size_t)(payload-data),version,chunk_size};
             } else if(name_is(data + pos, "OAUD")) {
                 if(chunk_size<12u)return SATURN_ENVELOPE_OWNED;
                 uint32_t cd=rd32(payload+4),pending=rd32(payload+8);
@@ -253,7 +272,8 @@ int saturn_state_envelope_validate(const uint8_t *data, size_t size,
             } else if(name_is(data + pos, "OCD2")) {
                 if(chunk_size!=SATURN_CD_AUX_BYTES || rd32(payload)>=1000000u ||
                    rd32(payload+4)>255u || rd32(payload+16)>256u ||
-                   rd32(payload+20)>2448u)return SATURN_ENVELOPE_OWNED;
+                   rd32(payload+20)>2448u || rd32(payload+SATURN_CD_AUX_BYTES-8u)>3u ||
+                   rd32(payload+SATURN_CD_AUX_BYTES-4u)>2u)return SATURN_ENVELOPE_OWNED;
                 for(unsigned j=0;j<5;j++)
                     if(payload[28+j]!=255u && payload[28+j]>=24u)
                         return SATURN_ENVELOPE_OWNED;

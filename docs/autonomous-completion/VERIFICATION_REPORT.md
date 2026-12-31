@@ -152,3 +152,41 @@ bytegenau erhalten und weiterhin als geändert markiert.
 P2 bleibt offen. Der Import und die Medienmessung sind im nativen Test
 verfügbar. Der Produktionsbuild enthält keinen freigegebenen Import über
 die LK-Schnittstelle. P3–P8 und physische KPA-Tests stehen aus.
+
+
+## Aktueller Hostnachweis P2.16–P6 (31.12.2026)
+
+Die älteren Aussagen über offenen P2-/Produktionsrestore sind historische
+Stände. Ausgangscommit des neuen Änderungssatzes:
+`690b7f48ff6e099fbf06190d63dc5b8e7db20474`.
+
+- P2.16: VDP1-Mode-Switch und realer VDP2 Pending-Layer-Switch
+  320×224 -> 704×512 + 4 MiB in gleicher und neu geöffneter Arena bestanden.
+  Synthetischer sechs-Layer-Maximalzustand 15.389.760 B bytegenau gerundet.
+- P2.17–18: echte CS2-Kommandotransfers in FAT16/32 inkl. terminalem Offset,
+  GET+DELETE/PUT, TOC/Info/Subcode, READ FILE-EFLS und globalem
+  Partitions-Preflight bestanden. P2.19: beide SH-2-WDTs inkl. Rest und IRQ
+  replaygenau; beschädigte Felder vor Gastmutation abgewiesen.
+- P3: reale x86_64-Produktions-ABI v2, wirkliche Flat-Image-Ladung, Worker
+  und privates pausiertes Restore; FAT16/32-Dateischreiben, Rücklesen und
+  Wiederöffnung, beschädigte bzw. CRC-neuversiegelte inkompatible Stände
+  und Wiederholung/Bank-Fallback bestanden. Das lokale Flat-Image war
+  6.556.352 B, CRC 4b25bdcf; geschlossenes ELF ohne Imports, DT_NEEDED
+  oder CRT-Hooks; nur LK-Query exportiert. 64-Bit, NICHT ZUM FLASHEN.
+- P4/P5: Host-Frontend-Zustandsmaschine (Slots 0–9, Reserve-Suspend,
+  Marker-/Close-Reihenfolge, Retry/Discard, Kaltstart mit Profil und
+  Fallback), KPA/andere und FAT16/32 Scanner bestanden. Classic/Current
+  integrierte Einstiegspunkte müssen noch im vollständigen KPA-Build
+  kompiliert und am Gerät geprüft werden.
+- P6: Host-Produktionssuite Exit 0; native Core-/Replay-/CD-Tests mit
+  gepinnten exakt verifizierten Quellen (211 der 1226 inventarisierten
+  Dateien für lokalen Testbuild). 12 gemeinsame Speicherarena-Szenarien
+  Neo Geo/PS1/Saturn bestanden. Neo Geo 4 Scannerfälle und AES/MVS-/
+  Legacy-NES-Persistenz bestanden. Eingabe ASan/UBSan bestanden
+  (LeakSanitizer mit detect_leaks=0 wegen ptrace-Umgebung).
+  PS1-Frontend-Lifecycle bestanden, weitere Tests wegen fehlender
+  AVB-Quelldateien nicht vollständig; PCE-FAT-Regr. benötigt mtools/dosfstools.
+- SD-Paketprüfungen und CI-Objektnachweis aktualisiert, aber vollständiges
+  ARM-Quellarchiv, Pakettest und KPA-Firmware erst auf GitHub nachzuweisen.
+  Keine vollständige CI für den neuen Commit behauptet. P7/P8 offen,
+  kein Hardwaretest, keine Flash-Freigabe.

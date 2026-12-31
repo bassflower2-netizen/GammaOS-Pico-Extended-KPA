@@ -180,8 +180,8 @@ def main():
             dest.write_bytes(data)
         with open(os.path.join(a.out, "bios", "README.txt"), "a", newline="\n") as f:
             f.write("\nSaturn: explicitly selected 512 KiB /bios/*.bin; no BIOS included.\n"
-                    "ISO/BIN/CUE: /roms/saturn. Session only; menu/worker not enabled yet.\n"
-                    "See /saves/saturn/README.txt and /licences/yabause-pico.\n")
+                    "ISO/BIN/CUE: /roms/saturn. Manual slots and separate suspend: /states/saturn.\n"
+                    "See /saves/saturn/README.txt, /states/saturn/README.txt and /licences/yabause-pico.\n")
         print("  cores/saturn.img  %d bytes, checked ARM flat ABI 1" % len(saturn['cores/saturn.img']))
     print("  gammaos/menu.pack  %d bytes (%d raw)" % (12 + len(comp), len(pack)))
 

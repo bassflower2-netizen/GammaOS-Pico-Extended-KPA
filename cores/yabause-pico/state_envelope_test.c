@@ -39,7 +39,7 @@ static size_t emit_chunk(const char *name, uint32_t version, const uint8_t *payl
 static size_t build_capture(uint8_t *cram_ram)
 {
     static const struct { const char name[4]; uint32_t version; } up[] = {
-        {"CART", 1}, {"CS2 ", 2}, {"MSH2", 1}, {"SSH2", 1},
+        {"CART", 1}, {"CS2 ", 2}, {"MSH2", 2}, {"SSH2", 2},
         {"SCSP", 2}, {"SCU ", 1}, {"SMPC", 3}, {"VDP1", 1}, {"VDP2", 1}
     };
     uint8_t dummy[8] = {0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x33, 0x44};
@@ -98,6 +98,9 @@ static size_t build_capture(uint8_t *cram_ram)
     { size_t at=g_len; uint32_t n=SATURN_VIDEO_MIN_BYTES;
       memcpy(g_buf+at,"OVID",4); put32(at+4,2u); put32(at+8,n);
       memset(g_buf+at+12,0,n); g_len=at+12+n; }
+    { size_t at=g_len; uint32_t n=SATURN_TITAN_FIXED_BYTES;
+      memcpy(g_buf+at,"OTIT",4); put32(at+4,1u); put32(at+8,n);
+      memset(g_buf+at+12,0,n); g_len=at+12+n; }
     { size_t at=g_len;
       memcpy(g_buf+at,"OAUD",4); put32(at+4,1u); put32(at+8,12u);
       memset(g_buf+at+12,0,12); g_len=at+24; }
@@ -105,7 +108,7 @@ static size_t build_capture(uint8_t *cram_ram)
       memcpy(g_buf+at,"OM68",4); put32(at+4,1u); put32(at+8,n);
       memset(g_buf+at+12,0,n); g_len=at+12+n; }
     { size_t at=g_len; uint32_t n=SATURN_CD_AUX_BYTES;
-      memcpy(g_buf+at,"OCD2",4); put32(at+4,1u); put32(at+8,n);
+      memcpy(g_buf+at,"OCD2",4); put32(at+4,2u); put32(at+8,n);
       memset(g_buf+at+12,0,n); g_len=at+12+n; }
     { size_t at=g_len; uint32_t n=SATURN_DSP_BANK_BYTES;
       memcpy(g_buf+at,"ODSP",4); put32(at+4,1u); put32(at+8,n);
@@ -181,7 +184,7 @@ int main(void)
     struct saturn_state_envelope env;
     assert(cram_ram != NULL);
     memset(cram_ram, 0xC3, 1u << 20);
-    g_cap = (1u << 20) + 8u + (0x10000u + 2u * 0x100000u) + SATURN_VIDEO_MIN_BYTES + SATURN_CD_AUX_BYTES + SATURN_DSP_BANK_BYTES + 4096;
+    g_cap = (1u << 20) + 8u + (0x10000u + 2u * 0x100000u) + SATURN_VIDEO_MIN_BYTES + SATURN_TITAN_FIXED_BYTES + SATURN_CD_AUX_BYTES + SATURN_DSP_BANK_BYTES + 4096;
     g_buf = malloc(g_cap);
     assert(g_buf != NULL);
 

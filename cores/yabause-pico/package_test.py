@@ -53,15 +53,18 @@ with tempfile.TemporaryDirectory() as work:
     assert not list((out/'roms/saturn').iterdir())
     assert [p.name for p in (out/'bios').iterdir()] == ['README.txt']
     assert [p.name for p in (out/'saves/saturn').iterdir()] == ['README.txt']
+    assert [p.name for p in (out/'states/saturn').iterdir()] == ['README.txt']
+    assert '22 banks' in (out/'states/saturn/README.txt').read_text()
+    assert 'Manual slots and separate suspend: /states/saturn' in (out/'bios/README.txt').read_text()
     assert not (out/'cores/saturn.blob').exists()
     descriptor = json.loads((out/'cores/saturn.json').read_text())
-    assert descriptor['path'] == '/cores/saturn.img' and descriptor['api_version'] == 1
+    assert descriptor['path'] == '/cores/saturn.img' and descriptor['api_version'] == 2
     assert int(descriptor['identity_crc32'], 16) == struct.unpack_from('<I', expected['cores/saturn.img'], 48)[0]
     subprocess.run(['sha256sum', '-c', 'licences/yabause-pico/SHA256SUMS'], cwd=out,
                    check=True, capture_output=True, timeout=30)
     guide = (out/'saves/saturn/README.txt').read_text()
     assert 'both menu themes' in guide and 'BIOS selection' in guide and '512 KiB' in guide and 'No BIOS, ROM' in guide
-    assert 'ISO/BIN/CUE' in guide and 'savestates are still pending' in guide and 'retained BIOS reset' in guide
+    assert 'ISO/BIN/CUE' in guide and 'Ten manual slots (0-9)' in guide and 'separate suspend state' in guide and 'retained BIOS reset' in guide
     if args.execute_arm:
         # Re-execute the exact packaged bytes using the actual owner/session,
         # FAT16/32 BIOS reset, mixed CUE and original SH-2 machine fixtures.
@@ -148,7 +151,7 @@ with tempfile.TemporaryDirectory() as work:
         path.with_suffix('.missing').rename(path)
     invoke(saturn=False)
     assert (out/'cores/ra-pico.blob').read_bytes() == legacy.read_bytes()
-    for p in ['cores/saturn.img', 'cores/saturn.json', 'roms/saturn', 'saves/saturn', 'licences/yabause-pico']:
+    for p in ['cores/saturn.img', 'cores/saturn.json', 'roms/saturn', 'saves/saturn', 'states/saturn', 'licences/yabause-pico']:
         assert not (out/p).exists(), p
     assert 'Saturn' not in (out/'bios/README.txt').read_text()
 print(f'Saturn exact ARM SD package, identity/source/notices, empty media, optional removal, {failures} rejected bundles and complete prior-output preservation passed')

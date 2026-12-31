@@ -23,7 +23,7 @@ int saturn_kpa_partition(void *base,uint32_t bytes,struct saturn_kpa_memory *out
        !apart(base,bytes,(const void *)(uintptr_t)BT_EMI_PA,PICO_NET_MEM_END-BT_EMI_PA))return -1;
     unsigned char *p=base;
     *out=(struct saturn_kpa_memory){p,SATURN_KPA_IMAGE,p+SATURN_KPA_IMAGE,SATURN_KPA_STAGING,
-        p+SATURN_KPA_IMAGE+SATURN_KPA_STAGING,bytes-SATURN_KPA_IMAGE-SATURN_KPA_STAGING};return 0;
+        p+SATURN_KPA_IMAGE+SATURN_KPA_STAGING,bytes-SATURN_KPA_IMAGE-SATURN_KPA_STAGING,0};return 0;
 }
 static int sync_image(void *context,void *base,size_t bytes)
 {
@@ -144,7 +144,7 @@ static int load(fat_vol *volume,uint32_t identity,unsigned from_card,const struc
         owned.memory.staging,owned.memory.staging_bytes,owned.memory.image,owned.memory.image_bytes,
         identity,0,sync_image};
     rc=saturn_image_fat_load(&owned.module,&request);
-    if(!rc){owned.busy=0;return 0;}
+    if(!rc){owned.memory.image_identity=owned.module.image.identity;owned.busy=0;return 0;}
 fail:
     release_owner();owned.busy=0;return rc;
 }

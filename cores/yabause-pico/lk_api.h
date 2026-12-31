@@ -7,7 +7,7 @@
 #include "bios.h"
 #include "diagnostic.h"
 #define SATURN_LK_MAGIC 0x53415431u
-#define SATURN_LK_VERSION 1u
+#define SATURN_LK_VERSION 2u
 #define SATURN_LK_PAL 1u
 #define SATURN_LK_BOOTSTRAP 2u
 #define SATURN_LK_CAP_BIOS (1u<<0)
@@ -22,10 +22,12 @@
 #define SATURN_LK_CAP_RESET (1u<<9)
 #define SATURN_LK_CAP_CAPTURE (1u<<10)
 #define SATURN_LK_CAPTURE_MAX (16u*1024u*1024u)
-#define SATURN_LK_CAPABILITIES 0x7ffu
+#define SATURN_LK_CAP_TRUSTED_RESTORE (1u<<11)
+#define SATURN_LK_CAPABILITIES 0xfffu
 /* Capabilities: owned BIOS, FAT CD/CDDA, digital pads, backup RAM, UTC RTC,
  * monotonic time, RAM cartridge, diagnostics and original-code bring-up.
- * Retained owned-BIOS reset is supported; full savestates are still pending.
+ * Retained owned-BIOS reset and internal trusted capture restore are supported.
+ * No external save file is admitted by this ABI revision.
  * Query the exact table size/capabilities; older table variants refuse. */
 struct saturn_lk_config {
     uint32_t size,version,pointer_bits,flags;
@@ -65,9 +67,17 @@ struct saturn_lk_api {
     int (*cd_read)(uint32_t,void *,size_t);
     int (*cd_audio)(uint32_t);
     int (*reset)(void);
-    /* Native component capture only: not a restorable whole-machine state. */
+    /* Capture and internal same-build trusted restore. */
     int (*capture_size)(void);
     int (*capture)(void *,size_t);
+    /* Measure all attached media before a restorable capture or after reopen.
+     * With no attached CD this succeeds immediately. A failed scan is retryable.
+     * The owner must guard and retain all callbacks through return. */
+    int (*measure_media)(void);
+    /* Trusted stable bytes only, disjoint from machine and live metadata.
+     * 0 success, -1 early reject (no mutation), -3 late/parked failure.
+     * Not an arbitrary file parser; no guest frame or persistence callback. */
+    int (*restore_capture)(const uint8_t *,size_t);
 };
 /* Bootstrap query only reads scalars/static data. Query exact version/table
  * size, verify descriptor and shared type sizes, then seed once before entry.

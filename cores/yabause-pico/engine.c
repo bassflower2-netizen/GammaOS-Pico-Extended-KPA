@@ -205,7 +205,8 @@ int saturn_engine_reset(void)
 extern int saved_centicycles;
 extern CDInterface SaturnFatCD;
 extern u8 *vdp1frontframebuffer,*vdp1backframebuffer;
-extern void VIDSoftVdp2SetResolution(u16);
+extern int SaturnTitanCapture(void **);
+extern int SaturnTitanRestore(const void *);
 extern unsigned SaturnVdp1Mode(void);
 extern void SaturnVdp1RestoreMode(unsigned);
 extern int SaturnAudioCapture(void **);
@@ -353,6 +354,9 @@ static int capture(void *out,size_t cap)
     MemStateWrite(cell_scroll_data,1,sizeof cell_scroll_data,target);
     MemStateWrite(dispbuffer,1,SATURN_DISPLAY_BYTES,target);
     MemStateFinishHeader(target,offset);
+    offset=MemStateWriteHeader(target,"OTIT",1);
+    if(SaturnTitanCapture(target)){saturn_state_end();return SATURN_ENGINE;}
+    MemStateFinishHeader(target,offset);
     if(SaturnAudioCapture(target)<0){saturn_state_end();return SATURN_ENGINE;}
     uint32_t musashi[SATURN_MUSASHI_WORDS];
     SaturnMusashiCapture(musashi);
@@ -396,19 +400,17 @@ int saturn_engine_capture(void *out,size_t cap)
     }
     saturn_diagnostic_flush();busy=0;return written;
 }
-#ifdef SATURN_ARENA_TESTING
 int saturn_engine_measure_media(void)
 {
     if(busy)return SATURN_BUSY;
     if(ready())return SATURN_ENGINE;
-    if(!saturn_fat_cd_present())return SATURN_ARGUMENT;
+    if(!saturn_fat_cd_present())return SATURN_OK;
     busy=1;
     int rc=saturn_fat_cd_measure()?SATURN_IO:SATURN_OK;
     busy=0;return rc;
 }
-/* Native same-build probe only. No LK entry accepts snapshots yet.
- * Callers own a stable, trusted in-memory capture. These checks cover
- * structural bounds and selected device invariants, not arbitrary files. */
+/* Internal same-build restore. The session worker supplies an immutable
+ * capture from its reserved staging area. No external file is routed here. */
 static uint32_t state_word(const uint8_t *p)
 {
     uint32_t v;memcpy(&v,p,sizeof v);return v;
@@ -417,8 +419,25 @@ static int check_cpu(const uint8_t *p,size_t n,unsigned slave)
 {
     size_t timer=slave+sizeof(sh2regs_struct)+sizeof(Onchip_struct);
     size_t count=timer+sizeof(MSH2->frc)+MAX_INTERRUPTS*sizeof(interrupt_struct);
-    if(n<count+4u || (slave && p[0]>1u) || p[n-4u]!=slave ||
-       state_word(p+count)>MAX_INTERRUPTS)return -1;
+    if(n<count+4u+21u || (slave && p[0]>1u) || p[n-21u]!=slave ||
+       p[n-20u]>1u || p[n-1u]>1u || state_word(p+timer)>127u)return -1;
+    unsigned irqs=state_word(p+count);
+    if(irqs>MAX_INTERRUPTS)return -1;
+    uint8_t seen[256]={0};
+    unsigned previous=0;
+    for(unsigned i=0;i<irqs;i++) {
+        const uint8_t *e=p+timer+sizeof(MSH2->frc)+i*sizeof(interrupt_struct);
+        unsigned vector=e[offsetof(interrupt_struct,vector)],level=e[offsetof(interrupt_struct,level)];
+        if(seen[vector] || level>16u || level<previous)return -1;
+        seen[vector]=1;previous=level;
+    }
+    const uint8_t *wdt=p+n-17u;
+    uint32_t enabled=state_word(wdt),interval=state_word(wdt+4u),shift=state_word(wdt+12u);
+    /* Register writes use raw masks 0x20/0x40, reset uses interval=1.
+     * A later guest divider change need not clear an older remainder. */
+    if((enabled!=0u && enabled!=0x20u) || (interval!=0u && interval!=1u && interval!=0x40u) ||
+       state_word(wdt+8u)>8191u ||
+       (shift!=1u && (shift<6u || shift>13u || shift==11u)))return -1;
     uint32_t divisor=state_word(p+timer+4u);
     return divisor==8u||divisor==32u||divisor==128u?0:-1;
 }
@@ -516,6 +535,10 @@ static int check_core(const uint8_t *data,const struct saturn_state_envelope *en
        check_cpu(data+c[3].offset,c[3].bytes,1) ||
        check_sound(data+c[4].offset,c[4].bytes) ||
        check_scu(data+c[5].offset,c[5].bytes))return -1;
+    const uint8_t *vdp=data+c[8].offset;
+    uint32_t colormode=state_word(vdp+sizeof(Vdp2)+0x80000u+0x1000u);
+    uint16_t ramctl;memcpy(&ramctl,vdp+offsetof(Vdp2,RAMCTL),2);
+    if(colormode!=((ramctl>>12)&3u))return -1;
     /* SMPC v3 writes 48 register bytes before its internal pad caches. */
     const uint8_t *smpc=data+c[6].offset+48u;
     for(unsigned i=0;i<2;i++) {
@@ -576,15 +599,13 @@ static int apply_core(const uint8_t *data,const struct saturn_state_envelope *en
     memcpy(cell_scroll_data,video,sizeof cell_scroll_data);video+=sizeof cell_scroll_data;
     /* Titan only redraws the current field in double-density mode. */
     memcpy(dispbuffer,video,SATURN_DISPLAY_BYTES);
-    /* VBlankOUT prepared the pending picture. Rebuild the software
-     * layers before the first VBlankIN without advancing a guest frame,
-     * reissuing VDP1 commands or publishing a callback. */
-    VIDSoftVdp2SetResolution(Vdp2Regs->TVMD);
-    if(frames) {
-        VIDCore->Vdp2DrawStart();
-        if(Vdp2Regs->TVMD&0x8000)VIDCore->Vdp2DrawScreens();
-        else VIDCore->Vdp2DispOff();
-    }
+    /* Restore the exact pending layers instead of deriving them from
+     * newer VDP registers, RAM and latched mode. TitanRender will still
+     * use live compositing registers normally at the next VBlankIN. */
+    const uint8_t *titan=data+env->titan.offset;
+    if(saturn_state_begin(SATURN_STATE_READ,(void *)titan,env->titan.bytes))return -1;
+    rc=SaturnTitanRestore(titan);
+    if(saturn_state_end()!=(int)env->titan.bytes || rc)return -1;
     const uint8_t *ram=data+env->wram_offset;
     if(env->cram_mib)memcpy(CartridgeArea->dram,data+env->cram_offset+8u,env->cram_mib*0x100000u);
     /* Preserve pending writes. Changed backup bytes require explicit flush
@@ -624,8 +645,11 @@ static int restore_native(const uint8_t *data,size_t size,int short_vdp2)
     if(failed){SaturnOwnedDiagnostic("Saturn component restore failed");result=SATURN_ENGINE;}
     saturn_diagnostic_flush();busy=0;return result;
 }
-int saturn_engine_restore_native(const uint8_t *data,size_t size)
+int saturn_engine_restore_capture(const uint8_t *data,size_t size)
 {return restore_native(data,size,0);}
+#ifdef SATURN_ARENA_TESTING
+int saturn_engine_restore_native(const uint8_t *data,size_t size)
+{return saturn_engine_restore_capture(data,size);}
 int saturn_engine_restore_short_read_test(const uint8_t *data,size_t size)
 {return restore_native(data,size,1);}
 #endif

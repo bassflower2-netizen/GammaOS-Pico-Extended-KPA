@@ -1480,3 +1480,41 @@ The mapper/stack integration also runs independently:
 bash cores/geolith-pico/test_rewind_arena.sh host
 bash cores/geolith-pico/test_rewind_arena.sh arm-linux
 ```
+
+
+## SATCAP04 build 8 / LK ABI 2 (December 31, 2026)
+
+The production module now exposes measured capture and checked restore through
+ABI v2, not arbitrary external buffer import at the menu boundary. The owner
+reserves the same 256 MiB pool (16 MiB image, 20 MiB private staging, 220 MiB
+machine); maximum raw capture remains 16 MiB. Current state files are not
+compatible with older development builds or different production image CRCs.
+SATCAP04 stores prepared Titan layers (OTIT v1), dual SH-2 watchdog/sleep
+state (MSH2/SSH2 v2), CS2 transfer/route/subcode/READ FILE state (OCD2 v2),
+and all previously checked machine/service/RAM/audio chunks.
+
+A paused Saturn game can save or load slots 0 through 9. Both menu themes
+enter the same guarded Saturn in-game menu. The separate suspend slot is
+written on normal exit or power-off, and the Classic suspend card, Current
+Resume tab, and common Resume settings can select it. Hold B on launch for
+a fresh start. The Classic card intentionally has no screenshot yet. The
+suspend bank includes the original BIOS selection, region, cart size and
+backup-enabled choice; checked restore still binds the exact BIOS/media
+contents, image build, timing and connected pads before mutation.
+
+Files use two alternating SATSLT02 banks per slot in /states/saturn with
+a case-folded full media-path hash, exact image identity, monotonic generation,
+header/payload CRCs, and full readback before success. Corrupt newest banks
+fall back to the last verified copy. Unsafe or cross-linked bank chains are
+not replaced. CRCs detect damage, not hostile authorship; boot candidates
+are only hints until the independent live core preflight succeeds. The
+internal 64 KiB battery backup remains separate. Writes and close are
+synchronous on the owned worker; errors retain the paused lease until retry,
+resume, or explicit discard. A suspend load reuses the one private staging
+span, invalidating any earlier in-memory checkpoint.
+
+Local native and closed production fixtures verify FAT16 and FAT32,
+same-session and fresh-lease replay, pending CD and video transitions,
+state-bank corruption/fallback, manual slot selection, suspend retry and
+cold-resume routing. Full ARM/KPA CI and physical hardware results must be
+checked for the exact release commit; no physical performance claim is made.

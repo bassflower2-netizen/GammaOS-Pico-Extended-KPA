@@ -113,7 +113,7 @@ static uint8_t ram_pattern(size_t i)
 static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
 {
     static const struct { const char name[4]; uint32_t version; } up[] = {
-        {"CART", 1}, {"CS2 ", 2}, {"MSH2", 1}, {"SSH2", 1},
+        {"CART", 1}, {"CS2 ", 2}, {"MSH2", 2}, {"SSH2", 2},
         {"SCSP", 2}, {"SCU ", 1}, {"SMPC", 3}, {"VDP1", 1}, {"VDP2", 1}
     };
     uint8_t dummy[8] = {0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x33, 0x44};
@@ -195,9 +195,11 @@ static size_t build_capture(uint32_t tick_fields[3], uint32_t onoi_seed)
       le32(sys+SYS_VBLANK*4u,225u);
       emit_chunk("OSYS",2,sys,sizeof sys); }
     { static const uint8_t video[SATURN_VIDEO_MIN_BYTES]={0},audio[12]={0};
-      emit_chunk("OVID",2,video,sizeof video);emit_chunk("OAUD",1,audio,sizeof audio); }
+      emit_chunk("OVID",2,video,sizeof video);
+      static const uint8_t titan[SATURN_TITAN_FIXED_BYTES]={0};
+      emit_chunk("OTIT",1,titan,sizeof titan);emit_chunk("OAUD",1,audio,sizeof audio); }
     { uint8_t m[SATURN_MUSASHI_WORDS*4u]={0};emit_chunk("OM68",1,m,sizeof m); }
-    { static const uint8_t cd[SATURN_CD_AUX_BYTES]={0};emit_chunk("OCD2",1,cd,sizeof cd); }
+    { static const uint8_t cd[SATURN_CD_AUX_BYTES]={0};emit_chunk("OCD2",2,cd,sizeof cd); }
     { static const uint8_t dsp[SATURN_DSP_BANK_BYTES]={0};emit_chunk("ODSP",1,dsp,sizeof dsp); }
     /* WRAM: exact length, position-dependent pattern fill. */
     { size_t at = g_len;

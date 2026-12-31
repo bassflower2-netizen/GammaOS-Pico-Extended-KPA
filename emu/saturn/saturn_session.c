@@ -1,8 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "saturn_session.h"
+#include "saturn_state_file.h"
 #include <string.h>
 static struct {
     unsigned busy,held,active,failed;
+    size_t checkpoint_bytes;
+    uint64_t game_key;
+    struct saturn_slot_profile profile;
+    int (*prepare_slots)(void *);void *prepare_context;
     struct saturn_kpa_memory memory;
     struct saturn_bios bios;
     struct saturn_fat_cd cd;
@@ -31,8 +36,8 @@ static int selected(char out[256],const char *p,const char *prefix,unsigned medi
 }
 static void clear(void)
 {
-    session.held=session.active=session.failed=0;session.volume=0;session.context=0;
-    session.finish=0;session.live_count=0;memset(session.live,0,sizeof session.live);
+    session.held=session.active=session.failed=0;session.checkpoint_bytes=0;session.volume=0;session.context=0;
+    session.finish=0;memset(&session.profile,0,sizeof session.profile);session.prepare_slots=0;session.prepare_context=0;session.game_key=0;session.live_count=0;memset(session.live,0,sizeof session.live);
     memset(&session.memory,0,sizeof session.memory);memset(&session.bios,0,sizeof session.bios);memset(&session.cd,0,sizeof session.cd);
 }
 struct launch {struct saturn_lk_config config;fat_vol *volume;const char *bios,*media;uint32_t seed;};
@@ -74,7 +79,7 @@ static int begin(const struct saturn_session_request *request,unsigned from_card
     ADD((uintptr_t)q.config.video,1);ADD((uintptr_t)q.config.audio,1);
     ADD((uintptr_t)q.config.monotonic_us,1);ADD((uintptr_t)q.config.digital_input,1);
     ADD((uintptr_t)q.config.save_backup,1);ADD((uintptr_t)q.config.diagnostic,1);
-    ADD((uintptr_t)q.prepare,1);ADD(q.prepare_context,1);
+    ADD((uintptr_t)q.prepare,1);ADD(q.prepare_context,1);ADD((uintptr_t)q.prepare_slots,1);
     ADD((uintptr_t)q.finish,1);
     for(uint32_t i=0;i<q.live_count;i++) {
         if(!q.live[i].base||!q.live[i].bytes)return -1;
@@ -86,7 +91,12 @@ static int begin(const struct saturn_session_request *request,unsigned from_card
         saturn_kpa_load_checked(q.volume,q.image_identity,live,count,q.prepare,q.prepare_context);
     if(rc){session.busy=0;return rc;}
     session.held=1;session.context=q.config.context;session.volume=q.media_path?q.volume:0;
-    session.finish=q.finish;session.live_count=q.live_count;memcpy(session.live,q.live,sizeof session.live);
+    session.finish=q.finish;session.game_key=q.media_path?saturn_slot_game_key(media):0;
+    if(q.media_path){
+        session.prepare_slots=q.prepare_slots;session.prepare_context=q.prepare_context;
+        strcpy(session.profile.bios,bios);session.profile.pal=!!(q.config.flags&SATURN_LK_PAL);
+        session.profile.cart_ram_mib=q.config.cart_ram_mib;session.profile.backup=q.config.save_backup!=0;
+    }session.live_count=q.live_count;memcpy(session.live,q.live,sizeof session.live);
     rc=saturn_kpa_memory(&session.memory);
     if(!rc) {
         struct launch launch={q.config,q.volume,bios,q.media_path?media:0,q.stack_seed};
@@ -125,6 +135,24 @@ static int output(void *p,size_t bytes)
     return 0;
 }
 struct operation {void *out;size_t bytes;uint32_t address,discard,kind;};
+static uint8_t *payload(const struct saturn_kpa_memory *memory)
+{return (uint8_t *)memory->staging+SATURN_SLOT_HEADER;}
+static int checkpoint(const struct saturn_lk_api *api,const struct saturn_kpa_memory *memory)
+{
+    if(memory->staging_bytes<SATURN_SLOT_BUFFER_MIN)return -3;
+    int rc=api->measure_media();if(rc)return rc;
+    int bytes=api->capture_size();if(bytes<0)return bytes;
+    if(!bytes||(size_t)bytes>SATURN_LK_CAPTURE_MAX)return -3;
+    size_t previous=session.checkpoint_bytes;session.checkpoint_bytes=0;
+    rc=api->capture(payload(memory),(size_t)bytes);
+    if(rc!=bytes) {
+        size_t clear=previous>(size_t)bytes?previous:(size_t)bytes;
+        memset(memory->staging,0,SATURN_SLOT_HEADER+clear);
+        return rc<0?rc:-3;
+    }
+    if(previous>(size_t)bytes)memset(payload(memory)+bytes,0,previous-(size_t)bytes);
+    session.checkpoint_bytes=(size_t)bytes;return 0;
+}
 static int operate(void *context,const struct saturn_lk_api *api,const struct saturn_kpa_memory *memory)
 {
     (void)memory;struct operation *q=context;
@@ -136,9 +164,49 @@ static int operate(void *context,const struct saturn_lk_api *api,const struct sa
         case 5:return api->reset();
         case 6:return api->capture_size();
         case 7:return api->capture(q->out,q->bytes);
+        case 8:return checkpoint(api,memory);
+        case 9:return session.checkpoint_bytes?
+            api->restore_capture(payload(memory),session.checkpoint_bytes):-1;
+        case 10: case 11: {
+            /* Only app-owned paths and a mounted, retained media volume.
+             * The worker guards card access as well as the core operation.
+             * File/format errors never mark a healthy core failed. */
+            if(!session.volume||!session.game_key||q->address>SATURN_SLOT_SUSPEND||
+               memory->staging_bytes<SATURN_SLOT_BUFFER_MIN||(q->kind==10&&!session.volume->wr))return -1;
+            if(session.prepare_slots&&session.prepare_slots(session.prepare_context))return -5;
+            if(q->kind==10) {
+                int rc=checkpoint(api,memory);if(rc)return rc;
+                rc=saturn_slot_file_write(session.volume,session.game_key,memory->image_identity,
+                    q->address,memory->staging,memory->staging_bytes,session.checkpoint_bytes,
+                    q->address==SATURN_SLOT_SUSPEND?&session.profile:0);
+                memset((uint8_t *)memory->staging+memory->staging_bytes-SATURN_SLOT_SCRATCH,0,SATURN_SLOT_SCRATCH);
+                return rc==-3?-1:rc;
+            }
+            /* A slot load consumes the single private staging allocation.
+             * On rejection the running guest remains untouched; any old
+             * in-memory checkpoint is invalidated, not silently replaced. */
+            session.checkpoint_bytes=0;
+            size_t bytes=0;
+            int rc=saturn_slot_file_read(session.volume,session.game_key,memory->image_identity,
+                q->address,memory->staging,memory->staging_bytes,&bytes,
+                q->address==SATURN_SLOT_SUSPEND?&session.profile:0);
+            if(!rc) {
+                rc=api->measure_media();
+                if(!rc)rc=api->restore_capture(payload(memory),bytes);
+            } else if(rc==-3)rc=-1;
+            memset(memory->staging,0,SATURN_SLOT_HEADER+SATURN_LK_CAPTURE_MAX);
+            memset((uint8_t *)memory->staging+memory->staging_bytes-SATURN_SLOT_SCRATCH,0,SATURN_SLOT_SCRATCH);
+            return rc;
+        }
         case 4: {
             int rc=api->retained()?(q->discard?api->end_discard_backup():api->end()):0;
-            if(!rc&&session.finish)session.finish(session.context);
+            if(!rc) {
+                if(session.checkpoint_bytes) {
+                    memset(memory->staging,0,SATURN_SLOT_HEADER+session.checkpoint_bytes);
+                    session.checkpoint_bytes=0;
+                }
+                if(session.finish)session.finish(session.context);
+            }
             return rc;
         }
     }
@@ -158,6 +226,14 @@ int saturn_session_capture(void *out,size_t bytes)
     if(!bytes||bytes>SATURN_LK_CAPTURE_MAX||output(out,bytes))return -1;
     struct operation q={.out=out,.bytes=bytes,.kind=7};return capture(&q);
 }
+int saturn_session_checkpoint(void)
+{struct operation q={.kind=8};return capture(&q);}
+int saturn_session_rollback(void)
+{struct operation q={.kind=9};return capture(&q);}
+int saturn_session_save_slot(unsigned slot)
+{struct operation q={.kind=10,.address=slot};return capture(&q);}
+int saturn_session_load_slot(unsigned slot)
+{struct operation q={.kind=11,.address=slot};return capture(&q);}
 int saturn_session_backup_dirty(void)
 {int rc=ready(0);if(rc)return rc;struct operation q={0};return run(&q);}
 int saturn_session_backup_copy(void *out,size_t bytes)

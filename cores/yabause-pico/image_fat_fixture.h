@@ -38,10 +38,10 @@ static inline void link_cluster(struct disk *d,uint32_t c,uint32_t next)
 {uint8_t *p=d->bytes+(size_t)d->fat*512u+c*(d->fat32?4u:2u);if(d->fat32)put32(p,next);else put16(p,next);}
 static inline void entry(uint8_t *p,const char *name,unsigned dir,uint32_t c,uint32_t bytes)
 {memcpy(p,name,11);p[11]=dir?0x10:0x20;put16(p+20,c>>16);put16(p+26,c);put32(p+28,bytes);}
-static inline void make_disk(struct disk *d,unsigned fat32,const uint8_t *image,size_t bytes)
+static inline void make_disk_capacity(struct disk *d,unsigned fat32,const uint8_t *image,size_t bytes,uint32_t fat16_clusters)
 {
     memset(d,0,sizeof *d);d->fat32=fat32;d->file_bytes=bytes;d->entry=word(image+32);
-    uint32_t clusters=fat32?65536u:8192u,reserved=fat32?32u:1u;
+    uint32_t clusters=fat32?65536u:fat16_clusters,reserved=fat32?32u:1u;
     uint32_t fat_sectors=((clusters+2u)*(fat32?4u:2u)+511u)/512u;
     d->fat=reserved;d->data=reserved+fat_sectors+(fat32?0u:2u);d->sectors=d->data+clusters;
     d->bytes=calloc(d->sectors,512u);assert(d->bytes);uint8_t *b=d->bytes;
@@ -60,6 +60,8 @@ static inline void make_disk(struct disk *d,unsigned fat32,const uint8_t *image,
         memcpy(d->bytes+(size_t)lba(d,c)*512,image+(size_t)i*512,n);
     }
 }
+static inline void make_disk(struct disk *d,unsigned fat32,const uint8_t *image,size_t bytes)
+{make_disk_capacity(d,fat32,image,bytes,8192u);}
 static inline uint32_t hash(const struct disk *d)
 {uint32_t h=2166136261u;for(size_t i=0;i<(size_t)d->sectors*512;i++)h=(h^d->bytes[i])*16777619u;return h;}
 #endif

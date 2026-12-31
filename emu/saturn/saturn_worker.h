@@ -16,10 +16,17 @@ int saturn_worker_begin_card(const struct saturn_session_request *);
 int saturn_worker_retained(void);
 int saturn_worker_frame(void);
 int saturn_worker_reset(void);
-/* Same capture-only contract as session, executed on the permanent stack.
+/* Same diagnostic-capture contract as session, executed on the permanent stack.
  * Output additionally excludes worker BSS and its complete 256-KiB stack. */
 int saturn_worker_capture_size(void);
 int saturn_worker_capture(void *,size_t);
+/* The worker retains a private checkpoint inside owner staging; no caller
+ * buffer or file input. Dedicated slots below accept only app-owned paths.
+ * The LK host enforces pause before dispatch. */
+int saturn_worker_checkpoint(void);
+int saturn_worker_rollback(void);
+int saturn_worker_save_slot(unsigned);
+int saturn_worker_load_slot(unsigned);
 int saturn_worker_backup_dirty(void);
 int saturn_worker_backup_copy(void *,size_t);
 int saturn_worker_backup_flush(void);

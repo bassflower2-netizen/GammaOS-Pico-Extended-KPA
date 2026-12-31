@@ -73,7 +73,7 @@ int main(int argc,char **argv)
         assert(saturn_kpa_call(probe_call,pool)==-1&&saturn_kpa_call((int (*)(void *,const struct saturn_lk_api *,const struct saturn_kpa_memory *))(uintptr_t)pool,0)==-1);
         assert(saturn_kpa_call(probe_call,0)==37);excluded();
         const struct saturn_lk_api *api=saturn_kpa_api();assert(api&&!api->seed(0x10203040u));
-        struct saturn_lk_config cfg={.size=sizeof cfg,.version=1,.pointer_bits=sizeof(void *)*8u,.flags=SATURN_LK_BOOTSTRAP|(fat32?SATURN_LK_PAL:0),
+        struct saturn_lk_config cfg={.size=sizeof cfg,.version=SATURN_LK_VERSION,.pointer_bits=sizeof(void *)*8u,.flags=SATURN_LK_BOOTSTRAP|(fat32?SATURN_LK_PAL:0),
             .context=&frames,.video=show,.audio=sound,.save_backup=save};
         reads=d.reads;volume.mounted=0;
         assert(!api->begin(memory.machine,memory.machine_bytes,&cfg)&&!api->bootstrap(0,program,sizeof program,0x06001000,0x06001000)&&!api->frame());

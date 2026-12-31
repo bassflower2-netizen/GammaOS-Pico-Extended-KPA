@@ -9,7 +9,7 @@
 static struct saturn_session_request captured;
 static unsigned held,critical,frames,shows,sounds,flushes,pending,prepares,finishes,mode,fail_close;
 static unsigned vfp,restores,clock_samples;static uint32_t raw_tick;static uint64_t previous_time;
-static int user;static unsigned reset_failure,capture_failure,captures;
+static int user;static unsigned reset_failure,capture_failure,captures,staged;
 static uint16_t pixels[704*576];static int16_t samples[32];static uint8_t backup[65536];
 static const void *borrowed;
 volatile int g_genesis_aspect=7,g_genesis_filter=9;
@@ -21,6 +21,8 @@ static void guarded(void)
     assert(saturn_lk_begin(0)==-2&&saturn_lk_frame(0,0)==-2&&saturn_lk_pause(1)==-2&&saturn_lk_reset()==-2);
     assert(saturn_lk_retained()==-2&&saturn_lk_end(1)==-2&&saturn_lk_backup_flush()==-2);
     assert(saturn_lk_capture_size()==-2&&saturn_lk_capture(0,0)==-2);
+    assert(saturn_lk_checkpoint()==-2&&saturn_lk_rollback()==-2);
+    assert(saturn_lk_save_slot(0)==-2&&saturn_lk_load_slot(0)==-2);
     assert(saturn_lk_backup_copy(0,0)==-2&&saturn_lk_backup_dirty()==-2&&saturn_lk_read32(0,0)==-2);
 }
 void mtk_wdt_restart(void) {assert(held);guarded();}
@@ -49,7 +51,7 @@ static void user_diagnostic(void *context,const struct saturn_diagnostic *d)
 int saturn_worker_retained(void) {return (int)held;}
 int saturn_worker_begin(const struct saturn_session_request *q)
 {
-    assert(!held);held=1;captured=*q;raw_tick=0xfffff000u;clock_samples=0;previous_time=0;
+    assert(!held);held=1;staged=0;captured=*q;raw_tick=0xfffff000u;clock_samples=0;previous_time=0;
     int rc=q->prepare(q->prepare_context);if(rc){held=0;return -5;}
     assert(q->config.context!=&user&&q->finish&&q->live_count==6);return 0;
 }
@@ -58,6 +60,12 @@ int saturn_worker_reset(void) {assert(held);guarded();return reset_failure?-3:0;
 int saturn_worker_capture_size(void) {assert(held);guarded();++captures;return capture_failure?-3:32;}
 int saturn_worker_capture(void *out,size_t bytes)
 {assert(held);guarded();++captures;if(capture_failure)return -3;if(bytes<32)return -1;memset(out,0x5a,32);return 32;}
+int saturn_worker_checkpoint(void)
+{assert(held);guarded();if(capture_failure)return -3;staged=1;return 0;}
+int saturn_worker_rollback(void)
+{assert(held);guarded();return capture_failure?-3:staged?0:-1;}
+int saturn_worker_save_slot(unsigned slot) {assert(held);guarded();return slot<=10?0:-1;}
+int saturn_worker_load_slot(unsigned slot) {assert(held);guarded();return slot<=10?0:-1;}
 int saturn_worker_frame(void)
 {
     assert(held);++frames;uint16_t pads[2]={0};
@@ -92,6 +100,7 @@ int main(void)
         .config={.context=&user,.pad_ports=3,.save_backup=user_save,.diagnostic=user_diagnostic}};
     assert(!saturn_lk_retained()&&!saturn_lk_end(0)&&saturn_lk_pause(1)==-1);
     assert(saturn_lk_capture_size()==-1&&saturn_lk_capture(0,0)==-1&&!captures);
+    assert(saturn_lk_checkpoint()==-1&&saturn_lk_rollback()==-1);
     struct saturn_session_request bad=q;bad.live_count=SATURN_SESSION_LIVE_MAX+1;
     assert(saturn_lk_begin(&bad)==-1&&!held&&!flushes);
     pending=1;assert(saturn_lk_begin(&q)==-5&&!held&&flushes==1&&!prepares&&!restores);pending=0;
@@ -101,7 +110,11 @@ int main(void)
         assert(saturn_lk_backup_copy(captured.config.context,65536)==-1&&saturn_lk_read32(0,captured.config.context)==-1);
         uint8_t output[32];unsigned count=captures;
         assert(saturn_lk_capture_size()==-2&&saturn_lk_capture(output,sizeof output)==-2&&captures==count);
+        assert(saturn_lk_checkpoint()==-2&&saturn_lk_rollback()==-2);
+    assert(saturn_lk_save_slot(0)==-2&&saturn_lk_load_slot(0)==-2);
         assert(!saturn_lk_pause(1));
+        assert(saturn_lk_rollback()==-1&&!saturn_lk_checkpoint()&&!saturn_lk_rollback());
+        assert(!saturn_lk_save_slot(9)&&!saturn_lk_load_slot(10)&&saturn_lk_save_slot(11)==-1);
         assert(saturn_lk_capture(captured.config.context,32)==-1&&captures==count);
         assert(saturn_lk_capture(0,32)==-1&&saturn_lk_capture(output,0)==-1);
         assert(saturn_lk_capture(output,SATURN_LK_CAPTURE_MAX+1u)==-1&&captures==count);

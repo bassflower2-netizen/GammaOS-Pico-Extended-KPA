@@ -18,7 +18,8 @@ static void guarded(void)
     assert(api->backup_dirty()==-2&&api->backup_flush()==-2&&api->backup_copy(0,0)==-2);
     assert(api->read32(0,&value)==-2);
     assert(api->capture_size()==-2&&api->capture(0,0)==-2);
-    assert(saturn_lk_get_api(1,sizeof *api)==api);
+    assert(api->measure_media()==-2&&api->restore_capture(0,0)==-2);
+    assert(saturn_lk_get_api(SATURN_LK_VERSION,sizeof *api)==api);
 }
 static void video(void *context,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
 {struct caller *s=context;assert(p&&w>=320&&h>=224&&pitch==(size_t)w*2u);++s->videos;guarded();}
@@ -34,20 +35,20 @@ static void reject(void *memory,size_t bytes,const struct saturn_lk_config *cfg)
 {assert(api->begin(memory,bytes,cfg)==-1&&!api->retained());}
 int main(void)
 {
-    assert(!saturn_lk_get_api(0,sizeof *api)&&!saturn_lk_get_api(2,sizeof *api));
-    assert(!saturn_lk_get_api(1,0)&&!saturn_lk_get_api(1,sizeof *api-1)&&!saturn_lk_get_api(1,sizeof *api+1));
-    assert(!saturn_lk_get_api(1,sizeof *api-sizeof api->capture-sizeof api->capture_size));
-    api=saturn_lk_get_api(1,sizeof *api);assert(api);
-    assert(api->magic==SATURN_LK_MAGIC&&api->version==1&&api->size==sizeof *api);
+    assert(!saturn_lk_get_api(0,sizeof *api)&&!saturn_lk_get_api(1,sizeof *api)&&!saturn_lk_get_api(3,sizeof *api));
+    assert(!saturn_lk_get_api(SATURN_LK_VERSION,0)&&!saturn_lk_get_api(SATURN_LK_VERSION,sizeof *api-1)&&!saturn_lk_get_api(SATURN_LK_VERSION,sizeof *api+1));
+    assert(!saturn_lk_get_api(SATURN_LK_VERSION,sizeof *api-sizeof api->restore_capture-sizeof api->measure_media));
+    api=saturn_lk_get_api(SATURN_LK_VERSION,sizeof *api);assert(api);
+    assert(api->magic==SATURN_LK_MAGIC&&api->version==SATURN_LK_VERSION&&api->size==sizeof *api);
     assert(api->pointer_bits==8*sizeof(void *)&&api->config_bytes==sizeof(struct saturn_lk_config));
     assert(api->capabilities==SATURN_LK_CAPABILITIES&&api->arena_min==64u*1024u*1024u&&api->arena_max==256u*1024u*1024u);
     assert(api->arena_alignment==32&&api->backup_bytes==65536);
     assert(api->fat_volume_bytes==sizeof(fat_vol)&&api->cd_selection_bytes==sizeof(struct saturn_fat_cd)&&api->bios_selection_bytes==sizeof(struct saturn_bios));
-    assert(api->seed&&api->begin&&api->frame&&api->end&&api->retained&&api->backup_dirty&&api->backup_copy&&api->backup_flush&&api->end_discard_backup&&api->cd_open&&api->bios_open&&api->bootstrap&&api->read32&&api->cd_read&&api->cd_audio&&api->reset&&api->capture_size&&api->capture);
+    assert(api->seed&&api->begin&&api->frame&&api->end&&api->retained&&api->backup_dirty&&api->backup_copy&&api->backup_flush&&api->end_discard_backup&&api->cd_open&&api->bios_open&&api->bootstrap&&api->read32&&api->cd_read&&api->cd_audio&&api->reset&&api->capture_size&&api->capture&&api->measure_media&&api->restore_capture);
     void *allocation=0;size_t bytes=api->arena_min;
     assert(!posix_memalign(&allocation,32,bytes+64));uint8_t *memory=(uint8_t *)allocation+32;
     memset(allocation,0xa5,32);memset(memory+bytes,0xa5,32);
-    struct saturn_lk_config cfg={.size=sizeof cfg,.version=1,.pointer_bits=8*sizeof(void *),.flags=SATURN_LK_BOOTSTRAP};
+    struct saturn_lk_config cfg={.size=sizeof cfg,.version=SATURN_LK_VERSION,.pointer_bits=8*sizeof(void *),.flags=SATURN_LK_BOOTSTRAP};
     reject(memory,bytes,&cfg);assert(api->seed(0)==-1&&!api->seed(0x71a4c305)&&api->seed(9)==-1);
     reject(0,bytes,&cfg);reject(memory+1,bytes,&cfg);reject(memory,bytes-1,&cfg);reject(memory,api->arena_max+1u,&cfg);
     reject(memory,bytes,0);reject(memory,bytes,(const void *)(uintptr_t)1);reject(memory,bytes,(const void *)memory);
@@ -65,7 +66,7 @@ int main(void)
     for(unsigned pal=0;pal<2;pal++)for(unsigned cart=0;cart<3;cart++) {
         struct caller s={.saved=saved};for(unsigned i=0;i<api->backup_bytes;i++)seed[i]=(uint8_t)(i*31u+17u);
         memcpy(saved,seed,api->backup_bytes);
-        cfg=(struct saturn_lk_config){.size=sizeof cfg,.version=1,.pointer_bits=8*sizeof(void *),.flags=SATURN_LK_BOOTSTRAP|(pal?SATURN_LK_PAL:0),
+        cfg=(struct saturn_lk_config){.size=sizeof cfg,.version=SATURN_LK_VERSION,.pointer_bits=8*sizeof(void *),.flags=SATURN_LK_BOOTSTRAP|(pal?SATURN_LK_PAL:0),
             .context=&s,.video=video,.audio=audio,.rtc_unix_seconds=951868799,.monotonic_us=ticks,.pad_ports=3,.digital_input=pads,
             .backup_ram=seed,.backup_bytes=api->backup_bytes,.save_backup=save,.cart_ram_mib=cart==2?4:cart,.noise_seed=0x55667788};
         assert(!api->begin(memory,bytes,&cfg)&&api->retained());
@@ -78,8 +79,8 @@ int main(void)
         assert(!api->frame()&&s.videos&&s.audio&&s.pads==1&&s.ticks==2);
         uint32_t before,after;assert(!api->read32(0x06008000,&before)&&before);
         assert(!api->frame()&&!api->read32(0x06008000,&after)&&after>before&&s.pads==2&&s.ticks==3);
-        /* Export the actual native serializers without frontend I/O or advancing
-         * emulated time. Native data is capture-only, never an advertised slot. */
+        /* Export actual serializers without frontend I/O or advancing
+         * time; exercise trusted same-build restore through the exact ABI. */
         assert(!api->backup_copy(seed,api->backup_bytes));int dirty=api->backup_dirty();
         int count=api->capture_size();assert(count>2*1024*1024&&count<=16*1024*1024);
         uint8_t *capture=malloc((size_t)count+2),*again=malloc((size_t)count);assert(capture&&again);
@@ -90,7 +91,7 @@ int main(void)
         assert(api->capture(capture+1,(size_t)count)==count&&api->capture_size()==count);
         assert(api->capture(again,(size_t)count)==count&&!memcmp(capture+1,again,(size_t)count));
         assert(capture[0]==0xa5&&capture[count+1]==0xa5&&!memcmp(capture+1,"SATCAP04",8));
-        const char *ids[]={"IDNT","CART","CS2 ","MSH2","SSH2","SCSP","SCU ","SMPC","VDP1","VDP2","CRAM","ORTC","OTIM","ONOI","OPAD","OSYS","OVID","OAUD","OM68","OCD2","ODSP","WRAM","ICRC"};
+        const char *ids[]={"IDNT","CART","CS2 ","MSH2","SSH2","SCSP","SCU ","SMPC","VDP1","VDP2","CRAM","ORTC","OTIM","ONOI","OPAD","OSYS","OVID","OTIT","OAUD","OM68","OCD2","ODSP","WRAM","ICRC"};
         size_t cursor=16;
         for(unsigned i=0;i<sizeof ids/sizeof *ids;i++) {
             uint32_t version,length;assert(cursor+12u<=(size_t)count);
@@ -105,11 +106,21 @@ int main(void)
         service_capture(capture+1,(size_t)count,951868799u,2u*(pal?1200u:1001u),(uint64_t)s.ticks*1000u,0,1,3,1);
         assert(!memcmp(&snapshot,&s,sizeof s)&&!api->read32(0x06008000,&before)&&before==after);
         assert(!api->backup_copy(copy,api->backup_bytes)&&!memcmp(copy,seed,api->backup_bytes)&&api->backup_dirty()==dirty);
+        assert(!api->measure_media()); /* no media */
         assert(!api->frame()&&!api->read32(0x06008000,&before)&&before>after);
+        uint32_t next=before;struct caller later=s;
+        assert(api->restore_capture(memory,(size_t)count)==-1);
+        assert(api->restore_capture(capture+1,(size_t)count-1)==-1);
+        capture[count]^=1;assert(api->restore_capture(capture+1,(size_t)count)==-1);capture[count]^=1;
+        assert(!memcmp(&later,&s,sizeof s));
+        assert(!api->read32(0x06008000,&before)&&before==next);
+        assert(!api->restore_capture(capture+1,(size_t)count));
+        assert(!memcmp(&later,&s,sizeof s)&&!api->read32(0x06008000,&before)&&before==after);
+        assert(!api->frame()&&!api->read32(0x06008000,&before)&&before==next);
         free(capture);free(again);
         /* Slave SH-2 may remain asleep; bootstrap master to exercise backup bus. */
         assert(!api->end_discard_backup()&&!api->retained());
-        cfg=(struct saturn_lk_config){.size=sizeof cfg,.version=1,.pointer_bits=8*sizeof(void *),.flags=SATURN_LK_BOOTSTRAP|(pal?SATURN_LK_PAL:0),.context=&s,.save_backup=save};
+        cfg=(struct saturn_lk_config){.size=sizeof cfg,.version=SATURN_LK_VERSION,.pointer_bits=8*sizeof(void *),.flags=SATURN_LK_BOOTSTRAP|(pal?SATURN_LK_PAL:0),.context=&s,.save_backup=save};
         assert(!api->begin(memory,bytes,&cfg)&&!api->bootstrap(0,backup,sizeof backup,0x06001000,0x06001000)&&!api->frame()&&api->backup_dirty()==1);
         /* NULL clock/input bindings exercise owned virtual time and unplugged
          * port bytes through the very same closed/flat public API. */

@@ -10,6 +10,7 @@ struct saturn_kpa_memory {
     void *image;uint32_t image_bytes;
     void *staging;uint32_t staging_bytes;
     void *machine;uint32_t machine_bytes;
+    uint32_t image_identity;
 };
 /* No writes to the reserved pool and no I/O. Output is unchanged on failure.
  * Only the boot-reserved 256 MiB span is accepted, outside all fixed LK/menu/
@@ -23,7 +24,7 @@ int saturn_kpa_partition(void *,uint32_t,struct saturn_kpa_memory *);
  * dirty/failed close. Release succeeds only after no retained core session.
  * This is KPA image ownership, not a menu/worker/game-launch API yet. */
 struct saturn_kpa_range {const void *base;size_t bytes;};
-#define SATURN_KPA_LIVE_MAX 26u
+#define SATURN_KPA_LIVE_MAX 27u
 /* Additional still-live caller spans and optional writer preparation are
  * checked under admission before any FAT/cache/image access. Preparation
  * returns zero on success; failure releases admission and returns I/O. */

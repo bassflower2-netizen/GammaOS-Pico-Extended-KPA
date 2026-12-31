@@ -73,6 +73,159 @@ replace("yabause/src/titan/titan.c", b"""int TitanDeInit()
    return 0;
 }
 """)
+# The pending Titan layers are not reconstructible from the current VDP
+# registers: VBlankOUT draws them before VDP1 latches new modes, and the
+# next VBlankIN composites those existing layers with the live registers.
+# Reset private lifetime state and expose bounded, pointer-free layer IO.
+replace("yabause/src/titan/titan.c",
+        b"memset(tt_context.vdp2framebuffer[i], 0, sizeof(u32) * 704 * 256);",
+        b"memset(tt_context.vdp2framebuffer[i], 0, sizeof(struct PixelData) * 704 * 256);")
+replace("yabause/src/titan/titan.c",
+        b"   tt_context.inited = 0;\n   return 0;",
+        b"""   tt_context.inited = 0;
+   tt_context.blend = NULL;
+   tt_context.trans = NULL;
+   return 0;""")
+replace("yabause/src/vidsoft.c",
+        b"   rbg0width = vdp2width = 320;\n   vdp2height = 224;",
+        b"""   VIDSoftVdp2SetResolution(0);
+   memset(sprite_window_mask, 0, sizeof sprite_window_mask);""")
+# Reserved height (3) must not repeatedly double an already doubled
+# frame height, which would exceed the pinned 704x512 display allocation.
+replace("yabause/src/vidsoft.c",
+        b"      default: break;\n   }\n\n   // Check for interlace",
+        b"      default: vdp2height = rbg0height; break;\n   }\n\n   // Check for interlace")
+titan_path = destination / "yabause/src/titan/titan.c"
+titan_path.write_bytes(titan_path.read_bytes() + b"""
+/* OTIT v1: mode, blend (0=uninitialized, 1..3 known modes), layer mask;
+ * 704x512 backscreen in 32-pixel runs (all four possible widths are
+ * multiples of 32), three line screens, packed sprite window, then
+ * five-byte pixels for non-zero active layers. Never serialize handles.
+ * Keep raw layers rather than a precomposited RGB image: TitanRender
+ * consults live priorities/colour maths at the next VBlankIN. */
+extern u8 sprite_window_mask[704 * 512];
+extern unsigned SaturnVdp2Mode(void);
+extern void SaturnVdp2RestoreMode(unsigned mode);
+#define SAT_TIT_W 704
+#define SAT_TIT_H 512
+#define SAT_TIT_GROUP 32
+int SaturnTitanCapture(void **stream)
+{
+   unsigned w=tt_context.vdp2width, h=tt_context.vdp2height;
+   unsigned rows=vdp2_interlace?h/2:h, mask=0;
+   u32 mode=SaturnVdp2Mode(), blend=0;
+   unsigned layer,x,y;
+   u8 row[SAT_TIT_W*5];
+   if (!tt_context.inited || (w!=320 && w!=352 && w!=640 && w!=704) ||
+       (rows!=224 && rows!=240 && rows!=256) || h>SAT_TIT_H)
+      return -1;
+   if (tt_context.trans) {
+      if (tt_context.blend==TitanBlendPixelsTop) blend=TITAN_BLEND_TOP+1;
+      else if (tt_context.blend==TitanBlendPixelsBottom) blend=TITAN_BLEND_BOTTOM+1;
+      else if (tt_context.blend==TitanBlendPixelsAdd) blend=TITAN_BLEND_ADD+1;
+      else return -1;
+   }
+   for (layer=0;layer<6;layer++) {
+      const struct PixelData *p=tt_context.vdp2framebuffer[layer];
+      for (x=0;x<w*rows;x++)
+         if (p[x].pixel || p[x].priority || p[x].linescreen ||
+             p[x].shadow_type || p[x].shadow_enabled) {
+            mask|=1u<<layer;
+            break;
+         }
+   }
+   MemStateWrite(&mode,4,1,stream);
+   MemStateWrite(&blend,4,1,stream);
+   MemStateWrite(&mask,4,1,stream);
+   for (y=0;y<SAT_TIT_H;y++) {
+      u32 colors[SAT_TIT_W/SAT_TIT_GROUP];
+      if (stream) for (x=0;x<SAT_TIT_W;x+=SAT_TIT_GROUP) {
+         const struct PixelData *p=tt_context.backscreen+y*SAT_TIT_W+x;
+         colors[x/SAT_TIT_GROUP]=p->pixel;
+         for (unsigned j=0;j<SAT_TIT_GROUP;j++)
+            if (p[j].pixel!=p->pixel || p[j].priority || p[j].linescreen ||
+                p[j].shadow_type || p[j].shadow_enabled) return -1;
+      }
+      MemStateWrite(colors,4,SAT_TIT_W/SAT_TIT_GROUP,stream);
+   }
+   for (layer=1;layer<4;layer++)
+      MemStateWrite(tt_context.linescreen[layer],4,SAT_TIT_H,stream);
+   for (y=0;y<SAT_TIT_H;y++) {
+      if (stream) for (x=0;x<SAT_TIT_W;x+=8) {
+         u8 bits=0;
+         for (unsigned j=0;j<8;j++)
+            if (sprite_window_mask[y*SAT_TIT_W+x+j]) bits|=1u<<j;
+         row[x/8]=bits;
+      }
+      MemStateWrite(row,1,SAT_TIT_W/8,stream);
+   }
+   for (layer=0;layer<6;layer++) if (mask&(1u<<layer)) {
+      const struct PixelData *p=tt_context.vdp2framebuffer[layer];
+      for (y=0;y<rows;y++) {
+         if (stream) for (x=0;x<w;x++,p++) {
+            if (p->priority>7 || p->linescreen>3 || p->shadow_type>2 ||
+                p->shadow_enabled>1) return -1;
+            memcpy(row+x*5,&p->pixel,4);
+            row[x*5+4]=p->priority | (p->linescreen<<3) |
+                        (p->shadow_type<<5) | (p->shadow_enabled<<7);
+         }
+         MemStateWrite(row,1,w*5,stream);
+      }
+   }
+   return 0;
+}
+int SaturnTitanRestore(const void *stream)
+{
+   u32 mode=0,blend=0,mask=0;
+   unsigned w,rows,layer,x,y;
+   u8 row[SAT_TIT_W*5];
+   if (!tt_context.inited) return -1;
+   MemStateRead(&mode,4,1,stream);
+   MemStateRead(&blend,4,1,stream);
+   MemStateRead(&mask,4,1,stream);
+   /* Same format constraints as the read-only envelope preflight. */
+   if ((mode&~0xf3u) || (mode&0x30u)==0x30u ||
+       ((mode&0xc0u)!=0 && (mode&0xc0u)!=0xc0u) || blend>3 || mask>63)
+      return -1;
+   SaturnVdp2RestoreMode(mode);
+   w=tt_context.vdp2width;
+   rows=vdp2_interlace?tt_context.vdp2height/2:tt_context.vdp2height;
+   if (blend) TitanSetBlendingMode(blend-1);
+   else { tt_context.blend=NULL; tt_context.trans=NULL; }
+   for (y=0;y<SAT_TIT_H;y++) {
+      u32 colors[SAT_TIT_W/SAT_TIT_GROUP]={0};
+      MemStateRead(colors,4,SAT_TIT_W/SAT_TIT_GROUP,stream);
+      for (x=0;x<SAT_TIT_W;x++) {
+         struct PixelData *p=tt_context.backscreen+y*SAT_TIT_W+x;
+         *p=(struct PixelData){.pixel=colors[x/SAT_TIT_GROUP]};
+      }
+   }
+   for (layer=1;layer<4;layer++)
+      MemStateRead(tt_context.linescreen[layer],4,SAT_TIT_H,stream);
+   for (y=0;y<SAT_TIT_H;y++) {
+      MemStateRead(row,1,SAT_TIT_W/8,stream);
+      for (x=0;x<SAT_TIT_W;x++)
+         sprite_window_mask[y*SAT_TIT_W+x]=(row[x/8]>>(x%8))&1u;
+   }
+   for (layer=0;layer<6;layer++) {
+      struct PixelData *p=tt_context.vdp2framebuffer[layer];
+      memset(p,0,SAT_TIT_W*(SAT_TIT_H/2)*sizeof *p);
+      if (mask&(1u<<layer)) for (y=0;y<rows;y++) {
+         MemStateRead(row,1,w*5,stream);
+         for (x=0;x<w;x++,p++) {
+            unsigned flags=row[x*5+4];
+            if (((flags>>5)&3u)==3u) return -1;
+            memcpy(&p->pixel,row+x*5,4);
+            p->priority=flags&7;
+            p->linescreen=(flags>>3)&3;
+            p->shadow_type=(flags>>5)&3;
+            p->shadow_enabled=flags>>7;
+         }
+      }
+   }
+   return 0;
+}
+""")
 # Clear every renderer handle even when initialization stopped before assigning
 # its replacement. Otherwise a retry can free another device's reused block.
 # VDP1 latches geometry at draw start. Its registers can subsequently
@@ -88,6 +241,16 @@ unsigned SaturnVdp1Mode(void)
 {
    return (vdp1pixelsize==2?0u:(vdp1width==1024?1u:3u)) |
           (vdp1interlace==2?4u:0u);
+}
+unsigned SaturnVdp2Mode(void)
+{
+   unsigned width=vdp2width==320?0:vdp2width==352?1:vdp2width==640?2:3;
+   unsigned height=rbg0height==224?0:rbg0height==240?1:2;
+   return width | (height<<4) | (vdp2_interlace?0xc0u:0u);
+}
+void SaturnVdp2RestoreMode(unsigned mode)
+{
+   VIDSoftVdp2SetResolution((u16)mode);
 }
 void SaturnVdp1RestoreMode(unsigned mode)
 {
@@ -136,6 +299,264 @@ replace("yabause/src/cs2.c",
         rufspartition->blocknum[rufspartition->numblocks] = 0xFF;
         return NULL;
      }""".replace(b"\n", b"\r\n"))
+# CS2 transfer cursors must remain valid at both sides of the final read.
+# The pinned word reader used strict '>' checks and read one word beyond
+# each advertised info payload. The data reader also ignored nonzero starts.
+# Preserve the completed-but-not-ended data phase and exact partition IDs.
+import re
+cs2_path = destination / "yabause/src/cs2.c"
+cs2 = cs2_path.read_bytes()
+def cs2_replace(old, new, count=1):
+    global cs2
+    old = old.encode().replace(b"\n", b"\r\n")
+    new = new.encode().replace(b"\n", b"\r\n")
+    if cs2.count(old) != count:
+        raise SystemExit("unexpected pinned CS2 transfer patch boundary: " + repr(old[:90]))
+    cs2 = cs2.replace(old, new)
+
+for limit in ("(0xCC * 2)", "(0x6 * 2)", "(254 * (0x6 * 2))", "(5 * 2)", "(12 * 2)"):
+    cs2_replace("Cs2Area->transfercount > " + limit,
+                "Cs2Area->transfercount >= " + limit)
+
+cs2_replace("u32 FASTCALL Cs2ReadLong(SH2_struct *sh, u32 addr) {", """/* The request start is a partition-relative sector index. Check it
+ * before dereferencing even if the guest edited a buffer mid-transfer. */
+static block_struct *SaturnCs2TransferBlock(void)
+{
+   partition_struct *p=Cs2Area->datatranspartition;
+   u32 at=(u32)Cs2Area->datatranssectpos+Cs2Area->datanumsecttrans;
+   if (!p || at>=p->numblocks || at>=MAX_BLOCKS || !p->block[at]) return NULL;
+   block_struct *b=p->block[at];
+   if (b->size<4 || b->size>2352 || (b->size&3) ||
+       (Cs2Area->datatransoffset&3) || Cs2Area->datatransoffset>(u32)b->size-4)
+      return NULL;
+   return b;
+}
+
+static void SaturnCs2FinishDelete(void)
+{
+   partition_struct *p=Cs2Area->datatranspartition;
+   u32 first=Cs2Area->datatranssectpos, count=Cs2Area->datasectstotrans;
+   Cs2Area->datatranstype=CDB_DATATRANSTYPE_INVALID;
+   if (!p || first>p->numblocks || count>p->numblocks-first) return;
+   for (u32 i=first;i<first+count;i++) {
+      if (p->block[i]) {
+         p->size-=p->block[i]->size;
+         Cs2FreeBlock(p->block[i]);
+      }
+      p->block[i]=NULL; p->blocknum[i]=0xFF;
+   }
+   Cs2SortBlocks(p);
+   p->numblocks-=count;
+   if (Cs2Area->blockfreespace==MAX_BLOCKS) Cs2Area->isonesectorstored=0;
+}
+
+u32 FASTCALL Cs2ReadLong(SH2_struct *sh, u32 addr) {""")
+# Replace both data-port dereferences (explicitly before obtaining data).
+cs2_replace("""                        const u8 *ptr = &Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+
+                        if (Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans] == NULL)
+                        {
+                           CDLOG("cs2\\t: datatranspartition->block[Cs2Area->datanumsecttrans] was NULL");
+                           return 0;
+                        }""", """                        block_struct *b=SaturnCs2TransferBlock();
+                        if (!b) return 0;
+                        const u8 *ptr=b->data+Cs2Area->datatransoffset;""")
+cs2_replace("""               const u8 *ptr = &Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+
+               if (Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans] == NULL)
+               {
+                  CDLOG("cs2\\t: datatranspartition->block[Cs2Area->datanumsecttrans] was NULL");
+                  return;
+               }""", """               block_struct *b=SaturnCs2TransferBlock();
+               if (!b) return;
+               u8 *ptr=b->data+Cs2Area->datatransoffset;""")
+cs2_replace("Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->size)", "(u32)b->size)", 2)
+cs2_replace("""         const u8 *src = &Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->data[Cs2Area->datatransoffset];
+         const u32 size = Cs2Area->datatranspartition->block[Cs2Area->datanumsecttrans]->size;""",
+            """         block_struct *b=SaturnCs2TransferBlock();
+         if (!b) break;
+         const u8 *src=b->data+Cs2Area->datatransoffset;
+         const u32 size=b->size;""", 2)
+# All four GET+DELETE completion paths must delete the requested sectors
+# once, subtract their actual sizes (not the number of bytes read), and
+# keep the persisted block-number array in sync with its pointer array.
+pattern = rb"(?m)^[ \t]*Cs2Area->datatranstype = CDB_DATATRANSTYPE_INVALID;\r\n\r\n(?:[ \t]*//[^\r\n]*\r\n)?[ \t]*for \(i = Cs2Area->datatranssectpos;.*?Cs2Area->datatranspartition->numblocks -= Cs2Area->datasectstotrans;"
+cs2, replaced = re.subn(pattern, b"         SaturnCs2FinishDelete();", cs2, flags=re.S)
+if replaced != 4:
+    raise SystemExit("unexpected GET+DELETE sites: " + str(replaced))
+# The loop counters removed above are no longer used.
+cs2_replace("  s32 i;\n  u32 val = 0;", "  u32 val = 0;")
+cs2_replace("void Cs2EndDataTransfer(void) {\n  s32 i;", "void Cs2EndDataTransfer(void) {")
+cs2_replace("         u32 i;\n\n         SaturnCs2FinishDelete();", "         SaturnCs2FinishDelete();", 2)
+cs2_replace("""  Cs2Area->cdwnum = 0;
+
+  Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK;
+}""", """  Cs2Area->datatranstype=CDB_DATATRANSTYPE_INVALID;
+  Cs2Area->infotranstype=-1;
+  Cs2Area->transfercount=0;
+  Cs2Area->cdwnum = 0;
+  Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK;
+}""")
+cs2_replace("""           part->block[to] = part->block[from];""",
+            """           part->block[to] = part->block[from];
+           part->blocknum[to] = part->blocknum[from];""")
+cs2_replace("""      part->block[to] = NULL;""", """      part->block[to] = NULL;
+      part->blocknum[to] = 0xFF;""")
+# Resolve special "last sector"/"through end" values safely, including
+# nonempty partition checks from the command handlers.
+start = cs2.index(b"static INLINE void CalcSectorOffsetNumber(")
+end = cs2.index(b"\r\n}\r\n", start) + len(b"\r\n}")
+cs2 = cs2[:start] + b"""static INLINE int CalcSectorOffsetNumber(u32 bufno, u32 *sectoffset, u32 *sectnum)
+{
+   u32 available=Cs2Area->partition[bufno].numblocks;
+   if (!available) return -1;
+   if (*sectoffset==0xFFFF) *sectoffset=available-1;
+   if (*sectoffset>=available) return -1;
+   if (*sectnum==0xFFFF) *sectnum=available-*sectoffset;
+   return !*sectnum || *sectnum>available-*sectoffset ? -1 : 0;
+}""".replace(b"\n",b"\r\n") + cs2[end:]
+for prefix in ("gsd", "dsd", "gtdsd"):
+    call = f"CalcSectorOffsetNumber({prefix}bufno, &{prefix}sectoffset, &{prefix}sectnum)"
+    cs2_replace("   " + call + ";", "   if (" + call + """) {
+      doCDReport(CDB_STAT_REJECT);
+      Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK | CDB_HIRQ_EHST;
+      return;
+   }""")
+cs2_replace("   Cs2Area->datatranspartition = Cs2Area->partition + gtdsdbufno;",
+            "   Cs2Area->datatranspartition = Cs2Area->partition + gtdsdbufno;\n   Cs2Area->datatranspartitionnum = (u8)gtdsdbufno;")
+# PUT appends its new sectors rather than overwriting pre-existing data.
+# Reject empty/full requests before creating a meaningless active cursor.
+cs2_replace("     if (psdsectnum > Cs2Area->blockfreespace)",
+            "     if (!psdsectnum || psdsectnum > Cs2Area->blockfreespace ||\n         psdsectnum > MAX_BLOCKS-Cs2Area->partition[psdbufno].numblocks)")
+cs2_replace("         putpartition->size = 0;", """         u32 first=putpartition->numblocks;
+         if (!first) putpartition->size=0;""")
+cs2_replace("         Cs2Area->datatranssectpos = 0;", "         Cs2Area->datatranssectpos = (u16)first;")
+# Reset all free-sector accounting when Reset Selector clears every buffer.
+cs2_replace("""     Cs2Area->isonesectorstored = 0;
+     Cs2Area->datatranstype = CDB_DATATRANSTYPE_INVALID;
+  }
+
+  doCDReport(Cs2Area->status);""", """     Cs2Area->blockfreespace = MAX_BLOCKS;
+     Cs2Area->isonesectorstored = 0;
+     Cs2Area->datatranstype = CDB_DATATRANSTYPE_INVALID;
+  }
+
+  doCDReport(Cs2Area->status);""")
+# The R-W subcode group is persistent guest-visible state. It used to
+# be function-static, survive close/reset, and index past the 96 bytes
+# of subchannel data after four requests at the same FAD.
+cs2_replace("void Cs2Reset(void) {", """static u32 saturn_rw_fad=0xffffffffu;
+static u16 saturn_rw_group=0;
+void SaturnCs2CaptureSubcode(u32 out[2]) { out[0]=saturn_rw_fad; out[1]=saturn_rw_group; }
+void SaturnCs2RestoreSubcode(const u32 in[2]) { saturn_rw_fad=in[0]; saturn_rw_group=(u16)in[1]; }
+void Cs2Reset(void) {""")
+cs2_replace("  u32 i, i2;\n\n  switch (Cs2Area->cdi->GetStatus())",
+            "  u32 i, i2;\n  saturn_rw_fad=0xffffffffu; saturn_rw_group=0;\n\n  switch (Cs2Area->cdi->GetStatus())")
+cs2_replace("             static int lastfad=0;\n             static u16 group=0;\n","")
+cs2_replace("Cs2Area->FAD != lastfad","Cs2Area->FAD != saturn_rw_fad")
+cs2_replace("lastfad = Cs2Area->FAD;\n                group = 0;","saturn_rw_fad = Cs2Area->FAD;\n                saturn_rw_group = 0;")
+cs2_replace("                group++;","                saturn_rw_group=(saturn_rw_group+1u)&3u;")
+cs2_replace("Cs2Area->reg.CR4 = group;", "Cs2Area->reg.CR4 = saturn_rw_group;")
+cs2_replace("(24*group)", "(24*saturn_rw_group)")
+cs2_replace("rel_fad = Cs2Area->FAD-(Cs2Area->TOC[Cs2Area->track-1] & 0xFFFFFF);",
+            "rel_fad = Cs2Area->track>=1 && Cs2Area->track<=99 ? Cs2Area->FAD-(Cs2Area->TOC[Cs2Area->track-1] & 0xFFFFFF) : 0;")
+# Reject disconnected and cyclic routes rather than dereferencing a
+# sentinel partition or hanging forever on a cycle of false connectors.
+cs2_replace("  return &Cs2Area->partition[curfilter->condtrue];",
+            "  if (!curfilter || curfilter->condtrue>=MAX_SELECTORS) return NULL;\n  return &Cs2Area->partition[curfilter->condtrue];")
+cs2_replace("  for (;;)\n  {\n     // reset result",
+            """  for (unsigned hops=0;hops<MAX_SELECTORS;hops++)
+  {
+     if (!curfilter) return NULL;
+     // reset result""")
+cs2_replace("        fltpartition = &Cs2Area->partition[curfilter->condtrue];",
+            "        if (curfilter->condtrue>=MAX_SELECTORS) return NULL;\n        fltpartition = &Cs2Area->partition[curfilter->condtrue];")
+cs2_replace("if (curfilter->condfalse == 0xFF)", "if (curfilter->condfalse >= MAX_SELECTORS)")
+cs2_replace("  // Allocate block\n  fltpartition->block",
+            "  if (!fltpartition || fltpartition->numblocks>=MAX_BLOCKS) return NULL;\n  // Allocate block\n  fltpartition->block")
+cs2_replace("&& !Cs2Area->isbufferfull)\n  {\n     // Allocate Block",
+            "&& !Cs2Area->isbufferfull && rufspartition->numblocks<MAX_BLOCKS)\n  {\n     // Allocate Block")
+cs2_replace("        if (Cs2Area->datatranspartition->size <= 0) break;",
+            "        if (!Cs2Area->datatranspartition || Cs2Area->datatranspartition->size <= 0) break;")
+cs2_replace("     Cs2SetupFileInfoTransfer(gfifid);", """     if (gfifid>=MAX_FILES) {
+        doCDReport(CDB_STAT_REJECT);
+        Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK;
+        return;
+     }
+     Cs2SetupFileInfoTransfer(gfifid);""")
+# File offsets are 24-bit values, the selected filter and file table
+# have finite bounds, and an offset beyond EOF cannot start playback.
+cs2_replace("rfoffset = ((Cs2Area->reg.CR1 & 0xFF) << 8) | Cs2Area->reg.CR2;",
+            "rfoffset = ((Cs2Area->reg.CR1 & 0xFF) << 16) | Cs2Area->reg.CR2;")
+cs2_replace("rffid = ((Cs2Area->reg.CR3 & 0xFF) << 8) | Cs2Area->reg.CR4;",
+            "rffid = ((Cs2Area->reg.CR3 & 0xFF) << 16) | Cs2Area->reg.CR4;")
+cs2_replace("""  rfsize = ((Cs2Area->fileinfo[rffid].size + Cs2Area->getsectsize - 1) /
+           Cs2Area->getsectsize) - rfoffset;""", """  if (rffid>=MAX_FILES || rffilternum>=MAX_SELECTORS || !Cs2Area->getsectsize) {
+     doCDReport(CDB_STAT_REJECT);
+     Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK;
+     return;
+  }
+  rfsize=Cs2Area->fileinfo[rffid].size/Cs2Area->getsectsize+
+         (Cs2Area->fileinfo[rffid].size%Cs2Area->getsectsize!=0);
+  if (rfoffset>=rfsize || Cs2Area->fileinfo[rffid].lba>0xFFFFFFu ||
+      rfsize>0xFFFFFFu-Cs2Area->fileinfo[rffid].lba) {
+     doCDReport(CDB_STAT_REJECT);
+     Cs2Area->reg.HIRQ |= CDB_HIRQ_CMOK;
+     return;
+  }
+  rfsize-=rfoffset;""")
+cs2_replace("   // sort remaining blocks\n   Cs2SortBlocks(&Cs2Area->partition[dsdbufno]);",
+            """   if (Cs2Area->datatranspartition==&Cs2Area->partition[dsdbufno])
+      Cs2Area->datatranstype=CDB_DATATRANSTYPE_INVALID;
+   // sort remaining blocks
+   Cs2SortBlocks(&Cs2Area->partition[dsdbufno]);""")
+cs2_path.write_bytes(cs2)
+
+# SH-2 WDT register bytes alone are insufficient: the internal divider,
+# mode and fractional remainder determine when the next IRQ is raised.
+sh2_path=destination / "yabause/src/sh2core.c"
+sh2=sh2_path.read_bytes()
+def sh2_replace(old,new):
+    global sh2
+    old=old.encode();new=new.encode()
+    if sh2.count(old)!=1:
+        raise SystemExit("unexpected SH2 state patch: " + repr(old[:80]))
+    sh2=sh2.replace(old,new)
+for tag in ("MSH2","SSH2"):
+    sh2_replace('MemStateWriteHeader(stream, "' + tag + '", 1)',
+                'MemStateWriteHeader(stream, "' + tag + '", 2)')
+sh2_replace("   context->isIdle = 0;", "   context->isIdle = 0;\n   context->isSleeping = 0;")
+sh2_replace("   MemStateWrite((void *)&context->instruction, sizeof(u16), 1, stream);",
+            """   MemStateWrite((void *)&context->instruction, sizeof(u16), 1, stream);
+   /* SATCAP04 SH2 v2: pointer-free watchdog state and sleep flag. */
+   MemStateWrite(&context->wdt.isenable,4,1,stream);
+   MemStateWrite(&context->wdt.isinterval,4,1,stream);
+   MemStateWrite(&context->wdt.leftover,4,1,stream);
+   MemStateWrite(&context->wdt.shift,4,1,stream);
+   MemStateWrite(&context->isSleeping,1,1,stream);""")
+sh2_replace("   MemStateRead((void *)&context->instruction, sizeof(u16), 1, stream);",
+            """   MemStateRead((void *)&context->instruction, sizeof(u16), 1, stream);
+   MemStateRead(&context->wdt.isenable,4,1,stream);
+   MemStateRead(&context->wdt.isinterval,4,1,stream);
+   MemStateRead(&context->wdt.leftover,4,1,stream);
+   MemStateRead(&context->wdt.shift,4,1,stream);
+   MemStateRead(&context->isSleeping,1,1,stream);""")
+sh2_path.write_bytes(sh2)
+# A masked guest can queue more distinct IRQ vectors than the fixed
+# interpreter table has slots. Keep the highest priority pending entries.
+sh2int_path=destination / "yabause/src/sh2int.c"
+sh2int=sh2int_path.read_bytes()
+old=b"   context->interrupts[context->NumberOfInterrupts].level = level;"
+new=b"""   if (context->NumberOfInterrupts>=MAX_INTERRUPTS)
+   {
+      if (level<=context->interrupts[0].level) return;
+      for (i=1;i<MAX_INTERRUPTS;i++) context->interrupts[i-1]=context->interrupts[i];
+      context->NumberOfInterrupts=MAX_INTERRUPTS-1;
+   }
+   context->interrupts[context->NumberOfInterrupts].level = level;"""
+if sh2int.count(old)!=1: raise SystemExit("unexpected SH2 interrupt queue boundary")
+sh2int_path.write_bytes(sh2int.replace(old,new))
+
 # Parse fixed IP windows without native scanf or cross-field whitespace scans.
 replace("yabause/src/cs2.c", b'#include "cs2.h"',
         b'#include "cs2.h"\nextern void SaturnOwnedIPToken(char *, size_t, const char *, size_t);')

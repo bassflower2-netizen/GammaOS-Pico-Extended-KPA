@@ -148,7 +148,7 @@ static void rejection_tests(uint8_t *p,size_t n,void *memory)
     /* Corruption of unrestricted bytes still has to fail before any
      * change to live RAM, sound, video or services. */
     const size_t bitrot[]={payload(p,n,"WRAM")+43,payload(p,n,"SCSP")+0x4000,
-                           payload(p,n,"OVID")+68,n-17,n-1};
+                           payload(p,n,"OVID")+68,payload(p,n,"OTIT")+40,n-17,n-1};
     for(unsigned i=0;i<sizeof bitrot/sizeof *bitrot;i++) {
         p[bitrot[i]]^=1;
         assert(saturn_engine_restore_native(p,n)==SATURN_ARGUMENT);
@@ -166,10 +166,15 @@ static void rejection_tests(uint8_t *p,size_t n,void *memory)
         dsp+offsetof(scudspregs_struct,delayed),dsp+offsetof(scudspregs_struct,DataRamPage),
         dsp+offsetof(scudspregs_struct,DataRamReadAddress),dsp+offsetof(scudspregs_struct,CT)+3,
         12u,28u,36u,40u,payload(p,n,"CART"),payload(p,n,"CS2 "),
-        cpu+word(p+cpu-4)-4u, /* master cannot identify as slave */
+        cpu+word(p+cpu-4)-21u, /* master cannot identify as slave */
+        cpu+word(p+cpu-4)-20u, /* invalid idle */
+        cpu+word(p+cpu-4)-1u, /* invalid sleep flag */
+        cpu+word(p+cpu-4)-5u, /* invalid WDT shift */
+        cpu+word(p+cpu-4)-9u+2u, /* invalid WDT remainder */
         payload(p,n,"SSH2"),payload(p,n,"OPAD")+267u,
         sys+SYS_CLOCK*4u,sys+SYS_SH2_FRAC*4u+2u,sys+SYS_CD_PARTITION*4u,
-        payload(p,n,"OVID"),payload(p,n,"OVID")+16,payload(p,n,"OAUD")+4u,
+        payload(p,n,"OVID"),payload(p,n,"OVID")+16,
+        payload(p,n,"OTIT"),payload(p,n,"OTIT")+4,payload(p,n,"OTIT")+8,payload(p,n,"OAUD")+4u,
         payload(p,n,"OM68")+9u*4u,payload(p,n,"OM68")+7u*4u
     };
     for(unsigned i=0;i<sizeof offsets/sizeof *offsets;i++) {
@@ -440,18 +445,11 @@ static void voices_all(void *first,void *second)
 struct picture { uint32_t hash,width,height,lit; };
 static struct picture actual;
 static unsigned draws;
-/* Temporary P2.16 diagnosis: raw snapshots of want[0] and got[0]. */
-static uint16_t snap_a[320u*448u],snap_b[320u*448u];
-static int snap_target; /* 1 -> snap_a, 2 -> snap_b */
 static void picture_out(void *ctx,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
 {
     assert(ctx==&actual && p && pitch==2u*w);
     actual=(struct picture){digest(1,p,h*pitch),w,h,0};
     for(size_t i=0;i<(size_t)h*w;i++)actual.lit+=p[i]!=p[0];
-    if(snap_target && (size_t)w*h<=sizeof snap_a/sizeof *snap_a) {
-        memcpy(snap_target==1?snap_a:snap_b,p,(size_t)w*h*sizeof(uint16_t));
-        snap_target=0;
-    }
     ++draws;
 }
 static struct picture next_picture(void)
@@ -529,9 +527,10 @@ static void picture_test(unsigned fields,void *memory,void *other)
 /* A mid-game VDP1 mode switch: 16-bit normal geometry is drawn first,
  * then the guest switches TVMR to 8-bit and draws again. Capture
  * happens after the switch, before any expected frames are sampled.
- * Restore must bring back the latched geometry (SaturnVdp1RestoreMode),
- * not guess it from the current registers, or the retained
- * framebuffers composite with the wrong pixel size and width. The
+ * Restore must bring back the latched geometry AND the layers already
+ * prepared before the draw, not recompute the previous field from the
+ * new geometry. The original replay had 64 pixels at the right locations
+ * but composed them with the wrong palette. The
  * 8-bit picture is palette-driven, so CRAM is programmed first: with
  * an empty color RAM every lookup yields black and a geometry fault
  * would be invisible. */
@@ -570,7 +569,6 @@ static void vdp_mode_switch(void *first,void *second)
     unsigned mode=word(state+payload(state,(size_t)n,"OVID")+16u);
     assert((mode&1u)==1u && (mode&3u)!=2u);
     struct picture want[4];
-    snap_target=1;
     for(unsigned i=0;i<4;i++) {
         want[i]=next_picture();
         assert(actual.width==320u && actual.height==224u);
@@ -591,27 +589,10 @@ static void vdp_mode_switch(void *first,void *second)
         unsigned saved=draws;
         assert(!saturn_engine_restore_native(state,(size_t)n) && saved==draws);
         for(unsigned i=0;i<4;i++) {
-            if(reopen==0 && i==0)snap_target=2;
             struct picture got=next_picture();
             if(memcmp(&got,&want[i],sizeof got)) {
                 fprintf(stderr,"mode-switch mismatch reopen=%u frame=%u hash %08x/%08x lit %u/%u\n",
                         reopen,i,got.hash,want[i].hash,got.lit,want[i].lit);
-                if(reopen==0 && i==0) {
-                    unsigned shown=0;
-                    for(unsigned y=0;y<224u && shown<24u;y++)
-                        for(unsigned x=0;x<320u && shown<24u;x++) {
-                            uint16_t a=snap_a[y*320u+x],b=snap_b[y*320u+x];
-                            if(a!=b) { fprintf(stderr,"  diff %u,%u want=%04x got=%04x\n",x,y,a,b); shown++; }
-                        }
-                    unsigned n=0;
-                    for(unsigned y=0;y<224u && n<8u;y++)
-                        for(unsigned x=0;x<320u && n<8u;x++)
-                            if(snap_a[y*320u+x]!=snap_a[0]) { fprintf(stderr,"  want lit %u,%u=%04x\n",x,y,snap_a[y*320u+x]); n++; }
-                    n=0;
-                    for(unsigned y=0;y<224u && n<8u;y++)
-                        for(unsigned x=0;x<320u && n<8u;x++)
-                            if(snap_b[y*320u+x]!=snap_b[0]) { fprintf(stderr,"  got  lit %u,%u=%04x\n",x,y,snap_b[y*320u+x]); n++; }
-                }
                 abort();
             }
         }
@@ -619,6 +600,160 @@ static void vdp_mode_switch(void *first,void *second)
     }
     free(state);
     puts("Saturn VDP1 mid-game mode switch 16-bit to 8-bit replay passed in-session and relocated");
+}
+/* VDP2 mode and live CRAM/backscreen change after a picture is prepared.
+ * Frame zero must preserve the old pending layers at the old resolution,
+ * while subsequent frames use the newly requested high-resolution field.
+ * Exercise the full compositor, not only the opaque sprite fast path. */
+static void vdp2_pending_switch(void *first,void *second)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=1,
+        .video=picture_out,.context=&actual,.cart_ram_mib=4};
+    assert(!saturn_engine_begin(first,SATURN_ENGINE_ARENA_MIN,&cfg));
+    static const uint8_t loop[]={0xaf,0xfe,0,9};
+    assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+    MappedMemoryWriteWordNocache(MSH2,0x05f80000u,0x8100);
+    MappedMemoryWriteWordNocache(MSH2,0x05f800e0u,0x0020);
+    MappedMemoryWriteWordNocache(MSH2,0x05f800f0u,0x0707);
+    MappedMemoryWriteWordNocache(MSH2,0x05f800ecu,0x0040); /* CCCTL sprite colour calculation */
+    MappedMemoryWriteWordNocache(MSH2,0x05f800aeu,0x2000); /* back screen word address */
+    MappedMemoryWriteWordNocache(MSH2,0x05e04000u,0x03e0);
+    sprite(48,0x801f);
+    next_picture();next_picture();next_picture();
+    /* The backing word and blend selection are no longer the values used
+     * during preparation; the next prepared field uses the new geometry. */
+    MappedMemoryWriteWordNocache(MSH2,0x05f80000u,0x81e3);
+    MappedMemoryWriteWordNocache(MSH2,0x05f800ecu,0x0140);
+    MappedMemoryWriteWordNocache(MSH2,0x05e04000u,0x7c00);
+    int n=saturn_engine_capture_size();
+    assert(n>0 && (unsigned)n<=16u*1024u*1024u);
+    uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
+    size_t titan=payload(state,n,"OTIT");
+    assert(word(state+titan)==0 && (word(state+titan+8)&32u));
+    /* Reject a syntactically valid CRC with the reserved shadow type
+     * before changing even one byte in the healthy live state. */
+    unsigned off=titan+SATURN_TITAN_FIXED_BYTES+4u;
+    uint8_t old=state[off];state[off]=(old&0x9fu)|0x60u;
+    saturn_state_seal(state,n);
+    assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
+    state[off]=old;saturn_state_seal(state,n);
+    uint8_t *unchanged=malloc(n);assert(unchanged);
+    assert(saturn_engine_capture(unchanged,n)==n && !memcmp(state,unchanged,n));
+    free(unchanged);
+    struct picture want[5];
+    for(unsigned i=0;i<5;i++) {
+        want[i]=next_picture();
+        assert(actual.width==(i?704u:320u) && actual.height==(i?512u:224u));
+    }
+    assert(want[0].hash!=want[1].hash);
+    /* Confirm ACTUAL high-resolution pending state is below the bound,
+     * not merely a large request whose previous picture was still small. */
+    int high=saturn_engine_capture_size();
+    assert(high>0 && (unsigned)high<=16u*1024u*1024u);
+    uint8_t *high_state=malloc(high);
+    assert(high_state && saturn_engine_capture(high_state,high)==high);
+    size_t high_titan=payload(high_state,high,"OTIT");
+    assert(word(high_state+high_titan)==0xe3u);
+    /* Worst-size stress record: fill all six serialized layer planes at
+     * the largest field extent with genuine pixel data from one plane.
+     * This is a format/capacity roundtrip, not a graphics-mode claim.
+     * The real compositor transition above remains an independent test. */
+    uint32_t high_len=word(high_state+high_titan-4u),all_len=SATURN_TITAN_MAX_BYTES;
+    assert(high_len>SATURN_TITAN_FIXED_BYTES&&high_len<=all_len);
+    assert((high_len-SATURN_TITAN_FIXED_BYTES)%SATURN_TITAN_LAYER_MAX_BYTES==0);
+    size_t max_n=(size_t)high-high_len+all_len;
+    assert(max_n<=16u*1024u*1024u);
+    uint8_t *max_state=malloc(max_n),*again=malloc(max_n);assert(max_state&&again);
+    memcpy(max_state,high_state,high_titan+SATURN_TITAN_FIXED_BYTES);
+    memcpy(max_state+high_titan-4,&all_len,4);
+    uint32_t mask=63;memcpy(max_state+high_titan+8,&mask,4);
+    for(unsigned layer=0;layer<6;layer++)
+        memcpy(max_state+high_titan+SATURN_TITAN_FIXED_BYTES+(size_t)layer*SATURN_TITAN_LAYER_MAX_BYTES,
+               high_state+high_titan+SATURN_TITAN_FIXED_BYTES,SATURN_TITAN_LAYER_MAX_BYTES);
+    memcpy(max_state+high_titan+all_len,high_state+high_titan+high_len,(size_t)high-high_titan-high_len);
+    saturn_state_seal(max_state,max_n);
+    assert(!saturn_engine_restore_native(max_state,max_n));
+    assert(saturn_engine_capture_size()==(int)max_n&&saturn_engine_capture(again,max_n)==(int)max_n);
+    assert(!memcmp(max_state,again,max_n));
+    printf("Saturn all six full Titan layer planes and 4 MiB cartridge exact capacity roundtrip: %zu bytes\n",max_n);
+    free(max_state);free(again);free(high_state);
+    for(unsigned reopen=0;reopen<2;reopen++) {
+        if(reopen)assert(!saturn_engine_begin(second,SATURN_ENGINE_ARENA_MIN,&cfg));
+        unsigned saved=draws;
+        assert(!saturn_engine_restore_native(state,n) && saved==draws);
+        for(unsigned i=0;i<5;i++) {
+            struct picture got=next_picture();
+            if(memcmp(&got,&want[i],sizeof got)) {
+                fprintf(stderr,"VDP2 pending switch reopen=%u frame=%u hash %08x/%08x dimensions %ux%u/%ux%u\n",
+                        reopen,i,got.hash,want[i].hash,got.width,got.height,want[i].width,want[i].height);
+                abort();
+            }
+        }
+        assert(!saturn_engine_end());
+    }
+    free(state);
+    printf("Saturn VDP2 pending layers, full compositor, 320x224 -> 704x512 interlace replay passed; captures %d/%d bytes\n",n,high);
+}
+/* Program actual SH-2 interval-timer registers on both CPUs. A
+ * disabled/mis-divided timer after restore fails both the exact counter
+ * sequence and the independently queued masked interrupt. */
+struct watchdog_observation {
+    uint32_t counter[2],status[2],leftover[2],irq[2],ram[2];
+};
+static void watchdog_observe(struct watchdog_observation *o)
+{
+    memset(o,0,sizeof *o);
+    for(unsigned i=0;i<2;i++) {
+        const SH2_struct *sh=i?SSH2:MSH2;
+        o->counter[i]=sh->onchip.WTCNT;o->status[i]=sh->onchip.WTCSR;
+        o->leftover[i]=sh->wdt.leftover;
+        for(unsigned j=0;j<sh->NumberOfInterrupts;j++)
+            if(sh->interrupts[j].vector==0x50u+i) {
+                assert(sh->interrupts[j].level==4);o->irq[i]++;
+            }
+        assert(!saturn_engine_read32(0x06008000u+i*4u,&o->ram[i]));
+    }
+}
+static void watchdog_replay(void *first,void *second)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1};
+    assert(!saturn_engine_begin(first,SATURN_ENGINE_ARENA_MIN,&cfg));boot();
+    for(unsigned i=0;i<2;i++) {
+        SH2_struct *sh=i?SSH2:MSH2;
+        MappedMemoryWriteWordNocache(sh,0xfffffee2u,0x0040u);
+        MappedMemoryWriteWordNocache(sh,0xfffffee4u,(uint16_t)((0x50u+i)<<8));
+        MappedMemoryWriteWordNocache(sh,0xfffffe80u,(uint16_t)(0x5a00u+(i*30u)));
+        MappedMemoryWriteWordNocache(sh,0xfffffe80u,0xa527u);
+        assert(sh->wdt.isenable==0x20 && sh->wdt.shift==13);
+    }
+    assert(!saturn_engine_frame());
+    struct watchdog_observation initial,want[6],got;
+    watchdog_observe(&initial);
+    assert(initial.counter[0] && initial.counter[1]>initial.counter[0] &&
+           !(initial.status[0]&0x80) && !(initial.status[1]&0x80));
+    assert(initial.leftover[0] || initial.leftover[1]);
+    int n=saturn_engine_capture_size();
+    uint8_t *state=malloc(n);assert(state && saturn_engine_capture(state,n)==n);
+    for(unsigned f=0;f<6;f++) {
+        assert(!saturn_engine_frame());watchdog_observe(&want[f]);
+    }
+    assert(want[5].irq[0]==1 && want[5].irq[1]==1);
+    assert((want[5].status[0]&0x80) && (want[5].status[1]&0x80));
+    for(unsigned reopen=0;reopen<2;reopen++) {
+        if(reopen)assert(!saturn_engine_begin(second,SATURN_ENGINE_ARENA_MIN,&cfg));
+        else {
+            MappedMemoryWriteWordNocache(MSH2,0xfffffe80u,0xa500u);
+            MappedMemoryWriteWordNocache(SSH2,0xfffffe80u,0xa562u);
+        }
+        assert(!saturn_engine_restore_native(state,n));watchdog_observe(&got);
+        assert(!memcmp(&got,&initial,sizeof got));
+        for(unsigned f=0;f<6;f++) {
+            assert(!saturn_engine_frame());watchdog_observe(&got);
+            assert(!memcmp(&got,&want[f],sizeof got));
+        }
+        assert(!saturn_engine_end());
+    }
+    free(state);puts("Saturn dual SH-2 watchdog divider, fractional counter and pending IRQ replay passed");
 }
 int main(void)
 {
@@ -631,6 +766,8 @@ int main(void)
     for(unsigned fields=0;fields<2;fields++)picture_test(fields,first,second);
     voices_all(first,second);
     vdp_mode_switch(first,second);
+    vdp2_pending_switch(first,second);
+    watchdog_replay(first,second);
     assert(delay_seen && (phases&13u)==13u);
     puts("Saturn SCU DSP delayed jump and SCSP banks, slots 0/31, attack/sustain/release replay passed");
     free(first);free(second);

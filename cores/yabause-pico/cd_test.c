@@ -196,8 +196,10 @@ static void reject_transfers(uint8_t *state,int n,struct disk *disk)
     assert(*route==3 && sel[5]==3 && sel[6]==TRANSFER_PREFIX && sel[16]==2);
     assert(row[4+MAX_BLOCKS]==2 && row[4]!=row[5]);
     const struct {uint8_t *field,invalid;} cases[]={
-        {aux+3,128},{aux+28,24},{route,2},{sel+6,1},{sel+7,8},
-        {sel+10,3},{sel+16,3},{row+4,255},{row+5,row[4]},{row+4+MAX_BLOCKS,1}
+        {aux+3,128},{aux+28,24},{aux+SATURN_CD_AUX_BYTES-8u,4},{aux+SATURN_CD_AUX_BYTES-4u,3},{route,2},{sel+6,1},{sel+7,8},
+        {sel+10,3},{sel+16,3},{sel+18,MAX_BLOCKS-1},
+        {row,1},{row+4,255},{row+5,row[4]},{row+6,row[4]},
+        {row+4+MAX_BLOCKS,1},{row+(5u+MAX_BLOCKS)+4,row[4]}
     };
     for(unsigned i=0;i<sizeof cases/sizeof *cases;i++) {
         uint8_t old=*cases[i].field;
@@ -208,14 +210,16 @@ static void reject_transfers(uint8_t *state,int n,struct disk *disk)
     }
     /* Multi-word cases the single-byte table cannot express. Each is
      * rejected only by the strict active-transfer invariant in
-     * saturn_cd_check (count>0, current<count, PUT first==0). */
+     * saturn_cd_check (count>0, current<=count, terminal offset==0,
+     * request extent within the selected partition). */
     uint8_t *cs2=chunk(state,n,"CS2 ");
     uint8_t *modes=cs2+(4u+sizeof(blockregs_struct)+4u+6u+4u)+8u+102u*4u+8u;
     uint8_t keep[10];
     memcpy(keep,sel+6,4);memcpy(keep+4,sel+10,2);
     memcpy(keep+6,sel+14,2);memcpy(keep+8,sel+16,2);
-    /* current==count with offset 0 was accepted by the old rule. */
-    put32(sel+6,0);put16(sel+10,2);
+    /* At the terminal cursor, nonzero offset is invalid. The real
+     * terminal state with offset zero is tested independently. */
+    put32(sel+6,4);put16(sel+10,2);
     saturn_state_seal(state,n);
     assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
     memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);
@@ -224,18 +228,17 @@ static void reject_transfers(uint8_t *state,int n,struct disk *disk)
     saturn_state_seal(state,n);
     assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
     memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);memcpy(sel+16,keep+8,2);
-    /* PUT with first!=0: count 1 fits the bounds, current==offset==0. */
+    /* PUT with a range beyond the last sector must refuse. */
     uint8_t type=modes[16];
-    put32(sel+6,0);put16(sel+10,0);put16(sel+14,1);put16(sel+16,1);
+    put32(sel+6,0);put16(sel+10,0);put16(sel+14,1);put16(sel+16,2);
     modes[16]=3; /* PUTSECTOR */
     saturn_state_seal(state,n);
     assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
     memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);
     memcpy(sel+14,keep+6,2);memcpy(sel+16,keep+8,2);modes[16]=type;
     saturn_state_seal(state,n);
-    /* PUT with available!=count: Cs2PutSectorData allocates exactly
-     * psdsectnum blocks before the transfer starts. */
-    put32(sel+6,0);put16(sel+10,0);put16(sel+14,0);put16(sel+16,1);
+    /* PUT current beyond count, even if its offset is aligned. */
+    put32(sel+6,0);put16(sel+10,2);put16(sel+14,0);put16(sel+16,1);
     modes[16]=3;
     saturn_state_seal(state,n);
     assert(saturn_engine_restore_native(state,n)==SATURN_ARGUMENT);
@@ -256,14 +259,12 @@ static void reject_transfers(uint8_t *state,int n,struct disk *disk)
     memcpy(sel+6,keep,4);memcpy(sel+10,keep+4,2);
     memcpy(sel+14,keep+6,2);memcpy(sel+16,keep+8,2);modes[16]=type;
     saturn_state_seal(state,n);
-    /* Info-transfer cursors at the span boundary: the pin terminates
-     * only after incrementing past the span, and entry at the span
-     * itself reads past TOC[102]/transfileinfo[12]/transscodeq[10]
-     * (type 2 reaches fileinfo[256] there). */
+    /* Info commands now terminate exactly at the advertised span.
+     * A still-active cursor at/after the boundary is malformed. */
     uint8_t *tc=modes-(8u+102u*4u+8u);
     uint32_t oldinfo;memcpy(&oldinfo,modes+12,4);
     uint32_t oldtc;memcpy(&oldtc,tc,4);
-    const struct {uint32_t info,cursor;} infos[]={{0u,408u},{3u,10u},{0u,407u}};
+    const struct {uint32_t info,cursor;} infos[]={{0u,408u},{1u,12u},{2u,3048u},{3u,10u},{4u,24u},{0u,407u}};
     for(unsigned i=0;i<sizeof infos/sizeof *infos;i++) {
         memcpy(modes+12,&infos[i].info,4);memcpy(tc,&infos[i].cursor,4);
         saturn_state_seal(state,n);
@@ -354,6 +355,282 @@ static void transfer_test(void *memory,size_t bytes,struct disk *d,struct saturn
     printf("Saturn FAT%u partial CD read and pending HBlank SCU DMA replayed across arenas\n",d->fat32?32:16);
 }
 
+/* Real command scheduling and bus ports, not a call to a restore helper
+ * masquerading as a CD command. A completed data cursor remains active
+ * until an End Transfer command or GET+DELETE's extra read. */
+static void cd_command(uint16_t cr1,uint16_t cr2,uint16_t cr3,uint16_t cr4)
+{
+    MappedMemoryWriteWordNocache(MSH2,0x05890018,cr1);
+    MappedMemoryWriteWordNocache(MSH2,0x0589001c,cr2);
+    MappedMemoryWriteWordNocache(MSH2,0x05890020,cr3);
+    MappedMemoryWriteWordNocache(MSH2,0x05890024,cr4);
+    assert(!saturn_engine_frame());
+}
+static uint8_t *take_state(int *bytes)
+{
+    *bytes=saturn_engine_capture_size();
+    assert(*bytes>0);
+    uint8_t *p=malloc((size_t)*bytes);
+    assert(p && saturn_engine_capture(p,(size_t)*bytes)==*bytes);
+    return p;
+}
+static void load_state(const uint8_t *state,int n,struct disk *d)
+{
+    unsigned reads=d->reads,calls=av;
+    assert(!saturn_engine_restore_native(state,(size_t)n));
+    assert(d->reads==reads && av==calls);
+}
+static uint32_t sector_word(unsigned lba,unsigned offset)
+{
+    uint32_t value=0;
+    for(unsigned i=0;i<4;i++)value=(value<<8)|payload(lba,offset+i);
+    return value;
+}
+static uint32_t written_word(unsigned word)
+{return 0xa5390000u^(word*0x10203u);}
+static void assert_cd_partition(unsigned selector,unsigned count)
+{
+    const partition_struct *p=&Cs2Area->partition[selector];
+    assert(p->numblocks==count && p->size==(int)(2048u*count));
+    for(unsigned i=0;i<MAX_BLOCKS;i++) {
+        if(i<count) {
+            assert(p->blocknum[i]<MAX_BLOCKS);
+            assert(p->block[i]==Cs2Area->block+p->blocknum[i] && p->block[i]->size==2048);
+        } else assert(!p->block[i] && p->blocknum[i]==255u);
+    }
+    assert(Cs2Area->blockfreespace==MAX_BLOCKS-count);
+}
+static void data_command_test(void *first,size_t bytes,struct disk *d,struct saturn_fat_cd *cd)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=d->fat32,.cd=cd};
+    void *other=NULL;assert(!posix_memalign(&other,32,bytes));
+    assert(!saturn_engine_begin(first,bytes,&cfg));
+    assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+    assert(!saturn_engine_measure_media());
+    Cs2Area->outconcddev=Cs2Area->filter;
+    Cs2Area->outconcddevnum=0;
+    Cs2Area->filter[0].condtrue=3;
+    d->guard=0;
+    for(unsigned i=0;i<3;i++)
+        assert(Cs2ReadUnFilteredSector(150+TRANSFER_LBA+i)==&Cs2Area->partition[3]);
+    d->guard=1;
+    assert_cd_partition(3,3);
+    unsigned last_block=Cs2Area->partition[3].blocknum[2];
+    /* GET+DELETE the middle sector only, capture before the final
+     * word and again at the real completed-but-not-deleted cursor. */
+    cd_command(0x6300,1,0x0300,1);
+    assert(Cs2Area->datatranspartition==&Cs2Area->partition[3] && Cs2Area->datatranssectpos==1);
+    for(unsigned i=0;i<2044;i+=4)
+        assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==sector_word(TRANSFER_LBA+1,i));
+    int partial_n,terminal_n,after_n;
+    uint8_t *partial=take_state(&partial_n);
+    assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==sector_word(TRANSFER_LBA+1,2044));
+    assert(Cs2Area->datanumsecttrans==1 && Cs2Area->datatransoffset==0);
+    uint8_t *terminal=take_state(&terminal_n);
+    assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==0);
+    assert_cd_partition(3,2);
+    assert(Cs2Area->partition[3].blocknum[1]==last_block);
+    uint8_t *after=take_state(&after_n);
+    for(unsigned reopen=0;reopen<2;reopen++) {
+        if(reopen) {
+            assert(!saturn_engine_begin(other,bytes,&cfg));
+            assert(!saturn_engine_measure_media());
+        }
+        load_state(partial,partial_n,d);
+        assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==sector_word(TRANSFER_LBA+1,2044));
+        assert(Cs2Area->datanumsecttrans==1 && !Cs2Area->datatransoffset);
+        assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==0);
+        assert_cd_partition(3,2);
+        load_state(terminal,terminal_n,d);
+        assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==0);
+        assert_cd_partition(3,2);
+        load_state(after,after_n,d);
+        assert_cd_partition(3,2);
+        /* The compacted block IDs must survive a second command and
+         * a restore, not point to the freed middle sector. */
+        cd_command(0x6100,0xffff,0x0300,1);
+        for(unsigned i=0;i<2048;i+=4)
+            assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==sector_word(TRANSFER_LBA+2,i));
+        int full_n;uint8_t *full=take_state(&full_n);
+        load_state(full,full_n,d);
+        assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==0);
+        free(full);
+        cd_command(0x0600,0,0,0);
+        assert(Cs2Area->reg.CR2==1024u);
+        assert(Cs2Area->datatranstype==-1);
+        if(!reopen)assert(!saturn_engine_end());
+    }
+    free(partial);free(terminal);free(after);
+    /* Append two writable sectors to a nonempty partition. First
+     * 31 words are in the snapshot; subsequent writes fill the two
+     * new sectors without modifying either existing sector. */
+    cd_command(0x6400,0,0x0300,2);
+    assert(Cs2Area->datatranssectpos==2 && Cs2Area->datasectstotrans==2);
+    assert_cd_partition(3,4);
+    for(unsigned i=0;i<31;i++)MappedMemoryWriteLongNocache(MSH2,0x05818000,written_word(i));
+    partial=take_state(&partial_n);
+    for(unsigned i=31;i<1024;i++)MappedMemoryWriteLongNocache(MSH2,0x05818000,written_word(i));
+    terminal=take_state(&terminal_n);
+    for(unsigned reopen=0;reopen<2;reopen++) {
+        if(reopen) {
+            assert(!saturn_engine_begin(first,bytes,&cfg));
+            assert(!saturn_engine_measure_media());
+        }
+        load_state(partial,partial_n,d);
+        for(unsigned i=31;i<1024;i++)MappedMemoryWriteLongNocache(MSH2,0x05818000,written_word(i));
+        assert(Cs2Area->datanumsecttrans==2 && !Cs2Area->datatransoffset);
+        for(unsigned i=0;i<1024;i++) {
+            const uint8_t *b=Cs2Area->partition[3].block[2+i/512u]->data+4u*(i%512u);
+            uint32_t got=(uint32_t)b[0]<<24|(uint32_t)b[1]<<16|(uint32_t)b[2]<<8|b[3];
+            assert(got==written_word(i));
+        }
+        load_state(terminal,terminal_n,d);
+        assert(Cs2Area->datanumsecttrans==2 && !Cs2Area->datatransoffset);
+        /* One extra write must not overrun or alter a completed sector. */
+        MappedMemoryWriteLongNocache(MSH2,0x05818000,0xdeadbeefu);
+        cd_command(0x0600,0,0,0);
+        assert(Cs2Area->reg.CR2==2048u);
+        assert_cd_partition(3,4);
+        cd_command(0x6100,0,0x0300,4);
+        for(unsigned i=0;i<2048;i++) {
+            uint32_t want=i<512?sector_word(TRANSFER_LBA,i*4):
+                          i<1024?sector_word(TRANSFER_LBA+2,(i-512)*4):written_word(i-1024);
+            assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==want);
+        }
+        assert(!saturn_engine_end());
+    }
+    free(other);free(partial);free(terminal);
+    printf("Saturn FAT%u GET+DELETE nonzero offset, compacted block IDs, terminal GET and append PUT replay passed\n",d->fat32?32:16);
+}
+/* A pending READ FILE has the same sector cursor as PLAY, but must
+ * assert EFLS as well as PEND at the end. Reopening resets playtype. */
+static void read_file_test(void *first,size_t bytes,struct disk *d,struct saturn_fat_cd *cd)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=d->fat32,.cd=cd};
+    void *other=NULL;assert(!posix_memalign(&other,32,bytes));
+    assert(!saturn_engine_begin(first,bytes,&cfg));
+    assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+    assert(!saturn_engine_measure_media());
+    Cs2Area->fileinfo[2].lba=150u+4u;
+    Cs2Area->fileinfo[2].size=10u*2048u;
+    Cs2Area->numfiles=3;
+    Cs2Area->filter[3].condtrue=3;
+    /* Guest register commands: overflow file ID, disconnected filter,
+     * offset beyond EOF, then a genuine asynchronous READ FILE. */
+    cd_command(0x7300,0,1,0);assert((Cs2Area->reg.CR1>>8)==0xff);
+    cd_command(0x7400,0,0x1800,2);assert(Cs2Area->playtype==0);
+    cd_command(0x7400,11,0x0300,2);assert(Cs2Area->playtype==0);
+    Cs2Area->reg.HIRQ &= ~0x0200u; /* EFLS */
+    cd_command(0x7400,0,0x0300,2);
+    assert(Cs2Area->playtype==2 && Cs2Area->FAD<164u &&
+           (Cs2Area->status&15u)==3u && !(Cs2Area->reg.HIRQ&0x0200u));
+    int n;uint8_t *state=take_state(&n);
+    unsigned expected_frames=0;
+    while((Cs2Area->status&15u)==3u && expected_frames<20) {
+        assert(!saturn_engine_frame());expected_frames++;
+    }
+    assert(expected_frames && expected_frames<20 && Cs2Area->FAD==164u);
+    assert_cd_partition(3,10);
+    assert(Cs2Area->reg.HIRQ&0x0200u);
+    uint16_t hirq=Cs2Area->reg.HIRQ;
+    for(unsigned reopen=0;reopen<2;reopen++) {
+        if(reopen) {
+            assert(!saturn_engine_begin(other,bytes,&cfg));assert(!saturn_engine_measure_media());
+        }
+        Cs2Area->playtype=1; /* prove restore overwrites the current mode */
+        load_state(state,n,d);
+        assert(Cs2Area->playtype==2);
+        for(unsigned f=0;f<expected_frames;f++)assert(!saturn_engine_frame());
+        assert(Cs2Area->FAD==164u && Cs2Area->reg.HIRQ==hirq);
+        assert_cd_partition(3,10);
+        cd_command(0x6100,0,0x0300,10);
+        for(unsigned lba=4;lba<14;lba++)
+            for(unsigned offset=0;offset<2048;offset+=4)
+                assert(MappedMemoryReadLongNocache(MSH2,0x05818000)==sector_word(lba,offset));
+        assert(!saturn_engine_end());
+    }
+    free(state);free(other);
+    printf("Saturn FAT%u scheduled READ FILE completion and EFLS replay passed (%u frames)\n",d->fat32?32:16,expected_frames);
+}
+static uint16_t info_read(void)
+{return MappedMemoryReadWordNocache(MSH2,0x05898000);}
+static void info_test(void *first,size_t bytes,struct disk *d,struct saturn_fat_cd *cd)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=d->fat32,.cd=cd};
+    void *other=NULL;assert(!posix_memalign(&other,32,bytes));
+    /* One actual command for each information-transfer type. At the
+     * last word, restore both in place and on a new arena, then read
+     * one extra word to verify the transfer has ended without OOB. */
+    for(unsigned type=0;type<5;type++) {
+        assert(!saturn_engine_begin(first,bytes,&cfg));
+        assert(!saturn_engine_bootstrap(0,program,sizeof program,0x06001000u,0x06001000u));
+        assert(!saturn_engine_measure_media());
+        uint16_t want[1524];unsigned words=0;
+        if(!type) {
+            u32 toc[102];assert(SaturnFatCD.ReadTOC(toc)==408);
+            for(unsigned i=0;i<102;i++){want[2*i]=toc[i]>>16;want[2*i+1]=(uint16_t)toc[i];}
+            words=204;cd_command(0x0200,0,0,0);
+        } else if(type<=2) {
+            /* Synthetic file table with a meaningful record at index
+             * 255 (the last entry in the maximum 254-record response). */
+            for(unsigned i=0;i<MAX_FILES;i++) {
+                dirrec_struct *f=&Cs2Area->fileinfo[i];
+                f->lba=0x12340000u+i;f->size=0x56780000u+i*4u;
+                f->interleavegapsize=(uint8_t)i;f->fileunitsize=(uint8_t)(i^0x5a);
+                f->flags=(uint8_t)(i^0x39);
+            }
+            unsigned start=type==1?255u:2u;
+            for(unsigned i=start;i<MAX_FILES;i++) {
+                want[words++]=0x1234;want[words++]=(uint16_t)i;
+                want[words++]=0x5678;want[words++]=(uint16_t)(i*4u);
+                want[words++]=(uint16_t)((i<<8)|(i^0x5a));
+                want[words++]=(uint16_t)((i<<8)|(i^0x39));
+            }
+            cd_command(0x7300,0,type==1?0:0xff,type==1?255:0xffff);
+        } else if(type==3) {
+            cd_command(0x0200,0,0,0);
+            cd_command(0x2000,0,0,0);
+            words=5;
+            for(unsigned i=0;i<words;i++)
+                want[i]=(uint16_t)((Cs2Area->transscodeq[2*i]<<8)|Cs2Area->transscodeq[2*i+1]);
+        } else {
+            for(unsigned i=0;i<96;i++)Cs2Area->workblock.data[2352+i]=(uint8_t)i;
+            cd_command(0x2001,0,0,0);
+            assert(Cs2Area->reg.CR4==0);
+            words=12;
+            for(unsigned i=0;i<words;i++)want[i]=(uint16_t)((2*i<<8)|(2*i+1));
+        }
+        assert(words>0 && Cs2Area->infotranstype==(int)type);
+        for(unsigned i=0;i+1<words;i++)assert(info_read()==want[i]);
+        int n;uint8_t *state=take_state(&n);
+        for(unsigned reopen=0;reopen<2;reopen++) {
+            if(reopen) {
+                assert(!saturn_engine_begin(other,bytes,&cfg));
+                assert(!saturn_engine_measure_media());
+            }
+            load_state(state,n,d);
+            assert(info_read()==want[words-1]);
+            assert(Cs2Area->infotranstype==-1 && !Cs2Area->transfercount && info_read()==0);
+            if(type==4) {
+                /* The next group is stateful and must restart from the
+                 * captured group, including wrap after the fourth. */
+                for(unsigned group=1;group<=5;group++) {
+                    cd_command(0x2001,0,0,0);
+                    assert(Cs2Area->reg.CR4==(group&3u));
+                    for(unsigned i=0;i<12;i++) {
+                        unsigned b=(group&3u)*24u+2u*i;
+                        assert(info_read()==(uint16_t)(((b&63u)<<8)|((b+1u)&63u)));
+                    }
+                    assert(info_read()==0);
+                }
+            }
+            assert(!saturn_engine_end());
+        }
+        free(state);
+    }
+    free(other);
+    printf("Saturn FAT%u TOC, 1/254 file-info records, Q and wrapped R-W subcode final-word replay passed\n",d->fat32?32:16);
+}
 /* Keep file size, clusters and all track extents identical. Change
  * only the product field of this synthetic disc between admissions. */
 static void replay_disc_identity(void *memory,size_t bytes,struct disk *d,
@@ -794,6 +1071,7 @@ int main(void)
         assert(cd.media.data.sectors==CD_SECTORS&&cd.media.data.mode==PS1_DISC_MODE1);
         replay_disc_identity(memory,bytes,&d,&cd,ip);
         transfer_test(memory,bytes,&d,&cd);
+        d.guard=1;data_command_test(memory,bytes,&d,&cd);info_test(memory,bytes,&d,&cd);read_file_test(memory,bytes,&d,&cd);d.guard=0;
         for(unsigned pal=0;pal<2;pal++) {
             memset(allocation,0xa5,32);memset(memory+bytes,0x5a,32);av=0;
             struct saturn_engine_config cfg={.size=sizeof cfg,.pal=pal,.bootstrap=1,.video=show,.audio=sound,.cd=&cd};

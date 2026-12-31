@@ -8,7 +8,7 @@
  * header. Detects accidental damage, never authenticates the writer.
  * Table entries are eight reflected steps from indices 0..255, using
  * polynomial 0xedb88320. Byte loads also work on displaced ARM buffers. */
-static inline uint32_t saturn_state_crc32(const uint8_t *p,size_t n)
+static inline uint32_t saturn_state_crc32_update(uint32_t crc,const uint8_t *p,size_t n)
 {
     static const uint32_t table[256]={
         0x00000000u,0x77073096u,0xee0e612cu,0x990951bau,0x076dc419u,0x706af48fu,0xe963a535u,0x9e6495a3u,
@@ -44,10 +44,11 @@ static inline uint32_t saturn_state_crc32(const uint8_t *p,size_t n)
         0xbdbdf21cu,0xcabac28au,0x53b39330u,0x24b4a3a6u,0xbad03605u,0xcdd70693u,0x54de5729u,0x23d967bfu,
         0xb3667a2eu,0xc4614ab8u,0x5d681b02u,0x2a6f2b94u,0xb40bbe37u,0xc30c8ea1u,0x5a05df1bu,0x2d02ef8du,
     };
-    uint32_t crc=0xffffffffu;
     for(size_t i=0;i<n;i++)crc=(crc>>8)^table[(uint8_t)(crc^p[i])];
-    return ~crc;
+    return crc;
 }
+static inline uint32_t saturn_state_crc32(const uint8_t *p,size_t n)
+{return ~saturn_state_crc32_update(0xffffffffu,p,n);}
 
 /* Called only after the writer has emitted a complete ICRC trailer. */
 static inline void saturn_state_seal(uint8_t *p,size_t n)

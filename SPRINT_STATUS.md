@@ -1,9 +1,17 @@
-# Sprint-Status
+# Sprint-Status — 31.12.2026
 
-- HEAD: `1ff4007` (P2.13–P2.15 dokumentiert, CI grün).
-- P2.16 (`vdp_mode_switch`, Mode-Switch-Restore): **in Arbeit** — Frame-0-Mismatch want=f800 vs got=7a08,
-  Positionen/lit identisch. Diagnose eingegrenzt (SPCTL=0x20 → colormode an, spritetype 0, CRAM-Index 0x1f+coloroffset).
-  Nächster Schritt: Roh-Eingaben (Front-Buffer, CRAM, SPCTL/CRAOFB) vor want[0]/got[0] drucken.
-- P2.17+: offene Punkte aus STATE_COVERAGE.md (CS2-Grenzen, GET+DELETE/PUT, DMA, SCSP, Feldgrenzen,
-  beschädigte Stände, Bindungen, frühe Ablehnung, spätes Parken).
-- P3–P8: offen, autonom fortsetzen nach P2.
+Der aktuelle Arbeitsstand steht im Commit mit dieser Datei.
+Ausgangscommit: `690b7f48ff6e099fbf06190d63dc5b8e7db20474`.
+
+| Paket | Status | Nachweis / Rest |
+|---|---|---|
+| P0–P1 | DONE | Vorprüfung und Audit aus vorherigen Sprints |
+| P2 | HOST_PASS / ARM_PENDING | Renderer-Moduswechsel, CS2, WDT, Replay und Reopen; Build 8; ARM/QEMU noch nachzuweisen |
+| P3 | HOST_PASS / ARM_PENDING | Produktions-ABI v2, Worker, privates Restore, FAT16/32 SATSLT02 inkl. Fehlerfälle |
+| P4 | HOST_PASS / KPA_BUILD_PENDING | zehn manuelle Slots (gemeinsame Saturn-IGM), beide Menüeintrittspunkte; Firmware-Compile ausstehend |
+| P5 | HOST_PASS / KPA_BUILD_PENDING | separater Suspend, Wiederanlauf, Profile/Retry/Discard, beide Menüpfade |
+| P6 | IN_PROGRESS | Host-Saturn, Neo Geo, Owner, Input und PS1-Lifecycle grün; vollständige ARM/KPA/Regressions-CI ausstehend |
+| P7 | PENDING | Kein ausgeliefertes KPA-Testpaket; Build/Hashes/Quellarchiv/Artefakte zuerst prüfen |
+| P8 | PENDING | Abschlussmanifest und Prüfbericht erst für nachweislich grünen finalen SHA |
+
+HARDWARE_PENDING: reale KPA-Tests, Spielekompatibilität, Geschwindigkeit.

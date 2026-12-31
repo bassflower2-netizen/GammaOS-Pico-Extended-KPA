@@ -10,6 +10,8 @@ struct saturn_session_request {
     uint32_t image_identity,stack_seed;
     struct saturn_lk_config config; /* no caller-selected CD/BIOS or bootstrap */
     int (*prepare)(void *);void *prepare_context;
+    /* Optional repeatable card-writer drain; same retained context for media slots. */
+    int (*prepare_slots)(void *);
     /* Adapter callbacks/contexts hidden behind config.context remain protected
      * from pool writes and output aliases through successful close. */
     struct saturn_kpa_range live[SATURN_SESSION_LIVE_MAX];uint32_t live_count;
@@ -25,7 +27,7 @@ struct saturn_session_request {
  * BIOS bytes and optional initial backup are borrowed only through begin.
  * Callbacks/context remain live through successful close; attached CD retains
  * volume/card through close. An incomplete failed cleanup retains admission.
- * No implicit BIOS/mode choice, manual CPU bootstrap or savestate. Explicit
+ * No implicit BIOS/mode choice or manual CPU bootstrap. Explicit
  * reset retains the selected BIOS/CD/memory and dirty backup. */
 int saturn_session_begin(const struct saturn_session_request *);
 /* Same explicit BIOS/CD/PAL/cart/RTC request, with image_identity required zero.
@@ -34,13 +36,23 @@ int saturn_session_begin_card(const struct saturn_session_request *);
 int saturn_session_retained(void);
 int saturn_session_frame(void);
 int saturn_session_reset(void);
-/* Native component capture only; not a restorable whole-machine state. Returns
+/* Diagnostic native export; this function accepts no import bytes. Returns
  * byte count or negative status. Valid output allocation (at most capture max)
  * stays outside the whole owner pool and all live caller/session metadata.
  * Borrow ends synchronously on return. A core failure parks future capture and
  * frames; backup copy/flush and checked close remain available. */
 int saturn_session_capture_size(void);
 int saturn_session_capture(void *,size_t);
+/* Private one-checkpoint staging, no external bytes accepted. Measures media
+ * before capture. Synchronous, no frame or backup publication. A successful
+ * close erases staged bytes; a failed dirty close retains the lease/checkpoint.
+ * Returns 0 or a negative status, never a borrowed memory pointer. */
+int saturn_session_checkpoint(void);
+int saturn_session_rollback(void);
+/* App-owned FAT16/32 banks, slot 0..9 or 10=suspend; live core preflight
+ * before restore, no caller bytes/path. A load invalidates the private checkpoint. */
+int saturn_session_save_slot(unsigned);
+int saturn_session_load_slot(unsigned);
 int saturn_session_backup_dirty(void);
 int saturn_session_backup_copy(void *,size_t);
 int saturn_session_backup_flush(void);

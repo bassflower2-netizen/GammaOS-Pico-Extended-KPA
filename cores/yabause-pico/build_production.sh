@@ -28,7 +28,7 @@ includes=(-DHAVE_STDINT_H=1 -D__LIBRETRO__ -I"$work/source/yabause/src" -I"$work
 flags=(-std=gnu99 -O3 -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -fstack-protector-strong "${stackflags[@]}")
 objects=()
 for source in cores/yabause-pico/arena.c cores/yabause-pico/runtime.c cores/yabause-pico/fault.c \
-  cores/yabause-pico/engine.c cores/yabause-pico/state_cd.c cores/yabause-pico/state_io.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c \
+  cores/yabause-pico/engine.c cores/yabause-pico/state_cd.c cores/yabause-pico/state_io.c cores/yabause-pico/state_envelope.c cores/yabause-pico/state_restore.c cores/yabause-pico/lk_api.c cores/yabause-pico/scsp_tables.c \
   cores/yabause-pico/ip_token.c cores/yabause-pico/errors.c cores/yabause-pico/diagnostic.c \
   cores/yabause-pico/noise.c cores/yabause-pico/backup.c cores/yabause-pico/pad.c \
   cores/yabause-pico/ticks.c cores/yabause-pico/rtc.c cores/yabause-pico/bios.c \
@@ -108,7 +108,7 @@ mkdir -p "$out/lk-limits-include"
 cp include/stdint.h "$out/lk-limits-include/stdint.h"
 "$compiler" -std=gnu99 -Wall -Wextra -Werror -fsyntax-only -DKONKR_KPA -DCORE_FILE_USER_TEST \
   -I"$out/lk-limits-include" -Iplatform/mt6785/include \
-  cores/yabause-pico/image.c cores/yabause-pico/image_fat.c emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/saturn/saturn_boot.c emu/gba/core_file.c
+  cores/yabause-pico/image.c cores/yabause-pico/image_fat.c emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/saturn/saturn_state_file.c emu/saturn/saturn_boot.c emu/gba/core_file.c
 printf '%s\n' 'Saturn integrated loaders/owner/cache compile with the actual minimal LK stdint header'
 mkdir -p "$out/owner-include/kernel"
 cat > "$out/owner-include/kernel/thread.h" <<'THREAD'
@@ -129,19 +129,20 @@ THREAD
 timeout 120 "${runner[@]}" "$out/saturn-kpa-owner-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
 # Boot original generated BIOS reset vectors with optional real CS2/ISO media
 # through the KPA/session gate, without a shared-object link or manual bootstrap.
-"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
+"$compiler" -std=gnu99 -DFAT_WR_LINUX_TEST -pthread -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
   -DKONKR_KPA -I"$out" -I"$out/owner-include" -Iplatform/mt6785/include \
   cores/yabause-pico/image.c cores/yabause-pico/image_fat.c cores/yabause-pico/session_test.c \
-  emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/gba/emu_ownership.c \
-  emu/gba/fat_ro.c emu/gba/fat_exfat.c "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-session-test"
+  emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/saturn/saturn_state_file.c emu/gba/emu_ownership.c \
+  emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-session-test"
 timeout 120 "${runner[@]}" "$out/saturn-session-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
+SATURN_TEST_SLOTS=1 timeout 180 "${runner[@]}" "$out/saturn-session-test" "$out/saturn-flat-NOT-FOR-FLASHING.image"
 # Re-run the actual owned flat BIOS/CD machine through production Kick/Done
 # dispatch on a guarded real 256 KiB stack, including scheduler failure paths.
-"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all \
+"$compiler" -std=gnu99 -DFAT_WR_LINUX_TEST -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all \
   -DKONKR_KPA -DSATURN_WORKER_TEST -I"$out" -Icores/yabause-pico/test_headers -Iplatform/mt6785/include \
   cores/yabause-pico/image.c cores/yabause-pico/image_fat.c cores/yabause-pico/session_test.c \
   cores/yabause-pico/worker_posix.c emu/saturn/saturn_worker.c emu/saturn/saturn_kpa_owner.c \
-  emu/saturn/saturn_session.c emu/gba/emu_ownership.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+  emu/saturn/saturn_session.c emu/saturn/saturn_state_file.c emu/gba/emu_ownership.c emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c \
   "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-worker-test"
 for scenario in normal stack create resume; do
   timeout 120 "${runner[@]}" "$out/saturn-worker-test" "$out/saturn-flat-NOT-FOR-FLASHING.image" "$scenario"
@@ -157,15 +158,16 @@ timeout 30 "${runner[@]}" "$out/saturn-boot-test" "$out/saturn-flat-NOT-FOR-FLAS
   -Icores/yabause-pico/test_headers cores/yabause-pico/lk_host_test.c emu/saturn/saturn_lk_host.c \
   "${testlibs[@]}" -o "$out/saturn-lk-services-test"
 timeout 30 "${runner[@]}" "$out/saturn-lk-services-test"
-"$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all \
+"$compiler" -std=gnu99 -DFAT_WR_LINUX_TEST -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=undefined -fno-sanitize-recover=all \
   -DKONKR_KPA -DSATURN_WORKER_TEST -DSATURN_HOST_TEST -I"$out" -Icores/yabause-pico/test_headers -Iplatform/mt6785/include \
   cores/yabause-pico/image.c cores/yabause-pico/image_fat.c cores/yabause-pico/session_test.c \
   cores/yabause-pico/worker_posix.c emu/saturn/saturn_lk_host.c emu/saturn/saturn_worker.c emu/saturn/saturn_kpa_owner.c \
-  emu/saturn/saturn_session.c emu/gba/emu_ownership.c emu/gba/fat_ro.c emu/gba/fat_exfat.c \
+  emu/saturn/saturn_session.c emu/saturn/saturn_state_file.c emu/gba/emu_ownership.c emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c \
   "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-lk-host-test"
 for scenario in normal stack create resume; do
   timeout 120 "${runner[@]}" "$out/saturn-lk-host-test" "$out/saturn-flat-NOT-FOR-FLASHING.image" "$scenario"
 done
+SATURN_TEST_SLOTS=1 timeout 180 "${runner[@]}" "$out/saturn-lk-host-test" "$out/saturn-flat-NOT-FOR-FLASHING.image" normal
 # Descriptor-selected launch uses the exact same core through both direct and
 # hardware worker routes. Preserve the explicit-CRC tests above independently.
 for route in session host; do
@@ -175,11 +177,11 @@ for route in session host; do
     sources=(cores/yabause-pico/worker_posix.c emu/saturn/saturn_worker.c emu/saturn/saturn_lk_host.c)
     threads=(-pthread)
   fi
-  "$compiler" -std=gnu99 -O1 -g -Wall -Wextra -Werror "${threads[@]}" -fsanitize=undefined -fno-sanitize-recover=all \
+  "$compiler" -std=gnu99 -DFAT_WR_LINUX_TEST -pthread -O1 -g -Wall -Wextra -Werror "${threads[@]}" -fsanitize=undefined -fno-sanitize-recover=all \
     -DKONKR_KPA -DSATURN_CARD_TEST "${extra[@]}" -I"$out" -Icores/yabause-pico/test_headers -Iplatform/mt6785/include \
     cores/yabause-pico/image.c cores/yabause-pico/image_fat.c cores/yabause-pico/session_test.c "${sources[@]}" \
-    emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/gba/emu_ownership.c \
-    emu/gba/fat_ro.c emu/gba/fat_exfat.c "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-card-$route-test"
+    emu/saturn/saturn_kpa_owner.c emu/saturn/saturn_session.c emu/saturn/saturn_state_file.c emu/gba/emu_ownership.c \
+    emu/gba/fat_ro.c emu/gba/fat_wr.c emu/gba/fat_exfat.c "$out/owner-cache.o" "${testlibs[@]}" -o "$out/saturn-card-$route-test"
   if [[ "$route" == host ]];then
     for scenario in normal stack create resume;do
       timeout 120 "${runner[@]}" "$out/saturn-card-$route-test" "$out/saturn-flat-NOT-FOR-FLASHING.image" "$scenario"
