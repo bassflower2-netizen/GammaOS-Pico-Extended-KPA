@@ -440,11 +440,18 @@ static void voices_all(void *first,void *second)
 struct picture { uint32_t hash,width,height,lit; };
 static struct picture actual;
 static unsigned draws;
+/* Temporary P2.16 diagnosis: raw snapshots of want[0] and got[0]. */
+static uint16_t snap_a[320u*448u],snap_b[320u*448u];
+static int snap_target; /* 1 -> snap_a, 2 -> snap_b */
 static void picture_out(void *ctx,const uint16_t *p,unsigned w,unsigned h,size_t pitch)
 {
     assert(ctx==&actual && p && pitch==2u*w);
     actual=(struct picture){digest(1,p,h*pitch),w,h,0};
     for(size_t i=0;i<(size_t)h*w;i++)actual.lit+=p[i]!=p[0];
+    if(snap_target && (size_t)w*h<=sizeof snap_a/sizeof *snap_a) {
+        memcpy(snap_target==1?snap_a:snap_b,p,(size_t)w*h*sizeof(uint16_t));
+        snap_target=0;
+    }
     ++draws;
 }
 static struct picture next_picture(void)
@@ -519,6 +526,100 @@ static void picture_test(unsigned fields,void *memory,void *other)
     free(state);
     printf("Saturn VDP1 RGB sprite and pending manual swap replay passed: fields=%u\n",fields);
 }
+/* A mid-game VDP1 mode switch: 16-bit normal geometry is drawn first,
+ * then the guest switches TVMR to 8-bit and draws again. Capture
+ * happens after the switch, before any expected frames are sampled.
+ * Restore must bring back the latched geometry (SaturnVdp1RestoreMode),
+ * not guess it from the current registers, or the retained
+ * framebuffers composite with the wrong pixel size and width. The
+ * 8-bit picture is palette-driven, so CRAM is programmed first: with
+ * an empty color RAM every lookup yields black and a geometry fault
+ * would be invisible. */
+static void vdp_mode_switch(void *first,void *second)
+{
+    struct saturn_engine_config cfg={.size=sizeof cfg,.bootstrap=1,.pal=0,
+        .video=picture_out,.context=&actual};
+    assert(!saturn_engine_begin(first,SATURN_ENGINE_ARENA_MIN,&cfg));
+    static const uint8_t loop[]={0xaf,0xfe,0,9};
+    assert(!saturn_engine_bootstrap(0,loop,sizeof loop,0x06001000u,0x06001000u));
+    MappedMemoryWriteWordNocache(MSH2,0x05f80000u,0x8100);
+    MappedMemoryWriteWordNocache(MSH2,0x05f800e0u,0x0020);
+    MappedMemoryWriteWordNocache(MSH2,0x05f800f0u,0x0707);
+    /* Distinct nonzero color per CRAM entry so the 8-bit sprite
+     * composites visibly and each buffer byte maps to a unique
+     * picture value. No entry uses bit 15 (direct-RGB marker). */
+    for(unsigned i=0;i<1024u;i++)
+        MappedMemoryWriteWordNocache(MSH2,0x05f00000u+2u*i,
+            (uint16_t)(((i*0x111u)&0x7fffu)|1u));
+    sprite(48,0x801f);
+    struct picture pre[3];
+    for(unsigned i=0;i<3;i++) {
+        pre[i]=next_picture();
+        assert(actual.width==320u && actual.height==224u);
+    }
+    /* Switch TVMR to 8-bit normal (1024x256, pixel size 1) and draw
+     * again: the next VDP1 draw start latches the new geometry. */
+    MappedMemoryWriteWordNocache(MSH2,0x05d00000u,1);
+    sprite(160,0x83e0);
+    /* Capture before sampling expectations, like picture_test: the
+     * captured dispbuffer is then exactly what frame 0 re-renders. */
+    int n=saturn_engine_capture_size();assert(n>0);
+    uint8_t *state=malloc((size_t)n);assert(state);
+    assert(saturn_engine_capture(state,(size_t)n)==n);
+    /* OVID word 4 is the latched VDP1 mode; bit 0 set means 8-bit. */
+    unsigned mode=word(state+payload(state,(size_t)n,"OVID")+16u);
+    assert((mode&1u)==1u && (mode&3u)!=2u);
+    struct picture want[4];
+    snap_target=1;
+    for(unsigned i=0;i<4;i++) {
+        want[i]=next_picture();
+        assert(actual.width==320u && actual.height==224u);
+    }
+    /* Frame 0 is the lagged 16-bit picture (64 lit pixels); frames
+     * 1..3 show the 8-bit sprite through CRAM and must be identical,
+     * non-black, and different from the pre-switch picture. */
+    assert(want[0].lit==64u && want[0].hash!=pre[0].hash);
+    assert(want[1].lit>0u && want[1].hash==want[2].hash && want[2].hash==want[3].hash);
+    /* Destroy the latched geometry and the retained buffers, then
+     * require restore to reproduce all four frames byte for byte. */
+    MappedMemoryWriteWordNocache(MSH2,0x05c00000u,0x8000);
+    MappedMemoryWriteWordNocache(MSH2,0x05d00000u,0);
+    MappedMemoryWriteWordNocache(MSH2,0x05d00004u,1);
+    next_picture();next_picture();
+    for(unsigned reopen=0;reopen<2;reopen++) {
+        if(reopen)assert(!saturn_engine_begin(second,SATURN_ENGINE_ARENA_MIN,&cfg));
+        unsigned saved=draws;
+        assert(!saturn_engine_restore_native(state,(size_t)n) && saved==draws);
+        for(unsigned i=0;i<4;i++) {
+            if(reopen==0 && i==0)snap_target=2;
+            struct picture got=next_picture();
+            if(memcmp(&got,&want[i],sizeof got)) {
+                fprintf(stderr,"mode-switch mismatch reopen=%u frame=%u hash %08x/%08x lit %u/%u\n",
+                        reopen,i,got.hash,want[i].hash,got.lit,want[i].lit);
+                if(reopen==0 && i==0) {
+                    unsigned shown=0;
+                    for(unsigned y=0;y<224u && shown<24u;y++)
+                        for(unsigned x=0;x<320u && shown<24u;x++) {
+                            uint16_t a=snap_a[y*320u+x],b=snap_b[y*320u+x];
+                            if(a!=b) { fprintf(stderr,"  diff %u,%u want=%04x got=%04x\n",x,y,a,b); shown++; }
+                        }
+                    unsigned n=0;
+                    for(unsigned y=0;y<224u && n<8u;y++)
+                        for(unsigned x=0;x<320u && n<8u;x++)
+                            if(snap_a[y*320u+x]!=snap_a[0]) { fprintf(stderr,"  want lit %u,%u=%04x\n",x,y,snap_a[y*320u+x]); n++; }
+                    n=0;
+                    for(unsigned y=0;y<224u && n<8u;y++)
+                        for(unsigned x=0;x<320u && n<8u;x++)
+                            if(snap_b[y*320u+x]!=snap_b[0]) { fprintf(stderr,"  got  lit %u,%u=%04x\n",x,y,snap_b[y*320u+x]); n++; }
+                }
+                abort();
+            }
+        }
+        assert(!saturn_engine_end());
+    }
+    free(state);
+    puts("Saturn VDP1 mid-game mode switch 16-bit to 8-bit replay passed in-session and relocated");
+}
 int main(void)
 {
     void *first,*second;
@@ -529,6 +630,7 @@ int main(void)
         for(unsigned cart=0;cart<3;cart++)profile(pal,cart==2?4:cart,first,second);
     for(unsigned fields=0;fields<2;fields++)picture_test(fields,first,second);
     voices_all(first,second);
+    vdp_mode_switch(first,second);
     assert(delay_seen && (phases&13u)==13u);
     puts("Saturn SCU DSP delayed jump and SCSP banks, slots 0/31, attack/sustain/release replay passed");
     free(first);free(second);

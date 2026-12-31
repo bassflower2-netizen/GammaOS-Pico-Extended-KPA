@@ -1,6 +1,4 @@
-# Blockers
+# Blocker
 
-Keine externen Blocker dokumentiert.
-
-- Kein `gh`-CLI, kein lokaler ARM-Cross-Compiler / QEMU in WSL; Python3 ist in WSL vorhanden. Umgehung: GitHub-API über Invoke-RestMethod, Host-Tests in WSL, ARM/QEMU über GitHub Actions.
-- Historische CI-Artefakte (12.12.2026) ggf. abgelaufen → Baseline neu bauen, keine geratenen URLs.
+- Kein Blocker. P2.16-Fehler ist reproduzierbar und eingegrenzt; Diagnose-Schritt steht (siehe PROJECT_HANDOVER.md).
+- Fremde lokale Änderung `dev/lcm/H070D_18DM/h070d_18dm.c` bleibt unangetastet und wird nicht committet.
